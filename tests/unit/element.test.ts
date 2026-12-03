@@ -228,11 +228,12 @@ describe('ruler hook', () => {
     const el = create()
     el.setAttribute('ruler', '')
     document.body.append(el)
-    expect(factory).toHaveBeenCalledTimes(1)
+    // One ruler above the paper and one beside it.
+    expect(factory.mock.calls.map((call) => (call as unknown as [{ orientation: string }])[0].orientation)).toEqual(['horizontal', 'vertical'])
     el.setLayout({ lineHeight: 2 })
     expect(setLayout).toHaveBeenCalled()
     el.remove()
-    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(destroy).toHaveBeenCalledTimes(2)
   })
 
   it('registerRuler(createRuler) works as documented (types and DOM)', () => {
@@ -254,10 +255,10 @@ describe('ruler hook', () => {
     document.body.append(el)
     expect(factory).not.toHaveBeenCalled()
     registerRuler(factory)
-    expect(factory).toHaveBeenCalledTimes(1)
+    expect(factory).toHaveBeenCalledTimes(2)
     el.remove()
     registerRuler(factory) // a disconnected element must not be touched
-    expect(factory).toHaveBeenCalledTimes(1)
+    expect(factory).toHaveBeenCalledTimes(2)
   })
 
   it('view mode removes the ruler', () => {
@@ -267,7 +268,7 @@ describe('ruler hook', () => {
     el.setAttribute('ruler', '')
     document.body.append(el)
     el.mode = 'view'
-    expect(destroy).toHaveBeenCalledTimes(1)
+    expect(destroy).toHaveBeenCalledTimes(2)
   })
 })
 

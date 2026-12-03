@@ -1,6 +1,7 @@
 import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
 import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
+import { createSideRuler, type SideRuler } from './side-ruler.js'
 import { createRulerImpl, onRulerRegistered, type RulerHookInstance } from './ruler-hook.js'
 import { createToolbarImpl, onToolbarRegistered, type ToolbarHookInstance } from './toolbar-hook.js'
 
@@ -76,6 +77,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _rulerHost: HTMLElement | null = null
   private _stopRulerWatch: (() => void) | null = null
   private _ruler: RulerHookInstance | null = null
+  private _sideRuler: SideRuler | null = null
+  private _body: HTMLElement | null = null
   private _toolbarHost: HTMLElement | null = null
   private _stopToolbarWatch: (() => void) | null = null
   private _toolbar: ToolbarHookInstance | null = null
@@ -101,6 +104,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       // Frameworks often write the value they just received from `change` straight back: ignore a no-op so the caret stays.
       if (next && deepEqual(next, this._editor.getValue())) return
       this._editor.setValue(next ?? emptyValue(this._editor.getLayout()))
+      this._sideRuler?.reset()
       this._syncRuler()
       this._toolbar?.update()
     } else {
@@ -310,7 +314,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     style.setAttribute('data-ddt-element', name)
     // :where() keeps specificity at zero so any author rule wins.
     // The toolbar and the ruler sit in one sticky strip, so they stay visible together while the pages scroll.
-    style.textContent = `:where(${name}){display:block}:where(${name}) .ddt-element-chrome{position:sticky;top:0;z-index:5}:where(${name}) .ddt-element-ruler>*{flex:none;margin:0 auto}`
+    style.textContent = `:where(${name}){display:block}:where(${name}) .ddt-element-chrome{position:sticky;top:0;z-index:5}:where(${name}) .ddt-element-ruler>*{flex:none;margin:0 auto}@media print{:where(${name}) .ddt-element-vrail{display:none}}`
     doc.head.appendChild(style)
   }
 
@@ -332,6 +336,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     chrome.append(toolbarHost, rulerHost)
     this.replaceChildren(chrome, body)
     this._rulerHost = rulerHost
+    this._body = body
     this._toolbarHost = toolbarHost
     // registerRuler() / registerToolbar() may run after this element already exists (script placed after the tag): re-sync then.
     this._stopRulerWatch = onRulerRegistered(() => this._syncRuler())
@@ -351,6 +356,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       },
       onPagesChange: (count) => {
         this._pages = count
+        this._sideRuler?.update()
         if (count === this._lastPagesEvent) return
         this._lastPagesEvent = count
         this._emit('pageschange', count)
@@ -371,6 +377,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._stopToolbarWatch?.()
     this._stopToolbarWatch = null
     this._toolbarHost = null
+    this._sideRuler?.destroy()
+    this._sideRuler = null
     this._ruler?.destroy()
     this._ruler = null
     this._editor?.destroy()
@@ -378,6 +386,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._stopRulerWatch?.()
     this._stopRulerWatch = null
     this._rulerHost = null
+    this._body = null
     this.replaceChildren()
   }
 
@@ -413,6 +422,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
     if (!editor || !host) return
     const factory = createRulerImpl
     if (!factory || !this._wantRuler || !this._editable) {
+      this._sideRuler?.destroy()
+      this._sideRuler = null
       this._ruler?.destroy()
       this._ruler = null
       host.style.display = 'none'
@@ -420,6 +431,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     }
     if (this._ruler) {
       this._ruler.setLayout(editor.getLayout())
+      this._sideRuler?.update()
       return
     }
     host.style.display = 'flex'
@@ -431,6 +443,17 @@ export class DocsDesignerTemplateElement extends BaseElement {
         this._editor?.setLayout({ marginsMm })
       },
     })
+    // The vertical ruler beside the page that holds the caret (top and bottom margins).
+    if (this._body) {
+      this._sideRuler = createSideRuler({
+        editor,
+        body: this._body,
+        factory,
+        onMarginsChange: (marginsMm) => {
+          this._editor?.setLayout({ marginsMm })
+        },
+      })
+    }
   }
 }
 

@@ -282,6 +282,19 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         })
         return
       }
+      case 'clearFormat': {
+        const button = makeButton('clearFormat', labels.clearFormat)
+        button.addEventListener('click', () => {
+          tiptap().chain().focus().unsetAllMarks().run()
+        })
+        root.appendChild(button)
+        controls.push({
+          update: (_t, editable) => {
+            button.disabled = !editable
+          },
+        })
+        return
+      }
       case 'alignLeft':
       case 'alignCenter':
       case 'alignRight':

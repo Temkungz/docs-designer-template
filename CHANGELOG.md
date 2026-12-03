@@ -3,6 +3,18 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.1 - Clear formatting button and the side ruler (not yet published)
+
+- New toolbar item `clearFormat` (label "Clear formatting", icon `clearFormat`): removes bold, italic, underline, strikethrough,
+  font family, font size and colour from the selection. It is part of the default toolbar, right after strikethrough, and can be
+  moved, removed or relabelled like any other item. The icon is a solid T with a bold cross.
+- The ruler of `<docs-designer-template ruler>` now has the vertical part too: a ruler as tall as one page stands left of the paper
+  and scrolls with it. It sits beside the page in focus (the page of the caret after a click or typing, the page that fills most
+  of the window after scrolling; page 1 when a document is loaded) and its top and bottom handles change the page margins.
+  It is hidden in view mode and in print, like the horizontal ruler.
+- Demo: uses the standard `clearFormat` button (the custom button of 0.2.0 is gone) and still adds one font group of its own.
+- Versioning rule from now on: every agreed change bumps the version (semver) and gets an entry here.
+
 ## 0.2.0 - built-in toolbar (not yet published)
 
 - New `toolbar` layer (`src/toolbar/`): bold, italic, underline, strikethrough, align left / center / right / Thai distribute,

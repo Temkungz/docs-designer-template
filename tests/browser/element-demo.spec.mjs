@@ -48,7 +48,7 @@ await check('the built-in toolbar is shown above the ruler and the paper', async
   }))
 })
 
-await check('the demo extends the toolbar: a button of its own and a font group of its own', async () => {
+await check('the toolbar has the Clear formatting button, and the demo adds a font group of its own', async () => {
   assert.ok(await page.isVisible(btn('Clear formatting')))
   await page.click(btn('Font'))
   assert.equal(await page.textContent('.ddt-tb-panel:not([hidden]) .ddt-tb-heading:last-of-type'), 'More fonts')
@@ -117,6 +117,44 @@ await check('the page counter follows a long document', async () => {
   await settle()
   const n = Number((await page.textContent('#pages')).replace(/\D/g, ''))
   assert.ok(n >= 3, `pages=${n}`)
+})
+
+await check('the side ruler stands left of the paper, follows the page in view and the page of the caret, and its handles change the margins', async () => {
+  const rail = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('#editor .ddt-element-vrail')
+      const paper = document.querySelector('#editor .ddt-paper').getBoundingClientRect()
+      const r = el.getBoundingClientRect()
+      return { page: Number(el.dataset.ddtPage), left: Math.round(r.right - paper.left), width: Math.round(r.width), height: Math.round(r.height) }
+    })
+  const first = await rail()
+  assert.equal(first.page, 1)
+  assert.equal(first.left, 0, 'the rail ends where the paper starts')
+  assert.ok(first.width >= 20 && first.height > 1000, JSON.stringify(first))
+  // Scrolling: the page that fills the window gets the ruler.
+  await page.evaluate(() => {
+    const paper = document.querySelector('#editor .ddt-paper')
+    window.scrollTo(0, window.scrollY + paper.getBoundingClientRect().top + 2 * 1146.5 + 100)
+  })
+  await settle()
+  assert.equal((await rail()).page, 3)
+  // A click puts the ruler beside the page of the caret.
+  await page.click('.ProseMirror p:nth-child(60)')
+  await settle()
+  assert.ok((await rail()).page >= 3, 'caret page')
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.click('.ProseMirror p:nth-child(1)')
+  await settle()
+  assert.equal((await rail()).page, 1)
+  // Dragging the top handle changes the top margin.
+  const before = (await value()).layout.marginsMm.top
+  const box = await (await page.$('#editor .ddt-element-vrail [aria-label="Top margin"]')).boundingBox()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 30, { steps: 5 })
+  await page.mouse.up()
+  await settle()
+  assert.ok((await value()).layout.marginsMm.top > before, 'top margin grew')
 })
 
 await check('Load JSON: editing the textarea and pressing the button replaces the document; invalid JSON is reported', async () => {

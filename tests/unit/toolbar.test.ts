@@ -188,6 +188,33 @@ describe('createToolbar: extending it', () => {
   })
 })
 
+describe('createToolbar: clear formatting', () => {
+  it('removes bold, italic, font and size from the selection and is disabled in view mode', async () => {
+    toolbar = createToolbar({ element: host, editor, items: ['bold', 'italic', 'fontSize', 'clearFormat'] })
+    selectAll()
+    click(button('Bold'))
+    click(button('Italic'))
+    click(menuItem(openMenu('Font size'), '24 pt'))
+    await tick()
+    expect(JSON.stringify(editor.getValue())).toMatch(/"type":"bold"/)
+    expect(JSON.stringify(editor.getValue())).toMatch(/"fontSize":24/)
+    click(button('Clear formatting'))
+    await tick()
+    const after = JSON.stringify(editor.getValue())
+    expect(after).not.toMatch(/"type":"(bold|italic|textStyle)"/)
+    expect(after).toContain('Hello world')
+    editor.setEditable(false)
+    toolbar.update()
+    expect(button('Clear formatting').disabled).toBe(true)
+  })
+
+  it('is part of the default toolbar, right after strikethrough', () => {
+    toolbar = createToolbar({ element: host, editor })
+    const labels = [...host.querySelectorAll('button.ddt-tb-btn')].map((b) => b.getAttribute('aria-label'))
+    expect(labels.indexOf('Clear formatting')).toBe(labels.indexOf('Strikethrough') + 1)
+  })
+})
+
 describe('createToolbar: text style', () => {
   it('toggles bold, italic, underline and strike on the selection and shows the pressed state', async () => {
     toolbar = createToolbar({ element: host, editor })

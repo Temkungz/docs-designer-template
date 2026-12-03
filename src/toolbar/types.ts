@@ -12,6 +12,7 @@ export type ToolbarItem =
   | 'italic'
   | 'underline'
   | 'strike'
+  | 'clearFormat'
   | 'alignLeft'
   | 'alignCenter'
   | 'alignRight'
@@ -55,6 +56,7 @@ export const DEFAULT_TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   'italic',
   'underline',
   'strike',
+  'clearFormat',
   'separator',
   'alignLeft',
   'alignCenter',
@@ -77,6 +79,8 @@ export interface ToolbarLabels {
   italic: string
   underline: string
   strike: string
+  /** Removes bold, italic, underline, strikethrough, font and size from the selection. */
+  clearFormat: string
   alignLeft: string
   alignCenter: string
   alignRight: string
@@ -102,6 +106,7 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   italic: 'Italic',
   underline: 'Underline',
   strike: 'Strikethrough',
+  clearFormat: 'Clear formatting',
   alignLeft: 'Align left',
   alignCenter: 'Center',
   alignRight: 'Align right',

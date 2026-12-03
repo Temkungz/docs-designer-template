@@ -12,6 +12,7 @@ export type IconName =
   | 'italic'
   | 'underline'
   | 'strike'
+  | 'clearFormat'
   | 'alignLeft'
   | 'alignCenter'
   | 'alignRight'
@@ -36,6 +37,9 @@ const BODY: Record<IconName, string> = {
   underline: '<path d="M6 3h2.6v8a3.4 3.4 0 0 0 6.8 0V3H18v8a6 6 0 0 1-12 0z"/><path d="M5 19h14v2H5z"/>',
   strike:
     '<text x="12" y="16" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700">abc</text><rect x="3.5" y="11" width="17" height="2" rx=".6"/>',
+  // A solid T with a bold cross: "remove the formatting".
+  clearFormat:
+    '<path d="M4.5 4h12.5v2.6h-5.1V18H9.6V6.6H4.5z"/><path d="M13.6 13.6l1.6-1.6 2.4 2.4 2.4-2.4 1.6 1.6-2.4 2.4 2.4 2.4-1.6 1.6-2.4-2.4-2.4 2.4-1.6-1.6 2.4-2.4z"/>',
   alignLeft: '<path d="M3 3h18v2H3zm0 4h12v2H3zm0 4h18v2H3zm0 4h12v2H3zm0 4h18v2H3z"/>',
   alignCenter: '<path d="M3 3h18v2H3zm4 4h10v2H7zm-4 4h18v2H3zm4 4h10v2H7zm-4 4h18v2H3z"/>',
   alignRight: '<path d="M3 3h18v2H3zm6 4h12v2H9zm-6 4h18v2H3zm6 4h12v2H9zm-6 4h18v2H3z"/>',
