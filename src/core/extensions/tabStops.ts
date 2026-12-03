@@ -1,0 +1,167 @@
+import { Extension, Node, mergeAttributes } from '@tiptap/core'
+import { TEXT_BLOCK_TYPES, updateTextBlocks } from './blockAttrs.js'
+import { clamp, parseCssLengthMm, round2 } from './css.js'
+
+/** Word's default tab / indent step is 0.5 inch. */
+export const INDENT_STEP_MM = 12.7
+export const INDENT_MAX_MM = 200
+export const TAB_WIDTH_EM = 2
+
+const normalizeIndent = (value: unknown, min: number): number | null => {
+  const n = typeof value === 'number' ? value : Number.NaN
+  return Number.isFinite(n) ? round2(clamp(n, min, INDENT_MAX_MM)) : null
+}
+
+declare module '@tiptap/core' {
+  interface Commands<ReturnType> {
+    tabStops: {
+      /** Inserts a tab at the cursor (a real inline node, so whitespace collapsing cannot change layout). */
+      insertTab: () => ReturnType
+      /** Sets paragraph indents in millimetres. Omitted keys are left unchanged. */
+      setParagraphIndent: (indent: { leftMm?: number; firstLineMm?: number }) => ReturnType
+      /** Hanging indent: the first line starts at the margin, the following lines are indented by `mm`. */
+      setHangingIndent: (mm: number) => ReturnType
+      increaseIndent: () => ReturnType
+      decreaseIndent: () => ReturnType
+      unsetParagraphIndent: () => ReturnType
+    }
+  }
+}
+
+/** An inline tab character. Width is `TAB_WIDTH_EM` em, set inline so it works without any stylesheet. */
+export const TabStop = Node.create({
+  name: 'tabStop',
+  // Lower than the table and list extensions so their Tab handling runs first.
+  priority: 50,
+  group: 'inline',
+  inline: true,
+  atom: true,
+  selectable: false,
+
+  parseHTML() {
+    // Higher than the text-style mark, which also claims every <span style="...">.
+    return [{ tag: 'span[data-tab-stop]', priority: 60 }]
+  },
+
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'span',
+      mergeAttributes(HTMLAttributes, {
+        'data-tab-stop': 'true',
+        'aria-hidden': 'true',
+        style: `display: inline-block; width: ${TAB_WIDTH_EM}em`,
+      }),
+    ]
+  },
+
+  renderText() {
+    return '\t'
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      // Inside a list the Tab key belongs to the list (indent item), so only swallow it there.
+      Tab: () => (this.editor.isActive('listItem') ? true : this.editor.commands.insertTab()),
+      'Shift-Tab': () => {
+        if (this.editor.isActive('listItem')) return true
+        const { selection } = this.editor.state
+        const before = selection.empty ? selection.$from.nodeBefore : null
+        if (before?.type.name !== this.name) return false
+        return this.editor.commands.deleteRange({ from: selection.from - before.nodeSize, to: selection.from })
+      },
+    }
+  },
+})
+
+/**
+ * Left indent (`indentLeftMm`) and first-line indent (`indentFirstLineMm`, negative = hanging)
+ * for paragraphs and headings, plus the commands the toolbar/ruler use to change them.
+ */
+export const ParagraphIndent = Extension.create({
+  name: 'paragraphIndent',
+
+  addGlobalAttributes() {
+    return [
+      {
+        types: [...TEXT_BLOCK_TYPES],
+        attributes: {
+          indentLeftMm: {
+            default: null,
+            parseHTML: (element: HTMLElement) => {
+              const mm = parseCssLengthMm(element.style.marginLeft)
+              return mm !== null && mm > 0 ? normalizeIndent(mm, 0) : null
+            },
+            renderHTML: (attributes: Record<string, unknown>) => {
+              const mm = normalizeIndent(attributes.indentLeftMm, 0)
+              return mm ? { style: `margin-left: ${mm}mm` } : {}
+            },
+          },
+          indentFirstLineMm: {
+            default: null,
+            parseHTML: (element: HTMLElement) => {
+              const mm = parseCssLengthMm(element.style.textIndent)
+              return mm !== null && mm !== 0 ? normalizeIndent(mm, -INDENT_MAX_MM) : null
+            },
+            renderHTML: (attributes: Record<string, unknown>) => {
+              const mm = normalizeIndent(attributes.indentFirstLineMm, -INDENT_MAX_MM)
+              return mm ? { style: `text-indent: ${mm}mm` } : {}
+            },
+          },
+        },
+      },
+    ]
+  },
+
+  addCommands() {
+    return {
+      insertTab:
+        () =>
+        ({ commands }) =>
+          commands.insertContent({ type: 'tabStop' }),
+
+      setParagraphIndent:
+        ({ leftMm, firstLineMm }) =>
+        ({ tr, dispatch }) => {
+          const patch: Record<string, unknown> = {}
+          if (leftMm !== undefined) patch.indentLeftMm = normalizeIndent(leftMm, 0) || null
+          if (firstLineMm !== undefined) patch.indentFirstLineMm = normalizeIndent(firstLineMm, -INDENT_MAX_MM) || null
+          const { from, to } = tr.selection
+          return updateTextBlocks(tr, from, to, () => (dispatch ? patch : null))
+        },
+
+      setHangingIndent:
+        (mm) =>
+        ({ commands }) => {
+          const size = normalizeIndent(mm, 0)
+          return size === null ? false : commands.setParagraphIndent({ leftMm: size, firstLineMm: -size })
+        },
+
+      increaseIndent:
+        () =>
+        ({ tr, dispatch }) => {
+          const { from, to } = tr.selection
+          return updateTextBlocks(tr, from, to, (node) =>
+            dispatch ? { indentLeftMm: normalizeIndent(((node.attrs.indentLeftMm as number | null) ?? 0) + INDENT_STEP_MM, 0) } : null,
+          )
+        },
+
+      decreaseIndent:
+        () =>
+        ({ tr, dispatch }) => {
+          const { from, to } = tr.selection
+          return updateTextBlocks(tr, from, to, (node) => {
+            if (!dispatch) return null
+            const next = normalizeIndent(((node.attrs.indentLeftMm as number | null) ?? 0) - INDENT_STEP_MM, 0)
+            return { indentLeftMm: next || null }
+          })
+        },
+
+      unsetParagraphIndent:
+        () =>
+        ({ tr, dispatch }) => {
+          const { from, to } = tr.selection
+          return updateTextBlocks(tr, from, to, () => (dispatch ? { indentLeftMm: null, indentFirstLineMm: null } : null))
+        },
+    }
+  },
+})

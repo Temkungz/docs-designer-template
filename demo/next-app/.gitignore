@@ -1,0 +1,6 @@
+node_modules/
+.next/
+vendor/
+# the lib tarball is rebuilt on every pack, so its integrity hash can never match a committed lock
+package-lock.json
+tsconfig.tsbuildinfo

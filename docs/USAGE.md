@@ -1,0 +1,463 @@
+# How to use docs-designer-template (beginner friendly)
+
+This document shows how to put a Word-like A4 page editor into your website **without knowing anything about Tiptap or ProseMirror**.
+Every example below can be copied and pasted as it is.
+
+> The one rule to remember: **your backend only stores one JSON string.** There is no need to run any of this library's code on the server.
+> Rendering and editing happen entirely in the browser.
+
+## Contents
+
+1. [Pick the way that fits your website](#1-pick-the-way-that-fits-your-website)
+2. [Plain HTML (script tag)](#2-plain-html-script-tag)
+3. [PHP](#3-php)
+4. [Go template](#4-go-template)
+5. [Next.js (App Router)](#5-nextjs-app-router)
+6. [React (Vite)](#6-react-vite)
+7. [Vue 3](#7-vue-3)
+8. [Saving and loading the JSON with any backend](#8-saving-and-loading-the-json-with-any-backend)
+9. [Short API reference](#9-short-api-reference)
+10. [Common problems](#10-common-problems)
+
+---
+
+## 1. Pick the way that fits your website
+
+| Your website is | Use | Needs a bundler (Vite/webpack)? |
+| --- | --- | --- |
+| HTML / PHP / Go template / Laravel Blade / Django template | the single file `docs-designer-template.global.js` + the `<docs-designer-template>` tag | **No** |
+| Vue, Svelte, Angular, Astro | `import 'docs-designer-template/element'`, then use the `<docs-designer-template>` tag | the one your project already has |
+| React / Next.js | `import { DocsDesigner } from 'docs-designer-template/react'` | the one your project already has |
+| Plain JavaScript, no component | `import { createDocumentEditor } from 'docs-designer-template'` | the one your project already has |
+
+Install from npm (not needed if you use the script tag):
+
+```bash
+npm install docs-designer-template
+# With React: your project must already have react >= 18 (the library does not install it, it is a peer dependency)
+```
+
+The file for the script tag is `node_modules/docs-designer-template/dist/standalone/docs-designer-template.global.js`.
+After the package is published you can also load it from a CDN:
+
+```html
+<script src="https://cdn.jsdelivr.net/npm/docs-designer-template/dist/standalone/docs-designer-template.global.js"></script>
+```
+
+> In production pin the version, for example `docs-designer-template@0.1.0`, instead of "always the latest".
+
+---
+
+## 2. Plain HTML (script tag)
+
+Save it as `index.html` and open it through any web server (or see the full demo in `demo/html/index.html`, started with `npm run demo:html`).
+
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Example</title>
+  </head>
+  <body>
+    <button id="bold">Bold</button>
+    <span id="pages"></span>
+
+    <!-- You can put the stored JSON in the value attribute (or leave it empty = an empty document) -->
+    <docs-designer-template id="editor"></docs-designer-template>
+
+    <script src="./docs-designer-template.global.js"></script>
+    <script>
+      const editor = document.getElementById('editor')
+
+      // Set the document through the property
+      editor.value = {
+        version: 'doc@1',
+        layout: { size: 'A4', marginsMm: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 }, lineHeight: 1.3 },
+        content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello' }] }] },
+      }
+
+      // Fires every time the user types or edits: e.detail is the whole document JSON (same as editor.getValue())
+      editor.addEventListener('change', (e) => console.log('document changed', e.detail))
+      editor.addEventListener('pageschange', (e) => (document.getElementById('pages').textContent = 'Pages: ' + e.detail))
+
+      // Formatting buttons: use the Tiptap commands through editor.editor.tiptap
+      document.getElementById('bold').addEventListener('click', () => {
+        editor.editor.tiptap.chain().focus().toggleBold().run()
+      })
+    </script>
+  </body>
+</html>
+```
+
+Read-only (no editing): `<docs-designer-template mode="view">` or `editor.mode = 'view'`.
+
+Show the ruler for adjusting the page margins (standalone file only): add the `ruler` attribute, `<docs-designer-template ruler>`.
+
+---
+
+## 3. PHP
+
+Full example: `demo/php/index.php` (a copy-paste example, not part of CI).
+
+Two things matter: put the JSON into the attribute safely with `htmlspecialchars`, and send it back with `fetch`.
+
+```php
+<?php
+// Load the stored JSON (from a database, for example). An empty string = an empty document.
+$json = $row['body_json'] ?? '';
+?>
+<docs-designer-template id="editor" value="<?= htmlspecialchars($json, ENT_QUOTES, 'UTF-8') ?>"></docs-designer-template>
+
+<button id="save">Save</button>
+
+<script src="/assets/docs-designer-template.global.js"></script>
+<script>
+  document.getElementById('save').addEventListener('click', async () => {
+    const res = await fetch('/save.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(document.getElementById('editor').getValue()),
+    })
+    alert(res.ok ? 'Saved' : 'Saving failed')
+  })
+</script>
+```
+
+`save.php` (the server only checks that it is JSON and stores it as a string):
+
+```php
+<?php
+$body = file_get_contents('php://input');
+json_decode($body);
+if (json_last_error() !== JSON_ERROR_NONE) { http_response_code(400); exit('invalid json'); }
+// Any TEXT / JSON / JSONB column works
+$stmt = $pdo->prepare('UPDATE documents SET body_json = ? WHERE id = ?');
+$stmt->execute([$body, $id]);
+echo '{"ok":true}';
+```
+
+> Do not forget `htmlspecialchars(..., ENT_QUOTES)`. Without it the `"` characters inside the JSON cut the attribute short (and open an XSS hole).
+
+---
+
+## 4. Go template
+
+Full example: `demo/go-template/main.go` (a copy-paste example, not part of CI).
+
+Go's `html/template` escapes values inside attributes for you, so the JSON string can be passed in directly:
+
+```go
+package main
+
+import (
+	"html/template"
+	"io"
+	"net/http"
+)
+
+var page = template.Must(template.New("p").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"></head><body>
+  <docs-designer-template id="editor" value="{{.DocJSON}}"></docs-designer-template>
+  <button id="save">Save</button>
+  <script src="/static/docs-designer-template.global.js"></script>
+  <script>
+    document.getElementById('save').onclick = () =>
+      fetch('/save', { method: 'POST', body: JSON.stringify(document.getElementById('editor').getValue()) })
+  </script>
+</body></html>`))
+
+func main() {
+	stored := "" // replace with a read from your database
+	http.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("static"))))
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		page.Execute(w, map[string]string{"DocJSON": stored})
+	})
+	http.HandleFunc("/save", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		stored = string(b) // store the string exactly as received
+	})
+	http.ListenAndServe(":8081", nil)
+}
+```
+
+---
+
+## 5. Next.js (App Router)
+
+The editor needs a browser (it measures the real height of the text on screen to split pages), so it **must not be rendered on the server**.
+The right way: make a client component and load the editor with `next/dynamic` and `ssr: false`.
+A demo that builds for real is in `demo/next-app` (installed from the packed tarball, like a real user would).
+
+`app/page.tsx` (a normal server component):
+
+```tsx
+import Editor from './Editor'
+
+export default function Page() {
+  return <Editor />
+}
+```
+
+`app/Editor.tsx`:
+
+```tsx
+'use client'
+
+import dynamic from 'next/dynamic'
+import { useRef, useState } from 'react'
+import type { DocsDesignerHandle, DocumentJson } from 'docs-designer-template/react'
+
+// next/dynamic does not forward a ref, so the handle is passed through a normal prop (handleRef)
+const Designer = dynamic(() => import('./DesignerClient'), { ssr: false, loading: () => <p>Loading...</p> })
+
+export default function Editor({ initial }: { initial?: DocumentJson }) {
+  const handle = useRef<DocsDesignerHandle | null>(null)
+  const [value, setValue] = useState<DocumentJson | undefined>(initial)
+
+  return (
+    <>
+      <button onClick={() => handle.current?.tiptap?.chain().focus().toggleBold().run()}>Bold</button>
+      <Designer handleRef={handle} value={value} onChange={setValue} />
+      <button onClick={() => fetch('/api/save', { method: 'POST', body: JSON.stringify(handle.current?.getValue()) })}>
+        Save
+      </button>
+    </>
+  )
+}
+```
+
+`app/DesignerClient.tsx`:
+
+```tsx
+'use client'
+
+import { DocsDesigner, type DocsDesignerHandle, type DocsDesignerProps } from 'docs-designer-template/react'
+import type { MutableRefObject } from 'react'
+
+export default function DesignerClient({ handleRef, ...props }: DocsDesignerProps & { handleRef: MutableRefObject<DocsDesignerHandle | null> }) {
+  return <DocsDesigner ref={handleRef} {...props} />
+}
+```
+
+Notes:
+
+- Importing `{ DocsDesigner } from 'docs-designer-template/react'` straight into a client component also builds (the file already has `'use client'`),
+  but the page is first rendered on the server and then "hydrated", which leaves the container empty for a moment. `dynamic` with `ssr: false` is more explicit.
+- If TypeScript complains that a command such as `toggleBold()` does not exist, add `import '@tiptap/starter-kit'` anywhere in your project (it loads the command types).
+  With pnpm you also have to install `@tiptap/starter-kit` as a dependency of your own app, because pnpm does not let you reach packages of a dependency's dependency.
+  Another option is to cast to `any` at that one spot (the demo uses a loosely typed helper).
+
+---
+
+## 6. React (Vite)
+
+```bash
+npm create vite@latest my-app -- --template react-ts
+cd my-app && npm install && npm install docs-designer-template
+```
+
+`src/App.tsx`:
+
+```tsx
+import { useRef, useState } from 'react'
+import { DocsDesigner, type DocsDesignerHandle, type DocumentJson } from 'docs-designer-template/react'
+
+export default function App() {
+  const ref = useRef<DocsDesignerHandle>(null)
+  const [value, setValue] = useState<DocumentJson | null>(null) // null = an empty document
+  const [pages, setPages] = useState(1)
+  const [editable, setEditable] = useState(true)
+
+  return (
+    <div>
+      <button onClick={() => ref.current?.tiptap?.chain().focus().toggleBold().run()}>Bold</button>
+      <button onClick={() => ref.current?.setLayout({ marginsMm: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 } })}>Narrow margins</button>
+      <button onClick={() => setEditable((v) => !v)}>{editable ? 'Edit mode' : 'Read mode'}</button>
+      <span>Pages: {pages}</span>
+
+      <DocsDesigner
+        ref={ref}
+        value={value}
+        editable={editable}
+        onChange={setValue}
+        onLayoutChange={(layout) => setValue((v) => (v ? { ...v, layout } : v))}
+        onPagesChange={setPages}
+        style={{ height: '80vh' }}
+      />
+
+      <button onClick={() => fetch('/api/doc', { method: 'PUT', body: JSON.stringify(ref.current?.getValue()) })}>Save</button>
+    </div>
+  )
+}
+```
+
+What the component takes care of for you:
+
+- **StrictMode** (React 18/19 mounts twice in development) does not create two editors: the editor is created in an effect and destroyed in the cleanup.
+- **A controlled value does not make the caret jump**: if you pass back the value that `onChange` just gave you, the component compares it with what the editor holds (deep equal) and skips `setValue` when they are the same.
+- `ref` exposes the same API as `DocumentEditor`: `getValue() setValue() getLayout() setLayout() getPageCount() setEditable() focus()` plus `tiptap` / `editor` (both `null` before mount).
+- `showPageNumbers` can be changed while running (the editor is re-created from the current content).
+
+> Changing the page margins or line spacing fires `onLayoutChange`, not `onChange`. If you keep `value` in state, update the layout too, as in the example.
+> Or do not bind `value` at all (uncontrolled) and call `ref.current.getValue()` when the user presses save, which is the simplest option.
+
+---
+
+## 7. Vue 3
+
+> **An honest note**: this example **has not been run in a real Vue app**. The behavior it relies on (setting `.value` as a property and listening to the `change` CustomEvent)
+> is checked by the automated test `tests/unit/element.test.ts`, section "Vue-style usage". Vue's `:value.prop` and `@change` compile to exactly those two actions.
+
+Tell Vue that `docs-designer-template` is a custom element (`vite.config.ts`):
+
+```ts
+import vue from '@vitejs/plugin-vue'
+export default {
+  plugins: [vue({ template: { compilerOptions: { isCustomElement: (tag) => tag === 'docs-designer-template' } } })],
+}
+```
+
+`Editor.vue`:
+
+```vue
+<script setup lang="ts">
+import 'docs-designer-template/element' // registers the <docs-designer-template> tag
+import { ref, shallowRef } from 'vue'
+
+const props = defineProps<{ initial: object | null }>()
+const emit = defineEmits<{ (e: 'save', json: string): void }>()
+
+const latest = shallowRef<object | null>(props.initial)
+const pages = ref(1)
+
+function onChange(e: Event) {
+  latest.value = (e as CustomEvent).detail // the whole document JSON
+}
+</script>
+
+<template>
+  <!-- :value.prop = set as a property (not an attribute), which suits objects -->
+  <docs-designer-template :value.prop="props.initial" @change="onChange" @pageschange="pages = $event.detail" />
+  <span>Pages: {{ pages }}</span>
+  <button @click="emit('save', JSON.stringify(latest))">Save</button>
+</template>
+```
+
+A Vue caveat: bind `:value.prop` to the **initial** value (`initial`) and keep the latest value separately (`latest`). Do not bind `latest` back into `:value.prop`.
+(The element compares and skips the update when the value is the same, but not binding it back is the safest and fastest way.)
+
+---
+
+## 8. Saving and loading the JSON with any backend
+
+The JSON shape (format version `doc@1`):
+
+```json
+{
+  "version": "doc@1",
+  "layout": { "size": "A4", "marginsMm": { "top": 25.4, "right": 25.4, "bottom": 25.4, "left": 25.4 }, "lineHeight": 1.3 },
+  "content": { "type": "doc", "content": [ { "type": "paragraph", "content": [ { "type": "text", "text": "Hello" } ] } ] }
+}
+```
+
+The simple rules for the backend:
+
+1. **Store it as a string. Do not edit it or interpret it** (a `TEXT`, `JSON` or `JSONB` column all work, and no field inside `content` needs to be understood).
+2. When receiving: only check that it parses as JSON, and limit the size (for example to 5-10 MB).
+3. When sending it back: return the same string.
+4. If you want detailed validation, do it in the frontend (`validateDocument` from `docs-designer-template`), not in the backend.
+
+A framework-independent frontend example:
+
+```js
+const editor = document.querySelector('docs-designer-template')
+
+// Save
+async function save() {
+  const res = await fetch('/api/documents/42', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(editor.getValue()),
+  })
+  if (!res.ok) throw new Error('save failed ' + res.status)
+}
+
+// Load
+async function load() {
+  const res = await fetch('/api/documents/42')
+  editor.value = await res.json() // if there is no document yet, use editor.value = null (an empty document)
+}
+```
+
+Debounced autosave:
+
+```js
+let timer
+editor.addEventListener('change', () => {
+  clearTimeout(timer)
+  timer = setTimeout(save, 1500)
+})
+editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = setTimeout(save, 1500) })
+```
+
+> `version: "doc@1"` is the version of the **JSON format**, not the npm version. If the format changes later, the library will still read old `doc@1` documents, and
+> **node types** the library does not know are written back unchanged, so they are not lost on the way. Limits you must know: unknown marks (for example `link`, `highlight`)
+> and unknown attributes on nodes the library does know **are dropped** (the text stays), and unknown keys next to `version`/`layout`/`content` are not kept.
+> If your system needs that data, store it separately outside this library's JSON.
+
+---
+
+## 9. Short API reference
+
+### The `<docs-designer-template>` tag
+
+| Attribute | Property | Meaning |
+| --- | --- | --- |
+| `value` (JSON string) | `value` (`DocumentJson \| null`) | The document. It may be set before the element is connected to the DOM (it is kept until the editor is created). |
+| `layout` (JSON string) | `layout` (set: `Partial<PageLayout>`, get: `PageLayout`) | Paper size, margins (mm) and line height. When set, it wins over the layout stored in the document at creation time. |
+| `mode="edit\|view"` | `mode` | `view` = read only. |
+| `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
+| `show-page-numbers="false"` | `showPageNumbers` | Hide the page numbers (shown by default). |
+| `ruler` | `ruler` | The margin ruler (included in the standalone file; with npm see below). |
+
+Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
+
+Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout), `pageschange` (`detail` = the page count), `ready`.
+
+Lifecycle: removing the element from the DOM destroys the editor (no leaked listeners or `<style>`); putting it back creates a new editor from the latest content.
+
+Enable the ruler when you use npm (not the standalone file):
+
+```js
+import { createRuler } from 'docs-designer-template'
+import { registerRuler } from 'docs-designer-template/element'
+registerRuler(createRuler) // then add the `ruler` attribute to the tag
+```
+
+### `<DocsDesigner>` (React)
+
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `extensions`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Ref: `getValue setValue getLayout setLayout getPageCount setEditable focus tiptap editor`
+
+### `createDocumentEditor(options)` (no component)
+
+```js
+import { createDocumentEditor } from 'docs-designer-template'
+const ed = createDocumentEditor({ element: document.getElementById('app'), value: null, onChange: (v) => console.log(v) })
+// ed.getValue() / ed.setValue() / ed.setLayout() / ed.destroy() ...
+```
+
+---
+
+## 10. Common problems
+
+| Symptom | Cause / fix |
+| --- | --- |
+| `editor.editor` is `null` | The element is not in the DOM yet or the script has not run. Wait for the `ready` event (if it may already have fired, check `if (el.editor)` first). |
+| Next.js says `window is not defined` | Do not import it in a server component. Use `dynamic(..., { ssr: false })` in a client component as in section 5. |
+| Page breaks differ from another person's machine | Different fonts have different glyph widths, see `docs/FONTS.md` (load the font with `@font-face` in the **normal** page, not in a Shadow DOM; this is why our element uses the light DOM). |
+| Printing or saving to PDF gives different pages | Use `window.print()` on the page that contains the editor. The library ships print CSS (margins = `@page`, page breaks = real page breaks). |
+| The caret jumps while typing (React) | Do not call `ref.setValue()` every time `onChange` fires. Let the `value` prop handle it, or do not bind `value` at all. |
+| You use a CSP (Content-Security-Policy) | The library injects `<style>` elements into the page. Allow `style-src 'unsafe-inline'` or use a nonce (there is no nonce option yet in v0). |
+| TypeScript says `toggleBold` does not exist | Add `import '@tiptap/starter-kit'` to your project to load the command types, or cast at that one spot. |

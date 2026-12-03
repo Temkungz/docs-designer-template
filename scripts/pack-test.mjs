@@ -1,0 +1,183 @@
+// Packs the library, installs the tarball into empty temp projects and checks it the way a real consumer would:
+//   - the tarball contains only allowed files, every `exports` target exists
+//   - ESM import and CJS require of ".", "./element" and "./react" (React 19, and React 18 for SSR)
+//   - TypeScript resolves types for all three subpaths (moduleResolution NodeNext, Bundler and Node10)
+//   - the standalone <script> bundle loads in headless Chromium and registers <docs-designer-template>
+// Never imports from src/. Everything lives in a temp dir that is removed at the end.
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const root = resolve(import.meta.dirname, '..')
+const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: 'pipe', encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+const step = (msg) => console.log('-', msg)
+const assert = (cond, msg) => {
+  if (!cond) throw new Error(msg)
+}
+
+const out = mkdtempSync(join(tmpdir(), 'ddt-pack-'))
+try {
+  step('build + npm pack')
+  run('npm', ['run', 'build'], root)
+  const packed = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', out], root))[0]
+  const tgz = join(out, packed.filename)
+  const files = packed.files.map((f) => f.path)
+
+  // ---- 1. tarball content ------------------------------------------------------------------------------------
+  const allowed = /^(dist\/[\w./-]+\.(js|cjs|d\.ts|d\.cts|map)|package\.json|README\.md|CHANGELOG\.md|LICENSE|THIRD_PARTY_LICENSES\.md|docs\/USAGE\.md|docs\/FONTS\.md)$/
+  const leaked = files.filter((p) => !allowed.test(p))
+  assert(!leaked.length, 'Unexpected files in tarball: ' + leaked.join(', '))
+  for (const required of ['dist/index.js', 'dist/index.cjs', 'dist/element.js', 'dist/element.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/standalone/docs-designer-template.global.js', 'README.md', 'CHANGELOG.md', 'LICENSE']) {
+    assert(files.includes(required), 'Missing from tarball: ' + required)
+  }
+  step(`tarball ok (${files.length} files, ${(packed.size / 1024).toFixed(0)} kB packed)`)
+
+  // ---- 2. install into an empty project (React 19) -------------------------------------------------------------
+  const app = join(out, 'app')
+  mkdirSync(app)
+  writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'consumer', private: true, type: 'module' }))
+  run('npm', ['install', tgz, 'typescript@~5.9.3', 'react@19', 'react-dom@19', '@types/react@19', '--no-audit', '--no-fund'], app)
+  const pkgDir = join(app, 'node_modules/docs-designer-template')
+  const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
+
+  // every file an `exports` entry points to must exist
+  const targets = []
+  const collect = (v) => (typeof v === 'string' ? targets.push(v) : v && Object.values(v).forEach(collect))
+  collect(pkg.exports)
+  for (const t of targets.filter((t) => t !== './package.json')) assert(existsSync(join(pkgDir, t)), `exports target missing: ${t}`)
+  assert(['.', './element', './react', './standalone', './package.json'].every((k) => k in pkg.exports), 'exports must list ., ./element, ./react, ./standalone, ./package.json')
+  assert(pkg.unpkg && pkg.jsdelivr, 'unpkg/jsdelivr fields missing')
+  step('exports map ok')
+
+  // 'use client' must be the very first thing in the React entry (Next.js app router)
+  for (const f of ['dist/react.js', 'dist/react.cjs']) assert(readFileSync(join(pkgDir, f), 'utf8').startsWith("'use client'"), `${f} must start with 'use client'`)
+  for (const f of ['dist/index.js', 'dist/element.js']) assert(!readFileSync(join(pkgDir, f), 'utf8').startsWith("'use client'"), `${f} must not be a client module`)
+
+  // ---- 3. ESM + CJS at runtime (Node, no DOM = what a server render sees) --------------------------------------------
+  writeFileSync(
+    join(app, 'esm.mjs'),
+    `import { mmToPx, createDocumentEditor } from 'docs-designer-template'
+import { DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler } from 'docs-designer-template/element'
+import { DocsDesigner } from 'docs-designer-template/react'
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
+if (typeof createDocumentEditor !== 'function') throw new Error('createDocumentEditor')
+if (typeof DocsDesignerTemplateElement !== 'function' || typeof registerRuler !== 'function') throw new Error('element exports')
+if (defineDocsDesignerTemplate() !== undefined) throw new Error('define must be a no-op without a DOM')
+const html = renderToString(createElement(DocsDesigner, { className: 'ssr' }))
+if (!html.includes('class="ssr"')) throw new Error('SSR render: ' + html)
+console.log(Math.round(mmToPx(210)))
+`,
+  )
+  writeFileSync(
+    join(app, 'cjs.cjs'),
+    `const { mmToPx, createDocumentEditor } = require('docs-designer-template')
+const { DocsDesignerTemplateElement, defineDocsDesignerTemplate } = require('docs-designer-template/element')
+const { DocsDesigner } = require('docs-designer-template/react')
+const React = require('react')
+const { renderToString } = require('react-dom/server')
+if (typeof createDocumentEditor !== 'function') throw new Error('createDocumentEditor')
+if (typeof DocsDesignerTemplateElement !== 'function') throw new Error('element export')
+if (defineDocsDesignerTemplate() !== undefined) throw new Error('define must be a no-op without a DOM')
+if (!renderToString(React.createElement(DocsDesigner)).includes('<div')) throw new Error('SSR render')
+console.log(Math.round(mmToPx(210)))
+`,
+  )
+  const esm = run('node', ['esm.mjs'], app).trim()
+  const cjs = run('node', ['cjs.cjs'], app).trim()
+  assert(esm === '794' && cjs === '794', `Unexpected output esm=${esm} cjs=${cjs}`)
+  step('ESM + CJS import of ".", "./element", "./react" ok (React 19, SSR render ok)')
+
+  // ---- 4. types, three module resolution modes -----------------------------------------------------------------------
+  writeFileSync(
+    join(app, 'types.ts'),
+    `import { mmToPx, PAGE_SIZES_MM, createDocumentEditor, type PageSizeName, type DocumentJson, type DocumentEditor } from 'docs-designer-template'
+import { DocsDesignerTemplateElement, defineDocsDesignerTemplate } from 'docs-designer-template/element'
+import { DocsDesigner, type DocsDesignerHandle, type DocsDesignerProps } from 'docs-designer-template/react'
+import { createElement, createRef } from 'react'
+
+const n: number = mmToPx(PAGE_SIZES_MM.A4.width)
+const s: PageSizeName = 'A4'
+const make: typeof createDocumentEditor = createDocumentEditor
+const ctor: typeof DocsDesignerTemplateElement | undefined = defineDocsDesignerTemplate()
+const ref = createRef<DocsDesignerHandle>()
+const props: DocsDesignerProps = { value: null, editable: true, onChange: (v: DocumentJson) => void v.version }
+const node = createElement(DocsDesigner, { ref, ...props })
+declare const el: DocsDesignerTemplateElement
+const doc: DocumentJson = el.getValue()
+const editor: DocumentEditor | null = el.editor
+const tag: DocsDesignerTemplateElement = document.createElement('docs-designer-template')
+el.addEventListener('change', (e) => void e)
+export { n, s, make, ctor, node, doc, editor, tag }
+`,
+  )
+  const modes = {
+    NodeNext: { module: 'NodeNext', moduleResolution: 'NodeNext' },
+    Bundler: { module: 'ESNext', moduleResolution: 'Bundler' },
+    Node10: { module: 'CommonJS', moduleResolution: 'Node10' },
+  }
+  for (const [name, opts] of Object.entries(modes)) {
+    writeFileSync(
+      join(app, `tsconfig.${name}.json`),
+      JSON.stringify({ compilerOptions: { ...opts, strict: true, noEmit: true, skipLibCheck: false, lib: ['ES2022', 'DOM'], types: [] }, files: ['types.ts'] }),
+    )
+    run(join(app, 'node_modules/.bin/tsc'), ['-p', `tsconfig.${name}.json`], app)
+  }
+  step('types compile for all three subpaths (NodeNext, Bundler, Node10)')
+
+  // ---- 5. React 18 (peer range is >=18): server render of the CJS and ESM entries ------------------------------------------
+  const app18 = join(out, 'app18')
+  mkdirSync(app18)
+  writeFileSync(join(app18, 'package.json'), JSON.stringify({ name: 'consumer18', private: true, type: 'module' }))
+  run('npm', ['install', tgz, 'react@18', 'react-dom@18', '--no-audit', '--no-fund'], app18)
+  writeFileSync(
+    join(app18, 'check.mjs'),
+    `import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
+import { DocsDesigner } from 'docs-designer-template/react'
+import { createRequire } from 'node:module'
+const { DocsDesigner: Cjs } = createRequire(import.meta.url)('docs-designer-template/react')
+for (const C of [DocsDesigner, Cjs]) if (!renderToString(createElement(C, { className: 'r18' })).includes('class="r18"')) throw new Error('React 18 SSR')
+console.log('react18 ok')
+`,
+  )
+  assert(run('node', ['check.mjs'], app18).trim() === 'react18 ok', 'React 18 check failed')
+  step('React 18 server render ok')
+
+  // ---- 6. standalone bundle in a real browser ---------------------------------------------------------------------------------
+  const standalone = join(pkgDir, 'dist/standalone/docs-designer-template.global.js')
+  const { chromium } = await import(pathToFileURL(join(root, 'node_modules/playwright/index.mjs')).href)
+  const executablePath = [process.env.DDT_CHROMIUM, '/opt/pw-browsers/chromium', '/opt/pw-browsers/chromium/chrome-linux64/chrome'].filter(Boolean).find((p) => existsSync(p))
+  const browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] })
+  try {
+    const page = await browser.newPage()
+    const errors = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+    await page.setContent('<!doctype html><html><body><docs-designer-template id="a"></docs-designer-template></body></html>')
+    await page.addScriptTag({ path: standalone })
+    const result = await page.evaluate(() => {
+      const el = document.getElementById('a')
+      el.value = { version: 'doc@1', layout: { size: 'A4', marginsMm: { top: 20, right: 20, bottom: 20, left: 20 }, lineHeight: 1.3 }, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'packed' }] }] } }
+      return {
+        defined: Boolean(customElements.get('docs-designer-template')),
+        upgraded: el instanceof customElements.get('docs-designer-template'),
+        hasEditor: Boolean(el.querySelector('.ProseMirror')),
+        text: el.querySelector('.ProseMirror')?.textContent,
+        api: typeof window.DocsDesignerTemplate?.createDocumentEditor,
+        pages: el.getPageCount(),
+      }
+    })
+    assert(result.defined && result.upgraded && result.hasEditor && result.text === 'packed' && result.api === 'function' && result.pages >= 1, 'standalone bundle did not work: ' + JSON.stringify(result))
+    assert(errors.length === 0, 'console errors from the standalone bundle: ' + errors.join(' | '))
+  } finally {
+    await browser.close()
+  }
+  step('standalone bundle loads in headless Chromium and registers <docs-designer-template>')
+
+  console.log('pack test OK:', packed.filename, '| tarball files:', files.length, '| installed:', readdirSync(join(app, 'node_modules')).filter((n) => !n.startsWith('.')).length, 'packages')
+} finally {
+  rmSync(out, { recursive: true, force: true })
+}

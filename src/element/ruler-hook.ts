@@ -1,0 +1,41 @@
+import type { PageLayout, PageMarginsMm } from '../spec/index.js'
+
+/**
+ * Options the element hands to a registered ruler implementation. They are a subset of the options of
+ * `createRuler` (src/ruler), so `registerRuler(createRuler)` type-checks without any adapter.
+ */
+export interface RulerHookOptions {
+  element: HTMLElement
+  orientation?: 'horizontal' | 'vertical' | 'both'
+  layout: PageLayout
+  onMarginsChange?: (margins: PageMarginsMm, final: boolean) => void
+}
+
+export interface RulerHookInstance {
+  setLayout(layout: PageLayout): void
+  destroy(): void
+}
+
+export type RulerFactory = (options: RulerHookOptions) => RulerHookInstance
+
+/**
+ * The element must not import `src/ruler` (layer rule: element may only use core + spec). Whoever bundles the
+ * ruler (the standalone build, or a host app) calls `registerRuler(createRuler)`. Until then the boolean
+ * attribute `ruler` is silently ignored.
+ */
+export let createRulerImpl: RulerFactory | null = null
+
+const listeners = new Set<() => void>()
+
+/** Lets live elements re-check their `ruler` attribute when a factory is registered after they were created. */
+export function onRulerRegistered(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+export function registerRuler(factory: RulerFactory | null): void {
+  createRulerImpl = factory
+  for (const listener of [...listeners]) listener()
+}

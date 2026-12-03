@@ -1,0 +1,375 @@
+import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout } from '../spec/index.js'
+import { deepEqual } from './deep-equal.js'
+import { createRulerImpl, onRulerRegistered, type RulerHookInstance } from './ruler-hook.js'
+
+export type DocsDesignerMode = 'edit' | 'view'
+
+export interface DocsDesignerEventMap {
+  /** `detail` is the whole document, the same object `getValue()` returns. */
+  change: CustomEvent<DocumentJson>
+  layoutchange: CustomEvent<PageLayout>
+  pageschange: CustomEvent<number>
+  ready: CustomEvent<undefined>
+}
+
+export const DEFAULT_TAG_NAME = 'docs-designer-template'
+
+/**
+ * Importing this module in Node (SSR) must not throw, so `HTMLElement` is only touched when it exists.
+ * The fallback class is never instantiated: `customElements` does not exist where `HTMLElement` does not.
+ */
+const BaseElement: typeof HTMLElement = (typeof HTMLElement !== 'undefined' ? HTMLElement : class {}) as typeof HTMLElement
+
+const emptyValue = (layout?: Partial<PageLayout>): DocumentJson => ({
+  version: DOCUMENT_VERSION,
+  layout: normalizeLayout(layout),
+  content: { type: 'doc', content: [{ type: 'paragraph' }] },
+})
+
+const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().toLowerCase() === 'false'
+
+function parseJsonAttr(name: string, text: string | null): unknown {
+  if (text === null || text.trim() === '') return null
+  try {
+    return JSON.parse(text)
+  } catch (error) {
+    console.warn(`<${DEFAULT_TAG_NAME}>: attribute "${name}" is not valid JSON and was ignored.`, error)
+    return undefined
+  }
+}
+
+
+/**
+ * `<docs-designer-template>`: a Word-like A4 editor as a Web Component.
+ *
+ * Light DOM on purpose (no Shadow DOM): print CSS, page breaks and web fonts must reach the editor.
+ * Attributes: `value` (JSON string), `layout` (JSON string), `mode` (`edit` | `view`), `editable` (`"false"` = view),
+ * `show-page-numbers` (`"false"` hides them), `ruler` (boolean).
+ */
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+export interface DocsDesignerTemplateElement {
+  // Typed `detail` for the four custom events (declaration merging: no runtime code).
+  addEventListener<K extends keyof DocsDesignerEventMap>(
+    type: K,
+    listener: (this: DocsDesignerTemplateElement, ev: DocsDesignerEventMap[K]) => unknown,
+    options?: boolean | AddEventListenerOptions,
+  ): void
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void
+  removeEventListener<K extends keyof DocsDesignerEventMap>(
+    type: K,
+    listener: (this: DocsDesignerTemplateElement, ev: DocsDesignerEventMap[K]) => unknown,
+    options?: boolean | EventListenerOptions,
+  ): void
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+export class DocsDesignerTemplateElement extends BaseElement {
+  static get observedAttributes(): string[] {
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'ruler']
+  }
+
+  private _editor: DocumentEditor | null = null
+  private _rulerHost: HTMLElement | null = null
+  private _stopRulerWatch: (() => void) | null = null
+  private _ruler: RulerHookInstance | null = null
+  /** Value to start from when there is no editor (not connected yet, or disconnected). */
+  private _pendingValue: DocumentJson | null = null
+  private _pendingLayout: Partial<PageLayout> | undefined
+  private _editable = true
+  private _showPageNumbers = true
+  private _wantRuler = false
+  private _pages = 1
+  private _lastPagesEvent = -1
+  private _connected = false
+
+  // ---- properties -------------------------------------------------------------------------------------------
+
+  get value(): DocumentJson | null {
+    return this._editor ? this._editor.getValue() : this._pendingValue
+  }
+  set value(next: DocumentJson | null) {
+    if (this._editor) {
+      // Frameworks often write the value they just received from `change` straight back: ignore a no-op so the caret stays.
+      if (next && deepEqual(next, this._editor.getValue())) return
+      this._editor.setValue(next ?? emptyValue(this._editor.getLayout()))
+      this._syncRuler()
+    } else {
+      // An explicit layout (property or attribute) set before the editor exists still wins over the document's own.
+      this._pendingValue = next ?? null
+    }
+  }
+
+  get layout(): PageLayout {
+    return this.getLayout()
+  }
+  set layout(patch: Partial<PageLayout> | null | undefined) {
+    if (patch) this.setLayout(patch)
+  }
+
+  get mode(): DocsDesignerMode {
+    return this._editable ? 'edit' : 'view'
+  }
+  set mode(next: DocsDesignerMode) {
+    this._setEditable(next !== 'view')
+  }
+
+  get editable(): boolean {
+    return this._editable
+  }
+  set editable(next: boolean) {
+    this._setEditable(Boolean(next))
+  }
+
+  get showPageNumbers(): boolean {
+    return this._showPageNumbers
+  }
+  set showPageNumbers(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._showPageNumbers) return
+    this._showPageNumbers = flag
+    // Page numbers are decided when the editor is created, so rebuild it from its current content.
+    if (this._editor) {
+      this._pendingValue = this._editor.getValue()
+      this._pendingLayout = undefined
+      this._destroyEditor()
+      this._createEditor()
+    }
+  }
+
+  /** Reflects the boolean attribute `ruler`. Has an effect only when a ruler implementation was registered. */
+  get ruler(): boolean {
+    return this._wantRuler
+  }
+  set ruler(next: boolean) {
+    this._wantRuler = Boolean(next)
+    if (this.hasAttribute('ruler') !== this._wantRuler) this.toggleAttribute('ruler', this._wantRuler)
+    this._syncRuler()
+  }
+
+  /** The underlying editor, or `null` while the element is not connected. */
+  get editor(): DocumentEditor | null {
+    return this._editor
+  }
+
+  // ---- methods ----------------------------------------------------------------------------------------------
+
+  getValue(): DocumentJson {
+    return this._editor ? this._editor.getValue() : (this._pendingValue ?? emptyValue(this._pendingLayout))
+  }
+
+  setValue(value: DocumentJson | null): void {
+    this.value = value
+  }
+
+  getLayout(): PageLayout {
+    if (this._editor) return this._editor.getLayout()
+    return normalizeLayout({ ...(this._pendingValue?.layout ?? {}), ...(this._pendingLayout ?? {}) })
+  }
+
+  setLayout(patch: Partial<PageLayout>): void {
+    if (this._editor) {
+      this._editor.setLayout(patch)
+      this._syncRuler()
+      return
+    }
+    // Keep only what the caller set: filling in defaults here would later override the margins of a `value`
+    // attribute that happens to be applied after the `layout` attribute.
+    const previous = this._pendingLayout
+    this._pendingLayout = {
+      ...previous,
+      ...patch,
+      ...(patch.marginsMm || previous?.marginsMm
+        ? { marginsMm: { ...(previous?.marginsMm ?? {}), ...(patch.marginsMm ?? {}) } as PageLayout['marginsMm'] }
+        : {}),
+    }
+  }
+
+  getPageCount(): number {
+    return this._editor ? this._editor.getPageCount() : this._pages
+  }
+
+  override focus(): void {
+    this._editor?.focus()
+  }
+
+  // ---- custom element lifecycle -----------------------------------------------------------------------------
+
+  connectedCallback(): void {
+    this._upgradeProperty('value')
+    this._upgradeProperty('layout')
+    this._upgradeProperty('mode')
+    this._upgradeProperty('editable')
+    this._upgradeProperty('showPageNumbers')
+    this._upgradeProperty('ruler')
+    this._connected = true
+    this._ensureHostStyle()
+    this._createEditor()
+  }
+
+  disconnectedCallback(): void {
+    this._connected = false
+    if (!this._editor) return
+    this._pendingValue = this._editor.getValue()
+    this._pendingLayout = undefined
+    this._destroyEditor()
+  }
+
+  attributeChangedCallback(name: string, _old: string | null, next: string | null): void {
+    switch (name) {
+      case 'value': {
+        const parsed = parseJsonAttr(name, next)
+        if (parsed !== undefined) this.value = parsed as DocumentJson | null
+        break
+      }
+      case 'layout': {
+        const parsed = parseJsonAttr(name, next)
+        if (parsed && typeof parsed === 'object') this.setLayout(parsed as Partial<PageLayout>)
+        break
+      }
+      case 'mode':
+        this._setEditable(next !== 'view', false)
+        break
+      case 'editable':
+        this._setEditable(!isFalse(next), false)
+        break
+      case 'show-page-numbers':
+        this.showPageNumbers = !isFalse(next)
+        break
+      case 'ruler':
+        this._wantRuler = next !== null && !isFalse(next)
+        this._syncRuler()
+        break
+    }
+  }
+
+  // ---- internals --------------------------------------------------------------------------------------------
+
+  /** A property set on the element before the class was registered shadows the accessor; move it back. */
+  private _upgradeProperty(prop: string): void {
+    if (Object.prototype.hasOwnProperty.call(this, prop)) {
+      const own = (this as unknown as Record<string, unknown>)[prop]
+      delete (this as unknown as Record<string, unknown>)[prop]
+      ;(this as unknown as Record<string, unknown>)[prop] = own
+    }
+  }
+
+  private _setEditable(next: boolean, reflect = true): void {
+    this._editable = next
+    if (reflect && this.getAttribute('mode') !== this.mode) this.setAttribute('mode', this.mode)
+    this._editor?.setEditable(next)
+    this._syncRuler()
+  }
+
+  private _ensureHostStyle(): void {
+    const doc = this.ownerDocument
+    const name = this.localName
+    if (doc.head.querySelector(`style[data-ddt-element="${name}"]`)) return
+    const style = doc.createElement('style')
+    style.setAttribute('data-ddt-element', name)
+    // :where() keeps specificity at zero so any author rule wins.
+    style.textContent = `:where(${name}){display:block}:where(${name}) .ddt-element-ruler{position:sticky;top:0;z-index:5}:where(${name}) .ddt-element-ruler>*{flex:none;margin:0 auto}`
+    doc.head.appendChild(style)
+  }
+
+  private _emit<T>(type: keyof DocsDesignerEventMap, detail: T): void {
+    this.dispatchEvent(new CustomEvent<T>(type, { detail, bubbles: true, composed: true }))
+  }
+
+  private _createEditor(): void {
+    if (this._editor || !this._connected) return
+    const body = this.ownerDocument.createElement('div')
+    body.className = 'ddt-element-body'
+    const rulerHost = this.ownerDocument.createElement('div')
+    rulerHost.className = 'ddt-element-ruler'
+    rulerHost.style.cssText = 'display:none;background:#e9ebef'
+    this.replaceChildren(rulerHost, body)
+    this._rulerHost = rulerHost
+    // registerRuler() may run after this element already exists (script placed after the tag): re-sync then.
+    this._stopRulerWatch = onRulerRegistered(() => this._syncRuler())
+    this._lastPagesEvent = -1
+
+    const editor = createDocumentEditor({
+      element: body,
+      value: this._pendingValue,
+      layout: this._pendingLayout,
+      editable: this._editable,
+      showPageNumbers: this._showPageNumbers,
+      onChange: (value) => this._emit('change', value),
+      onLayoutChange: (layout) => {
+        this._syncRuler()
+        this._emit('layoutchange', layout)
+      },
+      onPagesChange: (count) => {
+        this._pages = count
+        if (count === this._lastPagesEvent) return
+        this._lastPagesEvent = count
+        this._emit('pageschange', count)
+      },
+      onReady: () => {
+        if (this._editor === editor) this._emit('ready', undefined)
+      },
+    })
+    this._editor = editor
+    this._pendingLayout = undefined
+    this._syncRuler()
+  }
+
+  private _destroyEditor(): void {
+    this._ruler?.destroy()
+    this._ruler = null
+    this._editor?.destroy()
+    this._editor = null
+    this._stopRulerWatch?.()
+    this._stopRulerWatch = null
+    this._rulerHost = null
+    this.replaceChildren()
+  }
+
+  /** Creates, updates or removes the ruler so it matches the `ruler` attribute, the mode and the factory. */
+  private _syncRuler(): void {
+    const editor = this._editor
+    const host = this._rulerHost
+    if (!editor || !host) return
+    const factory = createRulerImpl
+    if (!factory || !this._wantRuler || !this._editable) {
+      this._ruler?.destroy()
+      this._ruler = null
+      host.style.display = 'none'
+      return
+    }
+    if (this._ruler) {
+      this._ruler.setLayout(editor.getLayout())
+      return
+    }
+    host.style.display = 'flex'
+    this._ruler = factory({
+      element: host,
+      orientation: 'horizontal',
+      layout: editor.getLayout(),
+      onMarginsChange: (marginsMm) => {
+        this._editor?.setLayout({ marginsMm })
+      },
+    })
+  }
+}
+
+let baseConstructorUsed = false
+
+export function defineDocsDesignerTemplate(tagName: string = DEFAULT_TAG_NAME): typeof DocsDesignerTemplateElement | undefined {
+  if (typeof customElements === 'undefined') return undefined
+  const existing = customElements.get(tagName)
+  if (existing) return existing as typeof DocsDesignerTemplateElement
+  // One constructor can only be registered once; every further tag name gets its own subclass.
+  const ctor = baseConstructorUsed ? class extends DocsDesignerTemplateElement {} : DocsDesignerTemplateElement
+  baseConstructorUsed = true
+  customElements.define(tagName, ctor)
+  return ctor
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'docs-designer-template': DocsDesignerTemplateElement
+  }
+}

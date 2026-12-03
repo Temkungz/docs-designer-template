@@ -1,0 +1,15 @@
+{
+  "fingerprint": 4173,
+  "pages": {
+    "empty": 1,
+    "headings": 1,
+    "lists": 1,
+    "long-paragraph": 4,
+    "long-thai": 8,
+    "mixed-font-sizes": 1,
+    "short": 1,
+    "table": 1,
+    "tabs-indents": 1,
+    "unknown-nodes": 1
+  }
+}

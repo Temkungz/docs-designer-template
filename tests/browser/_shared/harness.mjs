@@ -1,0 +1,96 @@
+// Shared helpers for browser tests: bundles src/ with esbuild, launches headless Chromium.
+import { build } from 'esbuild'
+import { chromium } from 'playwright'
+import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+export const root = resolve(import.meta.dirname, '../../..')
+
+export async function bundleLibrary() {
+  const out = mkdtempSync(join(tmpdir(), 'ddt-bundle-'))
+  const file = join(out, 'ddt.iife.js')
+  await build({
+    entryPoints: [join(root, 'src/index.ts')],
+    bundle: true,
+    format: 'iife',
+    globalName: 'DDT',
+    outfile: file,
+    platform: 'browser',
+    target: 'es2022',
+    logLevel: 'error',
+  })
+  const code = readFileSync(file, 'utf8')
+  rmSync(out, { recursive: true, force: true })
+  return code
+}
+
+export function chromiumPath() {
+  const candidates = [process.env.DDT_CHROMIUM, '/opt/pw-browsers/chromium', '/opt/pw-browsers/chromium/chrome-linux64/chrome'].filter(Boolean)
+  return candidates.find((p) => existsSync(p))
+}
+
+export async function launch() {
+  const executablePath = chromiumPath()
+  return chromium.launch({ executablePath, args: ['--no-sandbox'] })
+}
+
+export async function newPage(browser, { width = 1100, height = 900 } = {}) {
+  const code = await bundleLibrary()
+  const page = await browser.newPage({ viewport: { width, height } })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text())
+  })
+  await page.setContent('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div id="app"></div></body></html>')
+  await page.addScriptTag({ content: code })
+  return { page, errors }
+}
+
+export function thaiParagraph(i, words = 60) {
+  const base = '\u0e2a\u0e31\u0e0d\u0e0d\u0e32\u0e09\u0e1a\u0e31\u0e1a\u0e19\u0e35\u0e49\u0e17\u0e33\u0e02\u0e36\u0e49\u0e19\u0e23\u0e30\u0e2b\u0e27\u0e48\u0e32\u0e07\u0e04\u0e39\u0e48\u0e2a\u0e31\u0e0d\u0e0d\u0e32\u0e17\u0e31\u0e49\u0e07\u0e2a\u0e2d\u0e07\u0e1d\u0e48\u0e32\u0e22\u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e01\u0e33\u0e2b\u0e19\u0e14\u0e2a\u0e34\u0e17\u0e18\u0e34\u0e41\u0e25\u0e30\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e35\u0e48\u0e15\u0e32\u0e21\u0e17\u0e35\u0e48\u0e15\u0e01\u0e25\u0e07\u0e01\u0e31\u0e19\u0e44\u0e27\u0e49\u0e43\u0e19\u0e02\u0e49\u0e2d\u0e01\u0e33\u0e2b\u0e19\u0e14\u0e41\u0e25\u0e30\u0e40\u0e07\u0e37\u0e48\u0e2d\u0e19\u0e44\u0e02\u0e14\u0e31\u0e07\u0e15\u0e48\u0e2d\u0e44\u0e1b\u0e19\u0e35\u0e49 '
+  let s = `\u0e02\u0e49\u0e2d ${i + 1} `
+  for (let w = 0; w < words / 10; w++) s += base.replace('\u0e17\u0e31\u0e49\u0e07\u0e2a\u0e2d\u0e07', `\u0e17\u0e31\u0e49\u0e07\u0e2a\u0e2d\u0e07[${i}.${w}]`)
+  return s
+}
+
+export function makeDoc(paragraphs, extra = {}) {
+  return {
+    version: 'doc@1',
+    layout: { size: 'A4', marginsMm: { top: 20, right: 20, bottom: 20, left: 20 }, lineHeight: 1.3, ...extra },
+    content: {
+      type: 'doc',
+      content: paragraphs.map((t) => (typeof t === 'string' ? { type: 'paragraph', content: [{ type: 'text', text: t }] } : t)),
+    },
+  }
+}
+
+/** Runs INSIDE the page: checks every page break lands on a page top and no text overflows a page's bottom margin. */
+export const pageInvariant = () => {
+    const ed = window.ed
+    const pm = document.querySelector('.ProseMirror')
+    const px = (mm) => (mm * 96) / 25.4
+    const pitch = px(297) + 24
+    const originTop = pm.getBoundingClientRect().top + px(ed.getLayout().marginsMm.top)
+    const sp = [...pm.querySelectorAll('.ddt-pagebreak')]
+    const bad = sp
+      .map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (i + 1) * pitch }))
+      .filter((x) => Math.abs(x.d) > 1.5)
+    // nothing may overflow into the page bottom margin: every visible text line bottom must be within its page content area
+    const contentH = px(297 - ed.getLayout().marginsMm.top - ed.getLayout().marginsMm.bottom)
+    let overflow = 0
+    const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT)
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement?.closest('.ddt-pagebreak')) continue
+      const range = document.createRange()
+      range.selectNodeContents(n)
+      for (const r of range.getClientRects()) {
+        if (r.height === 0) continue
+        const y = r.bottom - originTop
+        const p = Math.floor((r.top - originTop + 1) / pitch)
+        if (y > p * pitch + contentH + 2) overflow++
+      }
+    }
+    return { pages: ed.getPageCount(), spacers: sp.length, bad, overflow }
+  }

@@ -1,0 +1,47 @@
+# Architecture
+
+Goal: a Word-like A4 page + ruler editor that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
+The backend only stores JSON; it never runs this code.
+
+## Layers (a layer may only import from layers below it; ESLint enforces it)
+
+| Layer | Folder | Needs a DOM? | Job |
+| --- | --- | --- | --- |
+| spec | `src/spec` | no | units, page sizes, margins, ruler math, document JSON type, JSON load/save rules |
+| core | `src/core` | yes | Tiptap editor, extensions, pagination, paper rendering |
+| ruler | `src/ruler` | yes | draggable margin ruler (vanilla DOM) |
+| element | `src/element` | yes | `<docs-designer-template>` Web Component |
+| react | `src/react` | yes | thin React wrapper |
+
+## Document JSON (`doc@1`)
+
+```json
+{ "version": "doc@1", "layout": { "size": "A4", "marginsMm": {...}, "lineHeight": 1.3 }, "content": { "type": "doc", "content": [...] } }
+```
+
+`content` is Tiptap/ProseMirror JSON. Node types the library does not know are kept (as opaque
+`unknownBlock` / `unknownInline` nodes) and written back unchanged. Limits: unknown *marks* and unknown *attributes* on known nodes are dropped (the text stays), and unknown top-level keys of the document wrapper are not kept.
+
+## How pagination works (single editor, in-flow page breaks)
+
+Unlike a design that mirrors one editor per page, we keep **one** contenteditable so typing, selection,
+IME (Thai), undo/redo and copy/paste are all native and Word-like.
+
+1. The editor sits on a "paper strip": a CSS background that repeats `white page (A4 height)` + `grey gap`.
+   Its left/right padding are the page margins; the top padding is the top margin.
+2. After every change, a plugin measures the laid-out document **without** page spacers (natural positions).
+3. A pure function (`spec/pagination`) walks the measured lines top to bottom and decides, greedily,
+   where each page ends: a line that does not fit in the remaining page height moves to the next page.
+   Blocks that must not be split (images, table rows, headings kept with the next line) move as a unit.
+4. For each break the plugin adds a ProseMirror *widget decoration* ("spacer", a block-level box)
+   right before the first line of the next page. Its height = rest of the current page + bottom margin + gap + top margin,
+   so the next line lands exactly at the top of the next page's content area.
+5. Page count = breaks + 1. Page numbers are drawn as overlays.
+6. Printing: `print.css` turns every spacer into a real CSS page break (`break-after: page`), the
+   editor padding becomes `@page` margins, so the printed page boundaries equal the on-screen ones.
+
+The decorations are not part of the document, so `getValue()` is never polluted by layout.
+
+## Public API
+
+See `src/core/types.ts` (`createDocumentEditor`, `DocumentEditor`) and `src/ruler` (`createRuler`).

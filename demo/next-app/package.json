@@ -1,0 +1,20 @@
+{
+  "name": "ddt-demo-next-app",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "docs-designer-template": "file:./vendor/docs-designer-template.tgz",
+    "next": "^16.4.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.0.0",
+    "typescript": "~5.9.3"
+  }
+}

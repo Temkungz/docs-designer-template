@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.tgz
+.DS_Store
+coverage/
+.env
+.npmrc
+demo/*/node_modules/
+demo/*/.next/
+demo/next-app/vendor/
+
+# Screenshots written by the browser specs
+tests/browser/__screens__/

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ruler browser test page</title>
+    <style>
+      body { margin: 0; font: 14px system-ui, sans-serif; background: #e8eaed; }
+      #app { padding: 16px 16px 16px 16px; width: max-content; }
+      #row { display: flex; align-items: flex-start; }
+      #corner { flex: none; width: 24px; }
+      #hostV { flex: none; width: 24px; }
+      /* a 20 page high document: 20 * (A4 height + 24px gap) */
+      #doc { flex: none; }
+      .page { width: 793.7px; height: 1122.5px; background: #fff; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+      #status { position: fixed; right: 8px; bottom: 8px; background: #fff; padding: 4px 8px; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div style="display: flex"><div id="corner"></div><div id="hostH"></div></div>
+      <div id="row">
+        <div id="hostV"></div>
+        <div id="doc"></div>
+      </div>
+    </div>
+    <div id="status">ready</div>
+    <script src="./ruler.bundle.js"></script>
+    <script>
+      for (let i = 1; i <= 20; i++) {
+        const p = document.createElement('div')
+        p.className = 'page'
+        p.textContent = 'Page ' + i
+        document.getElementById('doc').appendChild(p)
+      }
+      window.__events = []
+      window.__rulers = []
+      /** (Re)creates a horizontal ruler above and a vertical ruler beside the pages. */
+      window.mount = function (opts) {
+        opts = opts || {}
+        window.__rulers.forEach(function (r) { r.destroy() })
+        window.__rulers = []
+        window.__events = []
+        const layout = { size: 'A4', lineHeight: 1.3, marginsMm: Object.assign({ top: 20, right: 20, bottom: 20, left: 20 }, opts.margins) }
+        ;['horizontal', 'vertical'].forEach(function (orientation) {
+          const r = DDTRuler.createRuler({
+            element: document.getElementById(orientation === 'horizontal' ? 'hostH' : 'hostV'),
+            orientation: orientation,
+            layout: layout,
+            zoom: opts.zoom,
+            unit: opts.unit,
+            onMarginsChange: function (margins, final) {
+              window.__events.push({ axis: orientation, margins: margins, final: final })
+              document.getElementById('status').textContent = orientation + ' ' + JSON.stringify(margins) + ' final=' + final
+            },
+          })
+          window.__rulers.push(r)
+        })
+      }
+      window.mount()
+    </script>
+  </body>
+</html>

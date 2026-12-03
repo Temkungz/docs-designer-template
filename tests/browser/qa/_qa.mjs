@@ -1,0 +1,129 @@
+// Shared helpers for the independent QA specs (not a spec itself).
+import { launch, newPage, makeDoc, thaiParagraph, pageInvariant } from '../_shared/harness.mjs'
+export { makeDoc, thaiParagraph, pageInvariant }
+
+/**
+ * Creates a QA runner. check(name, fn) records failures; knownDefect(name, fn) runs fn and, when it
+ * throws, prints "KNOWN-DEFECT" (does not fail the run). If a known defect starts passing it prints FIXED.
+ */
+export async function createQa(title, pageOpts) {
+  const browser = await launch()
+  const { page, errors } = await newPage(browser, pageOpts)
+  let failures = 0
+  let known = 0
+  const check = async (name, fn) => {
+    try {
+      await fn()
+      console.log('  ok  -', name)
+    } catch (e) {
+      failures++
+      console.log('  FAIL-', name, '\n      ', String(e.message).split('\n').join('\n       '))
+    }
+  }
+  const knownDefect = async (name, fn) => {
+    try {
+      await fn()
+      console.log('  ok  - (KNOWN-DEFECT now passing, consider promoting) ' + name)
+    } catch (e) {
+      known++
+      console.log('  KNOWN-DEFECT -', name, '\n      ', String(e.message).split('\n').join('\n       '))
+    }
+  }
+  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 40)))))
+  const mount = (doc, opts = {}) =>
+    page.evaluate(
+      ({ doc, opts }) => {
+        window.ed?.destroy()
+        window.ed = DDT.createDocumentEditor({ element: document.getElementById('app'), value: doc, ...opts })
+        window.ed.layoutNow()
+      },
+      { doc, opts },
+    )
+  const invariant = () => page.evaluate(pageInvariant)
+  /** Describes where the DOM + PM caret is. */
+  /** Like harness pageInvariant but the overflow tolerance scales with font size (glyph boxes overhang tight line boxes by ~0.06em). */
+  const invariantTol = () =>
+    page.evaluate(() => {
+      const ed = window.ed
+      const pm = document.querySelector('.ProseMirror')
+      const px = (mm) => (mm * 96) / 25.4
+      const pitch = px(297) + 24
+      const m = ed.getLayout().marginsMm
+      const originTop = pm.getBoundingClientRect().top + px(m.top)
+      const sp = [...pm.querySelectorAll('.ddt-pagebreak')]
+      const bad = sp.map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (i + 1) * pitch })).filter((x) => Math.abs(x.d) > 1.5)
+      const contentH = px(297 - m.top - m.bottom)
+      let overflow = 0
+      let worst = 0
+      const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.parentElement?.closest('.ddt-pagebreak, .ddt-pb-line')) continue
+        const fs = parseFloat(getComputedStyle(n.parentElement).fontSize) || 16
+        const range = document.createRange()
+        range.selectNodeContents(n)
+        for (const r of range.getClientRects()) {
+          if (r.height === 0) continue
+          const y = r.bottom - originTop
+          const p = Math.floor((r.top - originTop + 1 + 0.12 * fs) / pitch)
+          const over = y - (p * pitch + contentH)
+          worst = Math.max(worst, over)
+          if (over > 2 + 0.12 * fs) overflow++
+        }
+      }
+      return { pages: ed.getPageCount(), spacers: sp.length, bad, overflow, worst }
+    })
+  const caret = () =>
+    page.evaluate(async () => {
+      // ProseMirror syncs its selection on the async `selectionchange` event: wait a frame, then also derive the pos from the DOM.
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))
+      const sel = window.getSelection()
+      const ed = window.ed
+      const a = sel.anchorNode
+      const el = a && (a.nodeType === 1 ? a : a.parentElement)
+      const inSpacer = !!(el && el.closest && el.closest('.ddt-pagebreak, .ddt-pb-line'))
+      const s = ed.tiptap.state.selection
+      let domPos = null
+      try {
+        domPos = sel.anchorNode ? ed.tiptap.view.posAtDOM(sel.anchorNode, sel.anchorOffset) : null
+      } catch {}
+      let rect = null
+      if (sel.rangeCount) {
+        const r = sel.getRangeAt(0).cloneRange()
+        r.collapse(true)
+        const rs = r.getClientRects()
+        rect = rs.length ? rs[0] : r.getBoundingClientRect()
+      }
+      return {
+        inSpacer,
+        from: domPos ?? s.from,
+        pmFrom: s.from,
+        to: s.to,
+        empty: s.empty,
+        textBefore: ed.tiptap.state.doc.textBetween(Math.max(0, s.from - 6), s.from, '\n', '•'),
+        y: rect ? rect.top : null,
+        x: rect ? rect.left : null,
+        anchorTag: el ? el.tagName + '.' + el.className : null,
+      }
+    })
+  /** Focuses the editor and waits out ProseMirror's 200 ms "browser reset the selection right after focus" heuristic. */
+  const focusEditor = async () => {
+    const had = await page.evaluate(() => document.activeElement === window.ed.tiptap.view.dom)
+    if (!had) {
+      await page.evaluate(() => window.ed.tiptap.view.focus())
+      await page.waitForTimeout(260)
+    }
+  }
+  const finish = async () => {
+    await check('no console / page errors', async () => {
+      if (errors.length) throw new Error(errors.slice(0, 5).join('\n'))
+    })
+    await browser.close()
+    console.log(`\n[${title}] ${failures} failing, ${known} known-defect(s)`)
+    process.exit(failures ? 1 : 0)
+  }
+  return { browser, page, errors, check, knownDefect, settle, mount, invariant, invariantTol, caret, focusEditor, finish }
+}
+
+const LATIN = 'lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua '
+export const latinDoc = (n = 20, reps = 12) => makeDoc(Array.from({ length: n }, (_, i) => `P${i} ` + LATIN.repeat(reps)))
+export const longDoc = (n = 20, words = 80) => makeDoc(Array.from({ length: n }, (_, i) => thaiParagraph(i, words)))

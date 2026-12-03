@@ -1,0 +1,153 @@
+{
+  "name": "docs-designer-template",
+  "version": "0.1.0",
+  "description": "Word-like A4 page layout, pagination and ruler for browser-based document editors. Frontend only, framework agnostic.",
+  "keywords": [
+    "tiptap",
+    "prosemirror",
+    "editor",
+    "pagination",
+    "a4",
+    "ruler",
+    "word",
+    "document",
+    "web-component"
+  ],
+  "author": "AgentT",
+  "homepage": "https://github.com/Temkungz/docs-designer-template#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Temkungz/docs-designer-template.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Temkungz/docs-designer-template/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": [
+    "./dist/element.js",
+    "./dist/element.cjs",
+    "./dist/standalone/*"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./element": {
+      "import": {
+        "types": "./dist/element.d.ts",
+        "default": "./dist/element.js"
+      },
+      "require": {
+        "types": "./dist/element.d.cts",
+        "default": "./dist/element.cjs"
+      }
+    },
+    "./react": {
+      "import": {
+        "types": "./dist/react.d.ts",
+        "default": "./dist/react.js"
+      },
+      "require": {
+        "types": "./dist/react.d.cts",
+        "default": "./dist/react.cjs"
+      }
+    },
+    "./standalone": "./dist/standalone/docs-designer-template.global.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md",
+    "docs/USAGE.md",
+    "docs/FONTS.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:pack": "node scripts/pack-test.mjs",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run build",
+    "demo:next:pack": "npm run build && mkdir -p demo/next-app/vendor && npm pack --pack-destination demo/next-app/vendor && mv demo/next-app/vendor/docs-designer-template-*.tgz demo/next-app/vendor/docs-designer-template.tgz",
+    "test:perf": "node scripts/run-browser-tests.mjs perf-",
+    "test:browser": "node scripts/run-browser-tests.mjs",
+    "test:all": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:pack && npm run test:browser",
+    "demo:html": "npm run build && node demo/html/serve.mjs",
+    "test:next-demo": "node scripts/test-next-demo.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.16.0",
+    "eslint-import-resolver-typescript": "^4.4.5",
+    "eslint-plugin-import-x": "^4.18.1",
+    "jsdom": "^31.0.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsup": "^9.0.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "dependencies": {
+    "@tiptap/core": "^2.27.3",
+    "@tiptap/extension-table": "^2.27.3",
+    "@tiptap/extension-table-cell": "^2.27.3",
+    "@tiptap/extension-table-header": "^2.27.3",
+    "@tiptap/extension-table-row": "^2.27.3",
+    "@tiptap/extension-text-align": "^2.27.3",
+    "@tiptap/extension-text-style": "^2.27.3",
+    "@tiptap/extension-underline": "^2.27.3",
+    "@tiptap/pm": "^2.27.3",
+    "@tiptap/starter-kit": "^2.27.3"
+  },
+  "typesVersions": {
+    "*": {
+      "element": [
+        "./dist/element.d.ts"
+      ],
+      "react": [
+        "./dist/react.d.ts"
+      ]
+    }
+  },
+  "unpkg": "./dist/standalone/docs-designer-template.global.js",
+  "jsdelivr": "./dist/standalone/docs-designer-template.global.js",
+  "peerDependencies": {
+    "react": ">=18",
+    "react-dom": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  }
+}

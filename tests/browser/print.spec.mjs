@@ -1,0 +1,95 @@
+// Print parity: the number of PDF pages must equal the on-screen page count, and page breaks must
+// fall on the same text. Run: node tests/browser/print.spec.mjs
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { launch, newPage, makeDoc, thaiParagraph } from './_shared/harness.mjs'
+
+const browser = await launch()
+const { page } = await newPage(browser)
+let failures = 0
+
+async function sameBreakText(pdf, screenStarts) {
+  const dir = mkdtempSync(join(tmpdir(), 'ddt-pdf-'))
+  try {
+    const f = join(dir, 'o.pdf')
+    writeFileSync(f, pdf)
+    const text = execFileSync('pdftotext', ['-layout', f, '-'], { encoding: 'utf8' })
+    const pages = text.split('\f').filter((p, i, a) => i < a.length - 1 || p.trim())
+    pages.forEach((p, i) => {
+      const raw = p.replace(/\s+/g, '')
+      // list markers ("4.", bullets) are printed in the PDF but are not part of the DOM text
+      const stripped = raw.replace(/^(?:\d+\.|[•·▪●○-])/, '')
+      const ok = [raw, stripped].some((g) => g.slice(0, 10) === screenStarts[i])
+      assert.ok(ok, `page ${i + 1} starts with "${raw.slice(0, 10)}" in PDF but "${screenStarts[i]}" on screen`)
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function pdfPageCount(buf) {
+  const text = buf.toString('latin1')
+  return (text.match(/\/Type\s*\/Page(?![s\w])/g) || []).length
+}
+
+async function parity(name, doc) {
+  try {
+    await page.emulateMedia({ media: 'screen' })
+    await page.evaluate((doc) => {
+      window.ed?.destroy()
+      window.ed = DDT.createDocumentEditor({ element: document.getElementById('app'), value: doc })
+      window.ed.layoutNow()
+    }, doc)
+    const screenPages = await page.evaluate(() => window.ed.getPageCount())
+    const screenStarts = await page.evaluate(() => {
+      const norm = (t) => (t || '').replace(/\s+/g, '')
+      const starts = []
+      // page 1 starts with the first text of the editor; page n starts right after the n-1th spacer
+      const pm = document.querySelector('.ProseMirror')
+      starts.push(norm(pm.textContent).slice(0, 10))
+      for (const sp of pm.querySelectorAll('.ddt-pagebreak')) {
+        let n = (sp.closest('.ddt-pb-line') || sp).nextSibling
+        let t = ''
+        while (n && t.replace(/\s+/g, '').length < 10) {
+          t += n.textContent || ''
+          n = n.nextSibling
+        }
+        starts.push(norm(t).slice(0, 10))
+      }
+      return starts
+    })
+    await page.emulateMedia({ media: 'print' })
+    const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: false })
+    const pdfPages = pdfPageCount(pdf)
+    assert.equal(pdfPages, screenPages, `screen=${screenPages} pdf=${pdfPages}`)
+    await sameBreakText(pdf, screenStarts)
+    console.log(`  ok  - ${name} (${screenPages} pages)`)
+  } catch (e) {
+    failures++
+    console.log('  FAIL-', name, '\n      ', e.message)
+  }
+}
+
+await parity('short doc', makeDoc([thaiParagraph(0, 20)]))
+await parity('10 long paragraphs', makeDoc(Array.from({ length: 10 }, (_, i) => thaiParagraph(i, 80))))
+await parity('30 long paragraphs', makeDoc(Array.from({ length: 30 }, (_, i) => thaiParagraph(i, 80))))
+await parity('narrow margins', makeDoc(Array.from({ length: 20 }, (_, i) => thaiParagraph(i, 90)), { marginsMm: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 } }))
+await parity('wide margins + 1.5 spacing', makeDoc(Array.from({ length: 12 }, (_, i) => thaiParagraph(i, 90)), { marginsMm: { top: 25.4, right: 50.8, bottom: 25.4, left: 50.8 }, lineHeight: 1.5 }))
+
+import { readdirSync, readFileSync } from 'node:fs'
+const fdir = new URL('../fixtures/', import.meta.url).pathname
+for (const f of readdirSync(fdir).filter((f) => f.endsWith('.json') && f !== 'golden-pages.json').sort()) {
+  const doc = JSON.parse(readFileSync(fdir + f, 'utf8'))
+  doc.content.content = Array.from({ length: 6 }, () => JSON.parse(JSON.stringify(doc.content.content || []))).flat()
+  await parity(`fixture ${f.replace('.json', '')} x6`, doc)
+}
+
+await browser.close()
+if (failures) {
+  console.log(`\n${failures} failing`)
+  process.exit(1)
+}
+console.log('\nprint parity checks passed')

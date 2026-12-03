@@ -1,0 +1,23 @@
+<!doctype html>
+<!--
+  "Bare" demo: ONLY what the library gives you out of the box. No toolbar, no JSON box, no page counter.
+  What you see (paper, page breaks, page numbers, ruler, typing) is the library; everything else in index.html
+  (toolbar, Save JSON panel) is demo code that calls the library's API.
+  Run:  npm run demo:html   then open http://localhost:5173/bare.html
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>docs-designer-template - bare</title>
+    <style>
+      body { margin: 0; background: #f3f4f6; }
+      /* the host page adds nothing: the library element is just placed in the page and the page scrolls as usual */
+    </style>
+  </head>
+  <body>
+    <docs-designer-template ruler></docs-designer-template>
+    <script src="./vendor/docs-designer-template.global.js"></script>
+  </body>
+</html>

@@ -1,0 +1,146 @@
+import { createElement, forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
+import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
+import type { AnyExtension, Editor } from '@tiptap/core'
+import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout } from '../spec/index.js'
+import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
+
+export interface DocsDesignerProps {
+  /**
+   * Controlled document. The editor only calls `setValue` when this differs (deep compare) from what the
+   * editor already holds, so echoing `onChange` back into `value` never moves the caret.
+   */
+  value?: DocumentJson | null
+  /** Layout overrides (size, margins, line height). Applied whenever they differ from the current layout. */
+  layout?: Partial<PageLayout>
+  /** Default true. */
+  editable?: boolean
+  /** Default true. Changing it rebuilds the editor from its current content. */
+  showPageNumbers?: boolean
+  /** Extra Tiptap extensions. Read when the editor is created only. */
+  extensions?: AnyExtension[]
+  onChange?: (value: DocumentJson) => void
+  onLayoutChange?: (layout: PageLayout) => void
+  onPagesChange?: (pageCount: number) => void
+  onReady?: () => void
+  className?: string
+  style?: CSSProperties
+}
+
+/** What `ref` gives you: the `DocumentEditor` API, safe to call before the editor is mounted. */
+export interface DocsDesignerHandle {
+  getValue(): DocumentJson
+  setValue(value: DocumentJson): void
+  getLayout(): PageLayout
+  setLayout(patch: Partial<PageLayout>): void
+  getPageCount(): number
+  setEditable(editable: boolean): void
+  focus(): void
+  /** The Tiptap editor, or `null` before mount / after unmount. */
+  readonly tiptap: Editor | null
+  /** The underlying `DocumentEditor`, or `null` before mount / after unmount. */
+  readonly editor: DocumentEditor | null
+}
+
+const emptyDocument = (layout?: Partial<PageLayout>): DocumentJson => ({
+  version: DOCUMENT_VERSION,
+  layout: normalizeLayout(layout),
+  content: { type: 'doc', content: [{ type: 'paragraph' }] },
+})
+
+export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttributes<DocsDesignerHandle>> = forwardRef<
+  DocsDesignerHandle,
+  DocsDesignerProps
+>(function DocsDesigner(props, ref) {
+  const { className, style, showPageNumbers = true } = props
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const editorRef = useRef<DocumentEditor | null>(null)
+  // Always the newest props, so callbacks changing identity never rebuilds the editor.
+  const propsRef = useRef(props)
+  propsRef.current = props
+  // Content to restore when the editor is rebuilt (StrictMode remount, `showPageNumbers` change).
+  const snapshotRef = useRef<DocumentJson | null>(null)
+  // The last value this component emitted through onChange (reference). Parents echo it back as `value`.
+  const emittedRef = useRef<DocumentJson | null>(null)
+  const lastPagesRef = useRef(-1)
+
+  useImperativeHandle(
+    ref,
+    (): DocsDesignerHandle => ({
+      getValue: () => editorRef.current?.getValue() ?? snapshotRef.current ?? propsRef.current.value ?? emptyDocument(propsRef.current.layout),
+      setValue: (value) => editorRef.current?.setValue(value),
+      getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout({ ...(propsRef.current.value?.layout ?? {}), ...(propsRef.current.layout ?? {}) }),
+      setLayout: (patch) => editorRef.current?.setLayout(patch),
+      getPageCount: () => editorRef.current?.getPageCount() ?? 1,
+      setEditable: (editable) => editorRef.current?.setEditable(editable),
+      focus: () => editorRef.current?.focus(),
+      get tiptap() {
+        return editorRef.current?.tiptap ?? null
+      },
+      get editor() {
+        return editorRef.current
+      },
+    }),
+    [],
+  )
+
+  // Create in the effect, destroy in the cleanup: React 18/19 StrictMode mounts, unmounts and mounts again.
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return undefined
+    const initial = propsRef.current
+    lastPagesRef.current = -1
+    const editor = createDocumentEditor({
+      element: container,
+      value: snapshotRef.current ?? initial.value,
+      layout: initial.layout,
+      editable: initial.editable ?? true,
+      showPageNumbers,
+      extensions: initial.extensions,
+      onChange: (value) => {
+        emittedRef.current = value
+        propsRef.current.onChange?.(value)
+      },
+      onLayoutChange: (layout) => propsRef.current.onLayoutChange?.(layout),
+      onPagesChange: (count) => {
+        if (count === lastPagesRef.current) return
+        lastPagesRef.current = count
+        propsRef.current.onPagesChange?.(count)
+      },
+      onReady: () => propsRef.current.onReady?.(),
+    })
+    editorRef.current = editor
+    return () => {
+      snapshotRef.current = editor.getValue()
+      editorRef.current = null
+      editor.destroy()
+    }
+    // The editor is rebuilt only when something that cannot change at runtime does.
+  }, [showPageNumbers])
+
+  const { value, layout, editable } = props
+
+  // Controlled value: write to the editor only when it really differs (keeps the caret where it is).
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor || value === undefined || value === null) return
+    if (value === emittedRef.current) return
+    if (deepEqual(value, editor.getValue())) return
+    editor.setValue(value)
+    if (layout) editor.setLayout(layout)
+  }, [value])
+
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor || !layout) return
+    if (isSubsetOf(layout as Record<string, unknown>, editor.getLayout() as unknown as Record<string, unknown>)) return
+    editor.setLayout(layout)
+  }, [layout])
+
+  useEffect(() => {
+    editorRef.current?.setEditable(editable ?? true)
+  }, [editable])
+
+  return createElement('div', { ref: containerRef, className, style, 'data-ddt-react': '' })
+})
+DocsDesigner.displayName = 'DocsDesigner'

@@ -1,0 +1,299 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler } from '../../src/element/index.js'
+import type { DocumentJson } from '../../src/spec/index.js'
+import { createRuler } from '../../src/ruler/index.js'
+import { stubRangeRects } from './jsdom-layout-stub.js'
+
+stubRangeRects()
+
+const doc = (text: string): DocumentJson => ({
+  version: 'doc@1',
+  layout: { size: 'A4', marginsMm: { top: 20, right: 20, bottom: 20, left: 20 }, lineHeight: 1.3 },
+  content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
+})
+const textOf = (v: DocumentJson | null): string => JSON.stringify(v?.content ?? {})
+
+const create = (): DocsDesignerTemplateElement => document.createElement('docs-designer-template') as DocsDesignerTemplateElement
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+
+afterEach(() => {
+  document.body.replaceChildren()
+  registerRuler(null)
+})
+
+describe('registration', () => {
+  it('is registered on import and defining again is idempotent', () => {
+    const first = customElements.get('docs-designer-template')
+    expect(first).toBe(DocsDesignerTemplateElement)
+    expect(defineDocsDesignerTemplate()).toBe(first)
+    expect(defineDocsDesignerTemplate()).toBe(first)
+  })
+
+  it('can register a second tag name', () => {
+    const ctor = defineDocsDesignerTemplate('docs-designer-template-alt')
+    expect(ctor).toBeDefined()
+    expect(customElements.get('docs-designer-template-alt')).toBe(ctor)
+    const el = document.createElement('docs-designer-template-alt') as DocsDesignerTemplateElement
+    document.body.append(el)
+    expect(el.editor).not.toBeNull()
+    expect(defineDocsDesignerTemplate('docs-designer-template-alt')).toBe(ctor)
+  })
+})
+
+describe('light DOM and lifecycle', () => {
+  it('renders into the light DOM (no shadow root) when connected', () => {
+    const el = create()
+    expect(el.editor).toBeNull()
+    document.body.append(el)
+    expect(el.shadowRoot).toBeNull()
+    expect(el.querySelector('.ProseMirror')).not.toBeNull()
+    expect(el.editor).not.toBeNull()
+  })
+
+  it('disconnect destroys the editor and the print style; reconnect restores the last content', () => {
+    const el = create()
+    el.value = doc('hello')
+    document.body.append(el)
+    expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+    el.remove()
+    expect(el.editor).toBeNull()
+    expect(el.querySelector('.ProseMirror')).toBeNull()
+    expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(0)
+    expect(textOf(el.value)).toContain('hello')
+    document.body.append(el)
+    expect(el.editor).not.toBeNull()
+    expect(textOf(el.getValue())).toContain('hello')
+  })
+})
+
+describe('value', () => {
+  it('queues a value set before the element is connected', () => {
+    const el = create()
+    el.value = doc('queued')
+    expect(textOf(el.value)).toContain('queued')
+    document.body.append(el)
+    expect(textOf(el.getValue())).toContain('queued')
+  })
+
+  it('accepts a JSON string attribute', () => {
+    const el = create()
+    el.setAttribute('value', JSON.stringify(doc('from attribute')))
+    document.body.append(el)
+    expect(textOf(el.getValue())).toContain('from attribute')
+  })
+
+  it('updates when the attribute changes while connected', () => {
+    const el = create()
+    document.body.append(el)
+    el.setAttribute('value', JSON.stringify(doc('first')))
+    expect(textOf(el.getValue())).toContain('first')
+    el.setAttribute('value', JSON.stringify(doc('second')))
+    expect(textOf(el.getValue())).toContain('second')
+  })
+
+  it('ignores an attribute that is not valid JSON (and warns)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const el = create()
+    el.setAttribute('value', '{nope')
+    document.body.append(el)
+    expect(warn).toHaveBeenCalled()
+    expect(el.getValue().version).toBe('doc@1')
+    warn.mockRestore()
+  })
+
+  it('setValue/getValue round-trip, and null clears to an empty document', () => {
+    const el = create()
+    document.body.append(el)
+    el.setValue(doc('abc'))
+    expect(textOf(el.getValue())).toContain('abc')
+    el.value = null
+    expect(textOf(el.getValue())).not.toContain('abc')
+  })
+
+  it('a property set before the element was upgraded is picked up', () => {
+    // simulate the upgrade of an element that already carries an own `value` property
+    const upgraded = create()
+    Object.defineProperty(upgraded, 'value', { value: doc('early'), configurable: true, writable: true })
+    document.body.append(upgraded)
+    expect(textOf(upgraded.getValue())).toContain('early')
+  })
+})
+
+describe('mode / editable', () => {
+  it('mode reflects to the attribute and toggles contenteditable', () => {
+    const el = create()
+    document.body.append(el)
+    const pm = el.querySelector<HTMLElement>('.ProseMirror')
+    expect(pm?.getAttribute('contenteditable')).toBe('true')
+    el.mode = 'view'
+    expect(el.getAttribute('mode')).toBe('view')
+    expect(el.editable).toBe(false)
+    expect(pm?.getAttribute('contenteditable')).toBe('false')
+    el.setAttribute('mode', 'edit')
+    expect(el.editable).toBe(true)
+    expect(pm?.getAttribute('contenteditable')).toBe('true')
+  })
+
+  it('editable=false and editable="false" attribute both mean view', () => {
+    const el = create()
+    el.setAttribute('editable', 'false')
+    document.body.append(el)
+    expect(el.mode).toBe('view')
+    expect(el.querySelector('.ProseMirror')?.getAttribute('contenteditable')).toBe('false')
+    el.editable = true
+    expect(el.getAttribute('mode')).toBe('edit')
+  })
+})
+
+describe('layout, page numbers, events', () => {
+  it('setLayout merges margins and fires layoutchange (bubbles, composed)', () => {
+    const el = create()
+    document.body.append(el)
+    const seen: unknown[] = []
+    let event: Event | undefined
+    document.body.addEventListener('layoutchange', (e) => {
+      event = e
+      seen.push((e as CustomEvent).detail)
+    })
+    el.setLayout({ marginsMm: { left: 30 } as never })
+    expect(seen).toHaveLength(1)
+    expect(el.getLayout().marginsMm.left).toBe(30)
+    expect(el.getLayout().marginsMm.top).toBe(20)
+    expect(event?.bubbles).toBe(true)
+    expect(event?.composed).toBe(true)
+  })
+
+  it('layout set before connect is applied at creation', () => {
+    const el = create()
+    el.setAttribute('layout', JSON.stringify({ lineHeight: 1.5 }))
+    expect(el.getLayout().lineHeight).toBe(1.5)
+    document.body.append(el)
+    expect(el.getLayout().lineHeight).toBe(1.5)
+  })
+
+  it('show-page-numbers="false" hides the numbers; toggling rebuilds without losing content', () => {
+    const el = create()
+    el.value = doc('keep me')
+    document.body.append(el)
+    expect(el.querySelectorAll('.ddt-pagenum').length).toBeGreaterThan(0)
+    el.setAttribute('show-page-numbers', 'false')
+    expect(el.querySelectorAll('.ddt-pagenum').length).toBe(0)
+    expect(textOf(el.getValue())).toContain('keep me')
+    expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+  })
+
+  it('fires ready once after connect', async () => {
+    const el = create()
+    const ready = vi.fn()
+    el.addEventListener('ready', ready)
+    document.body.append(el)
+    await tick()
+    expect(ready).toHaveBeenCalledTimes(1)
+  })
+
+  it('fires change with detail equal to getValue() when the user edits', () => {
+    const el = create()
+    document.body.append(el)
+    const details: DocumentJson[] = []
+    el.addEventListener('change', (e) => details.push((e as CustomEvent<DocumentJson>).detail))
+    el.editor?.tiptap.commands.insertContent('typed')
+    expect(details.length).toBeGreaterThan(0)
+    expect(details.at(-1)).toEqual(el.getValue())
+  })
+
+  it('setValue does not fire change', () => {
+    const el = create()
+    document.body.append(el)
+    const change = vi.fn()
+    el.addEventListener('change', change)
+    el.setValue(doc('programmatic'))
+    expect(change).not.toHaveBeenCalled()
+  })
+})
+
+describe('ruler hook', () => {
+  it('does nothing when `ruler` is set and no implementation is registered', () => {
+    const el = create()
+    el.setAttribute('ruler', '')
+    expect(() => document.body.append(el)).not.toThrow()
+    expect(el.ruler).toBe(true)
+  })
+
+  it('creates the registered ruler, follows layout changes and destroys it on disconnect', () => {
+    const setLayout = vi.fn()
+    const destroy = vi.fn()
+    const factory = vi.fn(() => ({ setLayout, destroy }))
+    registerRuler(factory)
+    const el = create()
+    el.setAttribute('ruler', '')
+    document.body.append(el)
+    expect(factory).toHaveBeenCalledTimes(1)
+    el.setLayout({ lineHeight: 2 })
+    expect(setLayout).toHaveBeenCalled()
+    el.remove()
+    expect(destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('registerRuler(createRuler) works as documented (types and DOM)', () => {
+    registerRuler(createRuler)
+    const el = create()
+    el.setAttribute('ruler', '')
+    document.body.append(el)
+    expect(el.querySelector('.ddt-ruler')).not.toBeNull()
+    el.setLayout({ marginsMm: { left: 33 } as never })
+    expect(el.getLayout().marginsMm.left).toBe(33)
+    el.remove()
+    expect(document.querySelector('.ddt-ruler')).toBeNull()
+  })
+
+  it('a ruler registered AFTER the element was created still appears (script placed after the tag)', () => {
+    const factory = vi.fn(() => ({ setLayout: vi.fn(), destroy: vi.fn() }))
+    const el = create()
+    el.setAttribute('ruler', '')
+    document.body.append(el)
+    expect(factory).not.toHaveBeenCalled()
+    registerRuler(factory)
+    expect(factory).toHaveBeenCalledTimes(1)
+    el.remove()
+    registerRuler(factory) // a disconnected element must not be touched
+    expect(factory).toHaveBeenCalledTimes(1)
+  })
+
+  it('view mode removes the ruler', () => {
+    const destroy = vi.fn()
+    registerRuler(() => ({ setLayout: vi.fn(), destroy }))
+    const el = create()
+    el.setAttribute('ruler', '')
+    document.body.append(el)
+    el.mode = 'view'
+    expect(destroy).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('writing back the same value', () => {
+  it('is a no-op (caret and undo history are not disturbed)', () => {
+    const el = create()
+    document.body.append(el)
+    el.setValue(doc('same'))
+    const setValue = vi.spyOn(el.editor!, 'setValue')
+    el.value = JSON.parse(JSON.stringify(el.getValue()))
+    expect(setValue).not.toHaveBeenCalled()
+    el.value = doc('different')
+    expect(setValue).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Vue-style usage (property binding + change event)', () => {
+  // This is exactly what `<docs-designer-template :value.prop="doc" @change="onChange">` compiles to.
+  it('sets .value as a property and listens to the change CustomEvent', () => {
+    const el = create()
+    const received: DocumentJson[] = []
+    el.addEventListener('change', (e) => received.push((e as CustomEvent<DocumentJson>).detail))
+    ;(el as unknown as { value: DocumentJson }).value = doc('from vue')
+    document.body.append(el)
+    el.editor?.tiptap.commands.insertContent('!')
+    expect(received.length).toBeGreaterThan(0)
+    expect(JSON.stringify(received.at(-1))).toContain('from vue')
+  })
+})
