@@ -3,9 +3,9 @@ import tseslint from 'typescript-eslint'
 import importX from 'eslint-plugin-import-x'
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript'
 
-// Layer order (low -> high): spec < core < ruler < element < react.
+// Layer order (low -> high): spec < core < ruler < toolbar < element < react.
 // A layer may only import from layers below it.
-const layers = ['spec', 'core', 'ruler', 'element', 'react']
+const layers = ['spec', 'core', 'ruler', 'toolbar', 'element', 'react']
 const boundary = layers.map((layer, i) => ({
   files: [`src/${layer}/**/*.ts`],
   rules: {
@@ -43,7 +43,7 @@ export default tseslint.config(
         [
           'window', 'document', 'console', 'process', 'performance', 'NodeFilter', 'getComputedStyle',
           'requestAnimationFrame', 'setTimeout', 'clearTimeout', 'queueMicrotask', 'HTMLElement', 'Event',
-          'KeyboardEvent', 'PointerEvent', 'CustomEvent', 'DDT', 'DocsDesignerTemplate', 'Buffer', 'URL',
+          'KeyboardEvent', 'PointerEvent', 'CustomEvent', 'Node', 'DDT', 'DocsDesignerTemplate', 'Buffer', 'URL',
         ].map((g) => [g, 'readonly']),
       ),
     },

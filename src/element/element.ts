@@ -2,6 +2,7 @@ import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
 import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
 import { createRulerImpl, onRulerRegistered, type RulerHookInstance } from './ruler-hook.js'
+import { createToolbarImpl, onToolbarRegistered, type ToolbarHookInstance } from './toolbar-hook.js'
 
 export type DocsDesignerMode = 'edit' | 'view'
 
@@ -45,7 +46,8 @@ function parseJsonAttr(name: string, text: string | null): unknown {
  *
  * Light DOM on purpose (no Shadow DOM): print CSS, page breaks and web fonts must reach the editor.
  * Attributes: `value` (JSON string), `layout` (JSON string), `mode` (`edit` | `view`), `editable` (`"false"` = view),
- * `show-page-numbers` (`"false"` hides them), `ruler` (boolean).
+ * `show-page-numbers` (`"false"` hides them), `ruler` (boolean), `toolbar` (boolean).
+ * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
  */
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface DocsDesignerTemplateElement {
@@ -67,19 +69,23 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'ruler']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'ruler', 'toolbar']
   }
 
   private _editor: DocumentEditor | null = null
   private _rulerHost: HTMLElement | null = null
   private _stopRulerWatch: (() => void) | null = null
   private _ruler: RulerHookInstance | null = null
+  private _toolbarHost: HTMLElement | null = null
+  private _stopToolbarWatch: (() => void) | null = null
+  private _toolbar: ToolbarHookInstance | null = null
   /** Value to start from when there is no editor (not connected yet, or disconnected). */
   private _pendingValue: DocumentJson | null = null
   private _pendingLayout: Partial<PageLayout> | undefined
   private _editable = true
   private _showPageNumbers = true
   private _wantRuler = false
+  private _wantToolbar = false
   private _pages = 1
   private _lastPagesEvent = -1
   private _connected = false
@@ -95,6 +101,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       if (next && deepEqual(next, this._editor.getValue())) return
       this._editor.setValue(next ?? emptyValue(this._editor.getLayout()))
       this._syncRuler()
+      this._toolbar?.update()
     } else {
       // An explicit layout (property or attribute) set before the editor exists still wins over the document's own.
       this._pendingValue = next ?? null
@@ -146,6 +153,16 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._wantRuler = Boolean(next)
     if (this.hasAttribute('ruler') !== this._wantRuler) this.toggleAttribute('ruler', this._wantRuler)
     this._syncRuler()
+  }
+
+  /** Reflects the boolean attribute `toolbar`. Has an effect only when a toolbar implementation was registered. */
+  get toolbar(): boolean {
+    return this._wantToolbar
+  }
+  set toolbar(next: boolean) {
+    this._wantToolbar = Boolean(next)
+    if (this.hasAttribute('toolbar') !== this._wantToolbar) this.toggleAttribute('toolbar', this._wantToolbar)
+    this._syncToolbar()
   }
 
   /** The underlying editor, or `null` while the element is not connected. */
@@ -203,6 +220,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('editable')
     this._upgradeProperty('showPageNumbers')
     this._upgradeProperty('ruler')
+    this._upgradeProperty('toolbar')
     this._connected = true
     this._ensureHostStyle()
     this._createEditor()
@@ -241,6 +259,10 @@ export class DocsDesignerTemplateElement extends BaseElement {
         this._wantRuler = next !== null && !isFalse(next)
         this._syncRuler()
         break
+      case 'toolbar':
+        this._wantToolbar = next !== null && !isFalse(next)
+        this._syncToolbar()
+        break
     }
   }
 
@@ -260,6 +282,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     if (reflect && this.getAttribute('mode') !== this.mode) this.setAttribute('mode', this.mode)
     this._editor?.setEditable(next)
     this._syncRuler()
+    this._toolbar?.update()
   }
 
   private _ensureHostStyle(): void {
@@ -269,7 +292,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const style = doc.createElement('style')
     style.setAttribute('data-ddt-element', name)
     // :where() keeps specificity at zero so any author rule wins.
-    style.textContent = `:where(${name}){display:block}:where(${name}) .ddt-element-ruler{position:sticky;top:0;z-index:5}:where(${name}) .ddt-element-ruler>*{flex:none;margin:0 auto}`
+    // The toolbar and the ruler sit in one sticky strip, so they stay visible together while the pages scroll.
+    style.textContent = `:where(${name}){display:block}:where(${name}) .ddt-element-chrome{position:sticky;top:0;z-index:5}:where(${name}) .ddt-element-ruler>*{flex:none;margin:0 auto}`
     doc.head.appendChild(style)
   }
 
@@ -281,13 +305,20 @@ export class DocsDesignerTemplateElement extends BaseElement {
     if (this._editor || !this._connected) return
     const body = this.ownerDocument.createElement('div')
     body.className = 'ddt-element-body'
+    const chrome = this.ownerDocument.createElement('div')
+    chrome.className = 'ddt-element-chrome'
+    const toolbarHost = this.ownerDocument.createElement('div')
+    toolbarHost.className = 'ddt-element-toolbar'
     const rulerHost = this.ownerDocument.createElement('div')
     rulerHost.className = 'ddt-element-ruler'
     rulerHost.style.cssText = 'display:none;background:#e9ebef'
-    this.replaceChildren(rulerHost, body)
+    chrome.append(toolbarHost, rulerHost)
+    this.replaceChildren(chrome, body)
     this._rulerHost = rulerHost
-    // registerRuler() may run after this element already exists (script placed after the tag): re-sync then.
+    this._toolbarHost = toolbarHost
+    // registerRuler() / registerToolbar() may run after this element already exists (script placed after the tag): re-sync then.
     this._stopRulerWatch = onRulerRegistered(() => this._syncRuler())
+    this._stopToolbarWatch = onToolbarRegistered(() => this._syncToolbar())
     this._lastPagesEvent = -1
 
     const editor = createDocumentEditor({
@@ -314,9 +345,15 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._editor = editor
     this._pendingLayout = undefined
     this._syncRuler()
+    this._syncToolbar()
   }
 
   private _destroyEditor(): void {
+    this._toolbar?.destroy()
+    this._toolbar = null
+    this._stopToolbarWatch?.()
+    this._stopToolbarWatch = null
+    this._toolbarHost = null
     this._ruler?.destroy()
     this._ruler = null
     this._editor?.destroy()
@@ -325,6 +362,30 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._stopRulerWatch = null
     this._rulerHost = null
     this.replaceChildren()
+  }
+
+  /** Creates or removes the toolbar so it matches the `toolbar` attribute and the factory. */
+  private _syncToolbar(): void {
+    const editor = this._editor
+    const host = this._toolbarHost
+    if (!editor || !host) return
+    const factory = createToolbarImpl
+    if (!factory || !this._wantToolbar) {
+      this._toolbar?.destroy()
+      this._toolbar = null
+      return
+    }
+    if (this._toolbar) {
+      this._toolbar.update()
+      return
+    }
+    this._toolbar = factory({
+      element: host,
+      editor,
+      onModeChange: (mode) => {
+        this.mode = mode
+      },
+    })
   }
 
   /** Creates, updates or removes the ruler so it matches the `ruler` attribute, the mode and the factory. */

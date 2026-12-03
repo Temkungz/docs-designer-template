@@ -111,3 +111,30 @@ describe('DocsDesigner', () => {
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
   })
 })
+
+describe('DocsDesigner toolbar prop', () => {
+  it('shows the toolbar above the page, keeps one editor, and follows the editable prop', async () => {
+    await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), toolbar: true, className: 'c' })))
+    expect(container.querySelectorAll('.ddt-toolbar').length).toBe(1)
+    expect(container.querySelectorAll('.ProseMirror').length).toBe(1)
+    // The toolbar comes first; the editor's own div keeps className.
+    expect(container.firstElementChild?.hasAttribute('data-ddt-react-toolbar')).toBe(true)
+    expect(container.querySelector('[data-ddt-react]')?.className).toBe('c')
+    const bold = container.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')!
+    expect(bold.disabled).toBe(false)
+    await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), toolbar: true, editable: false })))
+    await act(async () => undefined)
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')!.disabled).toBe(true)
+    await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), toolbar: false })))
+    expect(container.querySelector('.ddt-toolbar')).toBeNull()
+    expect(container.querySelectorAll('.ProseMirror').length).toBe(1)
+  })
+
+  it('the view / edit switch changes the editor and reports onModeChange', async () => {
+    const onModeChange = vi.fn()
+    await render(createElement(DocsDesigner, { value: doc('hi'), toolbar: { items: ['mode'] }, onModeChange }))
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="View (read only)"]')!.click())
+    expect(onModeChange).toHaveBeenCalledWith('view')
+    expect(container.querySelector('.ProseMirror')?.getAttribute('contenteditable')).toBe('false')
+  })
+})

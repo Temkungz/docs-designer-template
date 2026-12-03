@@ -12,17 +12,13 @@
     <title>docs-designer-template - plain HTML demo</title>
     <style>
       body { margin: 0; font-family: system-ui, sans-serif; background: #f3f4f6; color: #111; }
-      header { padding: 12px 16px; background: #fff; border-bottom: 1px solid #d5d8de; position: sticky; top: 0; z-index: 5; }
-      h1 { font-size: 16px; margin: 0 0 8px; }
-      .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-      .toolbar button, .toolbar select { height: 30px; padding: 0 10px; border: 1px solid #c3c8d0; border-radius: 6px; background: #fff; cursor: pointer; font: inherit; }
-      .toolbar button:hover { background: #eef1f5; }
-      .toolbar button[aria-pressed="true"] { background: #dbe7ff; border-color: #7aa2f7; }
-      .toolbar .sep { width: 1px; height: 22px; background: #d5d8de; margin: 0 4px; }
-      #pages { margin-left: auto; font-weight: 600; }
+      header { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #d5d8de; }
+      h1 { font-size: 16px; margin: 0; }
+      #pages { margin-left: auto; font-weight: 600; font-size: 13px; }
       main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding: 16px; align-items: start; }
       @media (max-width: 1300px) { main { grid-template-columns: 1fr; } }
-      docs-designer-template { border: 1px solid #d5d8de; border-radius: 6px; overflow: hidden; }
+      /* overflow: clip (not hidden) so the sticky toolbar still follows the scroll */
+      docs-designer-template { border: 1px solid #d5d8de; border-radius: 6px; overflow: clip; }
       aside { background: #fff; border: 1px solid #d5d8de; border-radius: 6px; padding: 12px; }
       aside h2 { font-size: 14px; margin: 0 0 6px; }
       textarea { width: 100%; height: 260px; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; }
@@ -32,57 +28,13 @@
   <body>
     <header>
       <h1>docs-designer-template &mdash; plain HTML</h1>
-      <div class="toolbar" id="toolbar">
-        <button data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
-        <button data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
-        <button data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
-        <span class="sep"></span>
-        <button data-align="left" title="Align left">&#8676;</button>
-        <button data-align="center" title="Center">&#8596;</button>
-        <button data-align="right" title="Align right">&#8677;</button>
-        <button data-align="justify" title="Justify">&#9776;</button>
-        <span class="sep"></span>
-        <button data-cmd="bulletList" title="Bullet list">&bull; List</button>
-        <button data-cmd="orderedList" title="Numbered list">1. List</button>
-        <button id="insert-table" title="Insert a 3x3 table">Table 3&times;3</button>
-        <span class="sep"></span>
-        <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
-        <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
-        <span class="sep"></span>
-        <label>Margins
-          <select id="margins">
-            <option value="normal">Normal</option>
-            <option value="narrow">Narrow</option>
-            <option value="wide">Wide</option>
-          </select>
-        </label>
-        <label>Line spacing
-          <select id="spacing">
-            <option value="1">1.0</option>
-            <option value="1.15">1.15</option>
-            <option value="1.3" selected>1.3</option>
-            <option value="1.5">1.5</option>
-            <option value="2">2.0</option>
-          </select>
-        </label>
-        <label id="font-size-label">Font size
-          <select id="font-size">
-            <option value="12">12</option>
-            <option value="14">14</option>
-            <option value="16" selected>16</option>
-            <option value="20">20</option>
-            <option value="28">28</option>
-          </select>
-        </label>
-        <span class="sep"></span>
-        <button id="toggle-mode" aria-pressed="false" title="Switch between edit and view mode">Mode: edit</button>
-        <span id="pages">Pages: 1</span>
-      </div>
+      <span id="pages">Pages: 1</span>
     </header>
 
     <main>
-      <!-- This is the whole integration: one element. Set .value (a property) or the value="" attribute (a JSON string). -->
-      <docs-designer-template id="editor" ruler></docs-designer-template>
+      <!-- This is the whole integration: one element. `toolbar` and `ruler` are optional switches.
+           Set .value (a property) or the value="" attribute (a JSON string). -->
+      <docs-designer-template id="editor" toolbar ruler></docs-designer-template>
 
       <aside>
         <h2>Save JSON (live)</h2>
@@ -95,13 +47,13 @@
 
     <script src="./vendor/docs-designer-template.global.js"></script>
     <script>
+      // The library never loads fonts by itself. The font menu lists open fonts (Prompt, Kanit, Roboto ...) by name; this line
+      // is the opt-in that fetches them from Google Fonts. Remove it and those names fall back to another installed font.
+      DocsDesignerTemplate.loadGoogleFonts(document, DocsDesignerTemplate.DEFAULT_FONTS)
+
       const el = document.getElementById('editor')
       const jsonBox = document.getElementById('json')
       const status = document.getElementById('status')
-      const chain = () => el.editor.tiptap.chain().focus()
-      // Some commands come from extensions that may not be present: look before you call.
-      const has = (name) => Boolean(el.editor && typeof el.editor.tiptap.commands[name] === 'function')
-      const margins = { normal: 25.4, narrow: 12.7, wide: 50.8 }
 
       // Starter content.
       el.value = {
@@ -111,7 +63,7 @@
           type: 'doc',
           content: [
             { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Hello, docs-designer-template' }] },
-            { type: 'paragraph', content: [{ type: 'text', text: 'Type here: the page breaks follow A4, like a word processor.' }] },
+            { type: 'paragraph', content: [{ type: 'text', text: 'Type here: the page breaks follow A4, like a word processor. Select some text and try the toolbar.' }] },
           ],
         },
       }
@@ -120,53 +72,13 @@
       function init() {
         show()
         document.getElementById('pages').textContent = 'Pages: ' + el.getPageCount()
-        if (!has('setTextAlign')) document.querySelectorAll('[data-align]').forEach((b) => (b.hidden = true))
-        if (!has('setFontSize')) document.getElementById('font-size-label').hidden = true
-        refresh()
       }
       // The editor is created as soon as the script above upgrades the element, so `ready` may already have fired.
       if (el.editor) init()
       else el.addEventListener('ready', init, { once: true })
-      el.addEventListener('change', () => { show(); refresh() })
+      el.addEventListener('change', show)
       el.addEventListener('layoutchange', show)
       el.addEventListener('pageschange', (e) => (document.getElementById('pages').textContent = 'Pages: ' + e.detail))
-
-      // Highlight active buttons.
-      function refresh() {
-        if (!el.editor) return
-        const t = el.editor.tiptap
-        document.querySelectorAll('[data-cmd]').forEach((b) => b.setAttribute('aria-pressed', String(t.isActive(b.dataset.cmd))))
-      }
-      el.addEventListener('pointerup', () => setTimeout(refresh))
-      el.addEventListener('keyup', refresh)
-
-      // Keep the text selection when a toolbar button is pressed.
-      document.getElementById('toolbar').addEventListener('mousedown', (e) => e.target.closest('button') && e.preventDefault())
-
-      document.querySelectorAll('[data-cmd]').forEach((b) =>
-        b.addEventListener('click', () => {
-          const c = chain()
-          const map = { bold: 'toggleBold', italic: 'toggleItalic', underline: 'toggleUnderline', bulletList: 'toggleBulletList', orderedList: 'toggleOrderedList' }
-          c[map[b.dataset.cmd]]().run()
-          refresh()
-        }),
-      )
-      document.querySelectorAll('[data-align]').forEach((b) => b.addEventListener('click', () => chain().setTextAlign(b.dataset.align).run()))
-      document.getElementById('insert-table').addEventListener('click', () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())
-      document.getElementById('undo').addEventListener('click', () => chain().undo().run())
-      document.getElementById('redo').addEventListener('click', () => chain().redo().run())
-      document.getElementById('margins').addEventListener('change', (e) => {
-        const mm = margins[e.target.value]
-        el.setLayout({ marginsMm: { top: mm, right: mm, bottom: mm, left: mm } })
-      })
-      document.getElementById('spacing').addEventListener('change', (e) => el.setLayout({ lineHeight: Number(e.target.value) }))
-      document.getElementById('font-size').addEventListener('change', (e) => has('setFontSize') && chain().setFontSize(Number(e.target.value)).run())
-
-      document.getElementById('toggle-mode').addEventListener('click', (e) => {
-        el.mode = el.mode === 'edit' ? 'view' : 'edit'
-        e.target.textContent = 'Mode: ' + el.mode
-        e.target.setAttribute('aria-pressed', String(el.mode === 'view'))
-      })
 
       document.getElementById('load').addEventListener('click', () => {
         try {

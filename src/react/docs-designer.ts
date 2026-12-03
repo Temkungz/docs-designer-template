@@ -1,9 +1,10 @@
-import { createElement, forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
+import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, useRef } from 'react'
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
 import type { AnyExtension, Editor } from '@tiptap/core'
 import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
 import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
+import { createToolbar, type ToolbarMode, type ToolbarOptions } from '../toolbar/index.js'
 
 export interface DocsDesignerProps {
   /**
@@ -19,6 +20,13 @@ export interface DocsDesignerProps {
   showPageNumbers?: boolean
   /** Extra Tiptap extensions. Read when the editor is created only. */
   extensions?: AnyExtension[]
+  /**
+   * Show the formatting toolbar above the page: `true` for the default one, or an object to choose the items, fonts and
+   * labels (see `ToolbarOptions`; `element`, `editor` and `onModeChange` are set by the component).
+   */
+  toolbar?: boolean | Omit<ToolbarOptions, 'element' | 'editor' | 'onModeChange'>
+  /** Called when the user presses the view / edit switch of the toolbar. The component also applies the mode to the editor. */
+  onModeChange?: (mode: ToolbarMode) => void
   onChange?: (value: DocumentJson) => void
   onLayoutChange?: (layout: PageLayout) => void
   onPagesChange?: (pageCount: number) => void
@@ -54,6 +62,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
 >(function DocsDesigner(props, ref) {
   const { className, style, showPageNumbers = true } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const toolbarRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<DocumentEditor | null>(null)
   // Always the newest props, so callbacks changing identity never rebuilds the editor.
   const propsRef = useRef(props)
@@ -141,6 +150,31 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     editorRef.current?.setEditable(editable ?? true)
   }, [editable])
 
-  return createElement('div', { ref: containerRef, className, style, 'data-ddt-react': '' })
+  // The toolbar is rebuilt when it is switched on or off, and whenever the editor itself is rebuilt.
+  const wantToolbar = Boolean(props.toolbar)
+  useEffect(() => {
+    const editor = editorRef.current
+    const host = toolbarRef.current
+    if (!wantToolbar || !editor || !host) return undefined
+    const custom = typeof propsRef.current.toolbar === 'object' ? propsRef.current.toolbar : {}
+    const toolbar = createToolbar({
+      ...custom,
+      element: host,
+      editor,
+      onModeChange: (mode) => {
+        editor.setEditable(mode === 'edit')
+        toolbar.update()
+        propsRef.current.onModeChange?.(mode)
+      },
+    })
+    return () => toolbar.destroy()
+  }, [wantToolbar, showPageNumbers])
+
+  return createElement(
+    Fragment,
+    null,
+    wantToolbar ? createElement('div', { ref: toolbarRef, 'data-ddt-react-toolbar': '' }) : null,
+    createElement('div', { ref: containerRef, className, style, 'data-ddt-react': '' }),
+  )
 })
 DocsDesigner.displayName = 'DocsDesigner'

@@ -1,6 +1,6 @@
 // Packs the library, installs the tarball into empty temp projects and checks it the way a real consumer would:
 //   - the tarball contains only allowed files, every `exports` target exists
-//   - ESM import and CJS require of ".", "./element" and "./react" (React 19, and React 18 for SSR)
+//   - ESM import and CJS require of ".", "./element", "./full" and "./react" (React 19, and React 18 for SSR)
 //   - TypeScript resolves types for all three subpaths (moduleResolution NodeNext, Bundler and Node10)
 //   - the standalone <script> bundle loads in headless Chromium and registers <docs-designer-template>
 // Never imports from src/. Everything lives in a temp dir that is removed at the end.
@@ -29,7 +29,7 @@ try {
   const allowed = /^(dist\/[\w./-]+\.(js|cjs|d\.ts|d\.cts|map)|package\.json|README\.md|CHANGELOG\.md|LICENSE|THIRD_PARTY_LICENSES\.md|docs\/USAGE\.md|docs\/FONTS\.md)$/
   const leaked = files.filter((p) => !allowed.test(p))
   assert(!leaked.length, 'Unexpected files in tarball: ' + leaked.join(', '))
-  for (const required of ['dist/index.js', 'dist/index.cjs', 'dist/element.js', 'dist/element.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/standalone/docs-designer-template.global.js', 'README.md', 'CHANGELOG.md', 'LICENSE']) {
+  for (const required of ['dist/index.js', 'dist/index.cjs', 'dist/element.js', 'dist/element.cjs', 'dist/full.js', 'dist/full.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/standalone/docs-designer-template.global.js', 'README.md', 'CHANGELOG.md', 'LICENSE']) {
     assert(files.includes(required), 'Missing from tarball: ' + required)
   }
   step(`tarball ok (${files.length} files, ${(packed.size / 1024).toFixed(0)} kB packed)`)
@@ -47,7 +47,7 @@ try {
   const collect = (v) => (typeof v === 'string' ? targets.push(v) : v && Object.values(v).forEach(collect))
   collect(pkg.exports)
   for (const t of targets.filter((t) => t !== './package.json')) assert(existsSync(join(pkgDir, t)), `exports target missing: ${t}`)
-  assert(['.', './element', './react', './standalone', './package.json'].every((k) => k in pkg.exports), 'exports must list ., ./element, ./react, ./standalone, ./package.json')
+  assert(['.', './element', './full', './react', './standalone', './package.json'].every((k) => k in pkg.exports), 'exports must list ., ./element, ./full, ./react, ./standalone, ./package.json')
   assert(pkg.unpkg && pkg.jsdelivr, 'unpkg/jsdelivr fields missing')
   step('exports map ok')
 
@@ -61,11 +61,14 @@ try {
     `import { mmToPx, createDocumentEditor } from 'docs-designer-template'
 import { DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler } from 'docs-designer-template/element'
 import { DocsDesigner } from 'docs-designer-template/react'
+import 'docs-designer-template/full'
+import { createToolbar, iconSvg, DEFAULT_FONTS } from 'docs-designer-template'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 if (typeof createDocumentEditor !== 'function') throw new Error('createDocumentEditor')
 if (typeof DocsDesignerTemplateElement !== 'function' || typeof registerRuler !== 'function') throw new Error('element exports')
 if (defineDocsDesignerTemplate() !== undefined) throw new Error('define must be a no-op without a DOM')
+if (typeof createToolbar !== 'function' || !iconSvg('bold').startsWith('<svg') || DEFAULT_FONTS.length < 19) throw new Error('toolbar exports')
 const html = renderToString(createElement(DocsDesigner, { className: 'ssr' }))
 if (!html.includes('class="ssr"')) throw new Error('SSR render: ' + html)
 console.log(Math.round(mmToPx(210)))
@@ -76,6 +79,9 @@ console.log(Math.round(mmToPx(210)))
     `const { mmToPx, createDocumentEditor } = require('docs-designer-template')
 const { DocsDesignerTemplateElement, defineDocsDesignerTemplate } = require('docs-designer-template/element')
 const { DocsDesigner } = require('docs-designer-template/react')
+require('docs-designer-template/full')
+const { createToolbar } = require('docs-designer-template')
+if (typeof createToolbar !== 'function') throw new Error('toolbar export')
 const React = require('react')
 const { renderToString } = require('react-dom/server')
 if (typeof createDocumentEditor !== 'function') throw new Error('createDocumentEditor')
@@ -88,7 +94,7 @@ console.log(Math.round(mmToPx(210)))
   const esm = run('node', ['esm.mjs'], app).trim()
   const cjs = run('node', ['cjs.cjs'], app).trim()
   assert(esm === '794' && cjs === '794', `Unexpected output esm=${esm} cjs=${cjs}`)
-  step('ESM + CJS import of ".", "./element", "./react" ok (React 19, SSR render ok)')
+  step('ESM + CJS import of ".", "./element", "./full", "./react" ok (React 19, SSR render ok)')
 
   // ---- 4. types, three module resolution modes -----------------------------------------------------------------------
   writeFileSync(
@@ -97,7 +103,12 @@ console.log(Math.round(mmToPx(210)))
 import { DocsDesignerTemplateElement, defineDocsDesignerTemplate } from 'docs-designer-template/element'
 import { DocsDesigner, type DocsDesignerHandle, type DocsDesignerProps } from 'docs-designer-template/react'
 import { createElement, createRef } from 'react'
+import 'docs-designer-template/full'
+import { createToolbar, type ToolbarOptions, type FontOption } from 'docs-designer-template'
 
+const opts: Pick<ToolbarOptions, 'items'> = { items: ['bold', 'separator', 'mode'] }
+const font: FontOption | undefined = undefined
+const mk: typeof createToolbar = createToolbar
 const n: number = mmToPx(PAGE_SIZES_MM.A4.width)
 const s: PageSizeName = 'A4'
 const make: typeof createDocumentEditor = createDocumentEditor
@@ -110,7 +121,7 @@ const doc: DocumentJson = el.getValue()
 const editor: DocumentEditor | null = el.editor
 const tag: DocsDesignerTemplateElement = document.createElement('docs-designer-template')
 el.addEventListener('change', (e) => void e)
-export { n, s, make, ctor, node, doc, editor, tag }
+export { opts, font, mk, n, s, make, ctor, node, doc, editor, tag }
 `,
   )
   const modes = {
@@ -125,7 +136,7 @@ export { n, s, make, ctor, node, doc, editor, tag }
     )
     run(join(app, 'node_modules/.bin/tsc'), ['-p', `tsconfig.${name}.json`], app)
   }
-  step('types compile for all three subpaths (NodeNext, Bundler, Node10)')
+  step('types compile for all four subpaths (NodeNext, Bundler, Node10)')
 
   // ---- 5. React 18 (peer range is >=18): server render of the CJS and ESM entries ------------------------------------------
   const app18 = join(out, 'app18')
@@ -156,7 +167,7 @@ console.log('react18 ok')
     const errors = []
     page.on('pageerror', (e) => errors.push(String(e)))
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-    await page.setContent('<!doctype html><html><body><docs-designer-template id="a"></docs-designer-template></body></html>')
+    await page.setContent('<!doctype html><html><body><docs-designer-template id="a" toolbar ruler></docs-designer-template></body></html>')
     await page.addScriptTag({ path: standalone })
     const result = await page.evaluate(() => {
       const el = document.getElementById('a')
@@ -168,9 +179,11 @@ console.log('react18 ok')
         text: el.querySelector('.ProseMirror')?.textContent,
         api: typeof window.DocsDesignerTemplate?.createDocumentEditor,
         pages: el.getPageCount(),
+        toolbar: Boolean(el.querySelector('.ddt-toolbar button[aria-label="Bold"]')),
+        ruler: Boolean(el.querySelector('.ddt-ruler')),
       }
     })
-    assert(result.defined && result.upgraded && result.hasEditor && result.text === 'packed' && result.api === 'function' && result.pages >= 1, 'standalone bundle did not work: ' + JSON.stringify(result))
+    assert(result.defined && result.upgraded && result.hasEditor && result.text === 'packed' && result.api === 'function' && result.pages >= 1 && result.toolbar && result.ruler, 'standalone bundle did not work: ' + JSON.stringify(result))
     assert(errors.length === 0, 'console errors from the standalone bundle: ' + errors.join(' | '))
   } finally {
     await browser.close()

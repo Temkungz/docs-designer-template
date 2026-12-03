@@ -3,12 +3,14 @@
 // This file sits next to src/index.ts, outside the layers, so it is the one place allowed to join element + ruler.
 import * as core from './index.js'
 import { createRuler } from './ruler/index.js'
-import { DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler } from './element/index.js'
+import { createToolbar } from './toolbar/index.js'
+import { DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler, registerToolbar } from './element/index.js'
 
 registerRuler(createRuler)
+registerToolbar(createToolbar)
 defineDocsDesignerTemplate()
 
-export const api = { ...core, DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler }
+export const api = { ...core, DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler, registerToolbar }
 
 if (typeof globalThis !== 'undefined') {
   ;(globalThis as { DocsDesignerTemplate?: typeof api }).DocsDesignerTemplate = api

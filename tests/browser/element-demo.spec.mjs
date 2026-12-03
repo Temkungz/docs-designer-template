@@ -15,6 +15,8 @@ const url = `http://localhost:${server.address().port}/`
 
 const browser = await launch()
 const { page, errors } = await openBlankPage(browser)
+// No network in tests: answer the Google Fonts stylesheet request that the demo opts into with an empty file.
+await page.route('https://fonts.googleapis.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }))
 await page.goto(url)
 await page.waitForFunction(() => document.getElementById('editor')?.editor)
 const { state, check } = makeChecker()
@@ -30,51 +32,74 @@ await check('starts with the sample document, the JSON box mirrors getValue(), t
   assert.equal(await page.textContent('#pages'), 'Pages: 1')
 })
 
-await check('bold / italic / underline buttons mark the selected text', async () => {
+const btn = (label) => `button[aria-label="${label}"]`
+const pick = async (trigger, item) => {
+  await page.click(btn(trigger))
+  await page.click(`.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("${item}")`)
+  await settle()
+}
+
+await check('the built-in toolbar is shown above the ruler and the paper', async () => {
+  assert.ok(await page.isVisible('#editor .ddt-toolbar'))
+  assert.ok(await page.evaluate(() => {
+    const tb = document.querySelector('#editor .ddt-toolbar')
+    const ruler = document.querySelector('#editor .ddt-ruler')
+    return Boolean(tb && ruler && (tb.compareDocumentPosition(ruler) & Node.DOCUMENT_POSITION_FOLLOWING))
+  }))
+})
+
+await check('bold / italic / underline / strikethrough buttons mark the selected text', async () => {
   await page.click('.ProseMirror p')
   await page.keyboard.press('Control+End')
   await page.keyboard.type(' marks')
   await page.keyboard.press('Shift+Control+ArrowLeft')
-  for (const cmd of ['bold', 'italic', 'underline']) await page.click(`[data-cmd="${cmd}"]`)
+  for (const label of ['Bold', 'Italic', 'Underline', 'Strikethrough']) await page.click(btn(label))
   await settle()
   const v = json(await value())
-  for (const mark of ['bold', 'italic', 'underline']) assert.match(v, new RegExp(`"type":"${mark}"`))
-  assert.equal(await page.getAttribute('[data-cmd="bold"]', 'aria-pressed'), 'true')
+  for (const mark of ['bold', 'italic', 'underline', 'strike']) assert.match(v, new RegExp(`"type":"${mark}"`))
+  assert.equal(await page.getAttribute(btn('Bold'), 'aria-pressed'), 'true')
 })
 
-await check('align buttons exist and center the paragraph (when the extension is present)', async () => {
-  const visible = await page.isVisible('[data-align="center"]')
-  if (!visible) return console.log('  (setTextAlign not available: buttons hidden, skipped)')
-  await page.click('[data-align="center"]')
+await check('align buttons center the paragraph and show the pressed state', async () => {
+  await page.click(btn('Center'))
   await settle()
   assert.match(json(await value()), /"textAlign":"center"/)
+  assert.equal(await page.getAttribute(btn('Center'), 'aria-pressed'), 'true')
+  await page.click(btn('Distribute (Thai justify)'))
+  assert.match(json(await value()), /"textAlign":"justify"/)
+  await page.click(btn('Align left'))
 })
 
-await check('lists, table, undo and redo', async () => {
-  await page.click('[data-cmd="bulletList"]')
-  assert.match(json(await value()), /bulletList/)
-  await page.click('#undo')
-  assert.doesNotMatch(json(await value()), /bulletList/)
-  await page.click('#redo')
-  assert.match(json(await value()), /bulletList/)
-  await page.click('[data-cmd="orderedList"]')
-  await page.click('#insert-table')
-  const v = json(await value())
-  assert.equal((v.match(/"type":"tableRow"/g) ?? []).length, 3)
-  assert.equal((v.match(/"type":"tableCell"|"type":"tableHeader"/g) ?? []).length, 9)
+await check('undo and redo', async () => {
+  await page.click(btn('Bold')) // toggles bold off again
+  assert.doesNotMatch(json(await value()), /"type":"bold"/)
+  await page.click(btn('Undo'))
+  assert.match(json(await value()), /"type":"bold"/)
+  await page.click(btn('Redo'))
+  assert.doesNotMatch(json(await value()), /"type":"bold"/)
+})
+
+await check('font family and font size menus write into the document', async () => {
+  await page.click('.ProseMirror p:last-child')
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Shift+Control+ArrowLeft')
+  await pick('Font', 'Prompt')
+  assert.match(json(await value()), /"fontFamily":"\\"Prompt\\", sans-serif"/)
+  assert.match(await page.textContent(btn('Font')), /Prompt/)
+  await pick('Font size', '24 pt')
+  assert.match(json(await value()), /"fontSize":24/)
 })
 
 await check('margin presets and line spacing change the layout and refresh the JSON box', async () => {
-  await page.selectOption('#margins', 'narrow')
-  await page.selectOption('#spacing', '1.5')
-  await settle()
+  await pick('Page margins', 'Narrow')
+  await pick('Line spacing', '1.5')
   const layout = (await value()).layout
   assert.equal(layout.marginsMm.left, 12.7)
   assert.equal(layout.lineHeight, 1.5)
   const boxed = await page.evaluate(() => JSON.parse(document.getElementById('json').value))
   assert.equal(boxed.layout.marginsMm.left, 12.7)
-  await page.selectOption('#margins', 'wide')
-  assert.equal((await value()).layout.marginsMm.left, 50.8)
+  await pick('Page margins', 'Wide')
+  assert.equal((await value()).layout.marginsMm.left, 38.1)
 })
 
 await check('the page counter follows a long document', async () => {
@@ -98,17 +123,26 @@ await check('Load JSON: editing the textarea and pressing the button replaces th
   assert.match(json(await value()), /loaded from the textarea/)
 })
 
-await check('mode toggle switches to view (not editable) and back', async () => {
-  await page.click('#toggle-mode')
+await check('the view / edit switch makes the page read only and back, and disables the editing controls', async () => {
+  await page.click(btn('View (read only)'))
   assert.equal(await page.getAttribute('#editor', 'mode'), 'view')
   assert.equal(await page.getAttribute('.ProseMirror', 'contenteditable'), 'false')
-  assert.equal(await page.textContent('#toggle-mode'), 'Mode: view')
-  await page.click('#toggle-mode')
+  assert.equal(await page.isDisabled(btn('Bold')), true)
+  await page.click(btn('Edit'))
   assert.equal(await page.getAttribute('.ProseMirror', 'contenteditable'), 'true')
+  assert.equal(await page.isDisabled(btn('Bold')), false)
 })
 
 await check('the ruler (attribute `ruler`) is rendered above the paper', async () => {
   assert.ok(await page.evaluate(() => document.querySelector('#editor .ddt-ruler') !== null))
+})
+
+await check('the toolbar and ruler stay visible while the pages scroll', async () => {
+  await page.evaluate(() => window.scrollTo(0, 600))
+  await settle()
+  const top = await page.evaluate(() => Math.round(document.querySelector('#editor .ddt-element-chrome').getBoundingClientRect().top))
+  assert.ok(top <= 1 && top >= -1, `chrome top=${top}`)
+  await page.evaluate(() => window.scrollTo(0, 0))
 })
 
 await check('no console / page errors', async () => {

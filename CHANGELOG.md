@@ -3,6 +3,17 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.0 - built-in toolbar (not yet published)
+
+- New `toolbar` layer (`src/toolbar/`): bold, italic, underline, strikethrough, align left / center / right / Thai distribute,
+  undo / redo, line spacing, page margin presets, font size, font family, and a view / edit switch. All icons are hand-drawn SVG.
+- Font menu with international and Thai names. No font files are shipped: names map to CSS stacks, and open fonts are only
+  fetched from Google Fonts when the page opts in (`webFonts: true` or `loadGoogleFonts`).
+- `<docs-designer-template toolbar>` attribute and `toolbar` / `onModeChange` props on the React component. The toolbar and
+  ruler stay visible while the pages scroll.
+- New entry `docs-designer-template/full` (element with toolbar and ruler registered). The standalone browser bundle now includes the toolbar.
+- Non-breaking: without the `toolbar` attribute nothing changes.
+
 ## 0.1.0 - first feature-complete build (not yet published)
 
 - License: MIT (see `docs/LICENSE-EXPLAINED.md`). Third-party notices in `THIRD_PARTY_LICENSES.md`.

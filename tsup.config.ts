@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 
 const DIRECTIVE = "'use client';"
 
-// 1) The npm entries: ESM + CJS + types for ".", "./element" and "./react".
+// 1) The npm entries: ESM + CJS + types for ".", "./element", "./full" and "./react".
 // 2) A self-contained browser bundle for plain HTML / PHP / Go templates (no bundler needed).
 // `clean` is done by the "build" npm script (rm -rf dist) because the two configs run in parallel.
 
@@ -16,7 +16,7 @@ const common: Options = {
 
 const packageEntries: Options = {
   ...common,
-  entry: { index: 'src/index.ts', element: 'src/element/index.ts', react: 'src/react/index.ts' },
+  entry: { index: 'src/index.ts', element: 'src/element/index.ts', full: 'src/full.ts', react: 'src/react/index.ts' },
   format: ['esm', 'cjs'],
   dts: true,
   treeshake: true,
