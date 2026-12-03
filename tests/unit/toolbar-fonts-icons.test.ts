@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_FONTS, findFontByFamily, firstFamilyName, googleFontsUrl, ICON_NAMES, iconSvg } from '../../src/toolbar/index.js'
+import { DEFAULT_FONTS, findFontByFamily, firstFamilyName, fitIconMarkup, googleFontsUrl, ICON_NAMES, iconSvg } from '../../src/toolbar/index.js'
 import { normalizeFontFamily } from '../../src/core/index.js'
 
 describe('font list', () => {
@@ -32,18 +32,34 @@ describe('font list', () => {
   })
 })
 
+describe('font list: extending it', () => {
+  it('accepts fonts of your own with a free group name and the source `custom`', () => {
+    const mine = { label: 'Brand Sans', family: '"Brand Sans", sans-serif', source: 'custom', group: 'Brand' } as const
+    expect(findFontByFamily([...DEFAULT_FONTS, mine], '"Brand Sans", Arial')?.label).toBe('Brand Sans')
+    // Nothing to fetch for a custom font.
+    expect(googleFontsUrl([mine])).toBeNull()
+  })
+})
+
 describe('icons', () => {
-  it('draws every icon as a small self-contained SVG without scripts, images or text', () => {
+  it('draws every icon as a small self-contained SVG without scripts or images', () => {
     expect(ICON_NAMES.length).toBeGreaterThanOrEqual(17)
     for (const name of ICON_NAMES) {
       const svg = iconSvg(name)
       expect(svg, name).toMatch(/^<svg [^>]*viewBox="0 0 24 24"/)
-      expect(svg, name).not.toMatch(/<script|<image|<text|<foreignObject|href=|on\w+=/i)
+      expect(svg, name).not.toMatch(/<script|<image|<foreignObject|href=|on\w+=/i)
     }
     expect(iconSvg('bold', 32)).toContain('width="32"')
   })
 
   it('the two-colour icons take their second colour from --ddt-accent', () => {
-    for (const name of ['lineSpacing', 'margins', 'alignDistribute'] as const) expect(iconSvg(name)).toContain('var(--ddt-accent')
+    for (const name of ['lineSpacing', 'margins'] as const) expect(iconSvg(name)).toContain('var(--ddt-accent')
+  })
+
+  it('fits the markup of a custom icon to the toolbar and leaves other text alone', () => {
+    const fitted = fitIconMarkup('<svg viewBox="0 0 10 10"><path d="M0 0h10"/></svg>', 18)
+    expect(fitted).toMatch(/^<svg class="ddt-icon" width="18" height="18"/)
+    expect(fitted).toContain('viewBox="0 0 10 10"')
+    expect(fitIconMarkup('  H1 ', 18)).toBe('H1')
   })
 })

@@ -6,7 +6,13 @@ While below 1.0.0 the public API may change in minor releases.
 ## 0.2.0 - built-in toolbar (not yet published)
 
 - New `toolbar` layer (`src/toolbar/`): bold, italic, underline, strikethrough, align left / center / right / Thai distribute,
-  undo / redo, line spacing, page margin presets, font size, font family, and a view / edit switch. All icons are hand-drawn SVG.
+  undo / redo, line spacing, page margin presets, font size, font family, and a view / edit switch. All icons are hand-drawn SVG
+  (solid word-processor style; the Thai distribute icon has edges, uneven lines and two arrows).
+- Everything can be extended: `fonts` (add, remove or replace fonts; groups of your own via `group`, `fontGroupLabels`,
+  `fontGroupOrder`; `source: 'custom'` for fonts your page loads itself), `items` (built-in names mixed with buttons of your own,
+  `CustomToolbarItem`), `icons` (replace any icon with your own `<svg>`), `labels`, `fontSizes`, `lineSpacings`, `marginPresets`.
+  The web component takes the same options through its `toolbarOptions` property.
+- The font size control shows the size at the caret next to its icon.
 - Font menu with international and Thai names. No font files are shipped: names map to CSS stacks, and open fonts are only
   fetched from Google Fonts when the page opts in (`webFonts: true` or `loadGoogleFonts`).
 - `<docs-designer-template toolbar>` attribute and `toolbar` / `onModeChange` props on the React component. The toolbar and

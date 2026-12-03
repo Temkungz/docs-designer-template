@@ -48,6 +48,14 @@ await check('the built-in toolbar is shown above the ruler and the paper', async
   }))
 })
 
+await check('the demo extends the toolbar: a button of its own and a font group of its own', async () => {
+  assert.ok(await page.isVisible(btn('Clear formatting')))
+  await page.click(btn('Font'))
+  assert.equal(await page.textContent('.ddt-tb-panel:not([hidden]) .ddt-tb-heading:last-of-type'), 'More fonts')
+  assert.ok(await page.isVisible('.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("Courier New")'))
+  await page.keyboard.press('Escape')
+})
+
 await check('bold / italic / underline / strikethrough buttons mark the selected text', async () => {
   await page.click('.ProseMirror p')
   await page.keyboard.press('Control+End')

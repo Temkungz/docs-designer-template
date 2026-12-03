@@ -1,15 +1,16 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import { FONT_SIZE_PRESETS_PT, normalizeTextAlign, type TextAlignment } from '../core/index.js'
 import { DEFAULT_FONTS, findFontByFamily, loadGoogleFonts, type FontOption } from './fonts.js'
-import { iconSvg, type IconName } from './icons.js'
+import { fitIconMarkup, iconSvg, type IconName } from './icons.js'
 import { toolbarCss } from './css.js'
 import {
   DEFAULT_LABELS,
   DEFAULT_LINE_SPACINGS,
   DEFAULT_MARGIN_PRESETS,
   DEFAULT_TOOLBAR_ITEMS,
+  type CustomToolbarItem,
   type Toolbar,
-  type ToolbarItem,
+  type ToolbarEntry,
   type ToolbarMode,
   type ToolbarOptions,
 } from './types.js'
@@ -54,6 +55,7 @@ function createDropdown(
   panelLabel: string,
   entries: () => Entry[],
   onPick: (value: string) => void,
+  checkIcon: string,
 ): Dropdown {
   const root = doc.createElement('div')
   root.className = 'ddt-tb-dd'
@@ -102,7 +104,7 @@ function createDropdown(
       item.setAttribute('aria-checked', String(entry.checked))
       const tick = doc.createElement('span')
       tick.className = 'ddt-tb-tick'
-      if (entry.checked) tick.innerHTML = iconSvg('check', 16)
+      if (entry.checked) tick.innerHTML = checkIcon
       const text = doc.createElement('span')
       text.textContent = entry.label
       if (entry.fontFamily) text.style.fontFamily = entry.fontFamily
@@ -189,8 +191,13 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   const fontSizes = options.fontSizes ?? FONT_SIZE_PRESETS_PT
   const lineSpacings = options.lineSpacings ?? DEFAULT_LINE_SPACINGS
   const marginPresets = options.marginPresets ?? DEFAULT_MARGIN_PRESETS
-  const items: readonly ToolbarItem[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
+  const items: readonly ToolbarEntry[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
   const tiptap = (): Editor => editor.tiptap
+  /** The built-in drawing of an icon, or the host's own markup from the `icons` option. */
+  const iconHtml = (name: IconName, size = 22): string => {
+    const custom = options.icons?.[name]
+    return custom ? fitIconMarkup(custom, size) : iconSvg(name, size)
+  }
 
   const releaseStyles = options.injectStyles === false ? () => undefined : mountToolbarStyles(doc)
   if (options.webFonts) loadGoogleFonts(doc, fonts)
@@ -213,13 +220,13 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
     button.className = 'ddt-tb-btn'
     button.title = label
     button.setAttribute('aria-label', label)
-    if (icon) button.innerHTML = iconSvg(icon)
+    if (icon) button.innerHTML = iconHtml(icon)
     return button
   }
 
   const addDropdownButton = (button: HTMLButtonElement, panelLabel: string, entries: () => Entry[], onPick: (value: string) => void): Dropdown => {
-    button.insertAdjacentHTML('beforeend', iconSvg('chevronDown', 14))
-    const dropdown = createDropdown(doc, button, panelLabel, entries, onPick)
+    button.insertAdjacentHTML('beforeend', iconHtml('chevronDown', 18))
+    const dropdown = createDropdown(doc, button, panelLabel, entries, onPick, iconHtml('check', 16))
     dropdowns.push(dropdown)
     root.appendChild(dropdown.root)
     controls.push({
@@ -231,7 +238,25 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
     return dropdown
   }
 
-  const addItem = (item: ToolbarItem): void => {
+  const addCustomItem = (item: CustomToolbarItem): void => {
+    const button = makeButton(null, item.label)
+    button.setAttribute('data-ddt-item', item.id)
+    button.insertAdjacentHTML('afterbegin', fitIconMarkup(item.icon, 22))
+    button.addEventListener('click', () => item.onClick(editor))
+    root.appendChild(button)
+    controls.push({
+      update: (_t, editable) => {
+        button.disabled = (!editable && !item.enabledInViewMode) || Boolean(item.isDisabled?.(editor))
+        if (item.isActive) button.setAttribute('aria-pressed', String(item.isActive(editor)))
+      },
+    })
+  }
+
+  const addItem = (item: ToolbarEntry): void => {
+    if (typeof item === 'object') {
+      addCustomItem(item)
+      return
+    }
     switch (item) {
       case 'separator': {
         const sep = doc.createElement('span')
@@ -305,14 +330,13 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         const entriesOf = (): Entry[] => {
           const current = findFontByFamily(fonts, currentFamily())
           const out: Entry[] = [{ kind: 'item', value: '', label: labels.defaultValue, checked: currentFamily() === null }]
-          const groups = [
-            { group: 'thai', title: labels.groupThai },
-            { group: 'international', title: labels.groupInternational },
-          ] as const
-          for (const { group, title } of groups) {
-            const members = fonts.map((font, index) => ({ font, index })).filter(({ font }) => font.group === group)
-            if (members.length === 0) continue
-            out.push({ kind: 'heading', label: title })
+          const groupTitles: Record<string, string> = { thai: labels.groupThai, international: labels.groupInternational, ...options.fontGroupLabels }
+          const present = new Set(fonts.map((font) => font.group ?? ''))
+          const order = [...(options.fontGroupOrder ?? ['thai', 'international']), ...fonts.map((font) => font.group ?? '')]
+          const groups = [...new Set(['', ...order])].filter((group) => present.has(group))
+          for (const group of groups) {
+            const members = fonts.map((font, index) => ({ font, index })).filter(({ font }) => (font.group ?? '') === group)
+            if (group !== '') out.push({ kind: 'heading', label: groupTitles[group] ?? group })
             for (const { font, index } of members) {
               out.push({ kind: 'item', value: String(index), label: font.label, checked: current === font, fontFamily: font.family })
             }
@@ -337,6 +361,10 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
       }
       case 'fontSize': {
         const button = makeButton('fontSize', labels.fontSize)
+        // The size at the caret is written next to the icon, so the control also works as a read-out.
+        const sizeText = doc.createElement('span')
+        sizeText.className = 'ddt-tb-size'
+        button.appendChild(sizeText)
         const currentSize = (): number | null => {
           const size = tiptap().getAttributes('textStyle').fontSize as unknown
           return typeof size === 'number' ? size : null
@@ -354,6 +382,12 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
             else chain.setFontSize(Number(value)).run()
           },
         )
+        controls.push({
+          update: () => {
+            const size = currentSize()
+            sizeText.textContent = size === null ? '' : String(size)
+          },
+        })
         return
       }
       case 'lineSpacing': {

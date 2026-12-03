@@ -52,6 +52,25 @@
       DocsDesignerTemplate.loadGoogleFonts(document, DocsDesignerTemplate.DEFAULT_FONTS)
 
       const el = document.getElementById('editor')
+
+      // Everything in the toolbar can be changed. This demo adds a font group of its own and one button of its own
+      // (an inline <svg> icon, a click handler). The built-in items, fonts and icons stay as they are; replace or filter them the same way.
+      const { DEFAULT_FONTS, DEFAULT_TOOLBAR_ITEMS } = DocsDesignerTemplate
+      el.toolbarOptions = {
+        fonts: [...DEFAULT_FONTS, { label: 'Courier New', family: '"Courier New", Courier, monospace', source: 'system', group: 'More' }],
+        fontGroupLabels: { More: 'More fonts' },
+        items: [
+          ...DEFAULT_TOOLBAR_ITEMS.slice(0, -2),
+          {
+            id: 'clear-format',
+            label: 'Clear formatting',
+            icon: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5h9l-1 2.6h-2.3L8 17H5.8l1.7-9.4H5zm10.2 5.2 1.4 1.4 1.4-1.4 1.2 1.2-1.4 1.4 1.4 1.4-1.2 1.2-1.4-1.4-1.4 1.4-1.2-1.2 1.4-1.4-1.4-1.4z"/></svg>',
+            onClick: (editor) => editor.tiptap.chain().focus().unsetAllMarks().run(),
+          },
+          'separator',
+          'mode',
+        ],
+      }
       const jsonBox = document.getElementById('json')
       const status = document.getElementById('status')
 

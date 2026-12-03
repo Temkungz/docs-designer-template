@@ -10,15 +10,21 @@
  *   but only when you ask (`webFonts: true`), because that makes the visitor's browser contact Google.
  */
 
-export type FontGroup = 'thai' | 'international'
+/** `'thai'` and `'international'` are the built-in groups; any other text makes a group of its own (see `fontGroupLabels`). */
+export type FontGroup = 'thai' | 'international' | (string & {})
 
 export interface FontOption {
   /** Text shown in the menu. */
   label: string
   /** CSS `font-family` value that is written into the document. */
   family: string
-  group: FontGroup
-  source: 'system' | 'google'
+  /** Menu section. Leave it out to list the font at the top without a heading. */
+  group?: FontGroup
+  /**
+   * `'system'` / `'google'` are described above. `'custom'` is a font your own page loads (an `@font-face` rule, a self-hosted
+   * file): the toolbar lists it and writes its name, and never loads anything for it.
+   */
+  source: 'system' | 'google' | 'custom'
   /** Name of the family on Google Fonts, when `source` is `'google'`. */
   googleFamily?: string
 }

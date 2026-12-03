@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDocumentEditor, type DocumentEditor } from '../../src/core/index.js'
-import { createToolbar, type Toolbar } from '../../src/toolbar/index.js'
+import { createToolbar, DEFAULT_FONTS, type Toolbar } from '../../src/toolbar/index.js'
 import { registerToolbar, DocsDesignerTemplateElement } from '../../src/element/index.js'
 import { stubRangeRects } from './jsdom-layout-stub.js'
 
@@ -95,6 +95,96 @@ describe('createToolbar: structure', () => {
     expect(link.href).toContain('fonts.googleapis.com/css2?')
     expect(link.href).toContain('family=Open+Sans:wght@400;700')
     link.remove()
+  })
+})
+
+describe('createToolbar: extending it', () => {
+  it('shows your own fonts in your own group, and a font list you replaced', async () => {
+    toolbar = createToolbar({
+      element: host,
+      editor,
+      items: ['fontFamily'],
+      fonts: [
+        { label: 'Brand Sans', family: '"Brand Sans", sans-serif', source: 'custom', group: 'Brand' },
+        { label: 'Plain', family: 'Plain, serif', source: 'custom' },
+        ...DEFAULT_FONTS.filter((f) => f.label === 'Prompt'),
+      ],
+      fontGroupLabels: { Brand: 'Our fonts' },
+    })
+    const panel = openMenu('Font')
+    const headings = [...panel.querySelectorAll('.ddt-tb-heading')].map((h) => h.textContent)
+    expect(headings).toEqual(['Thai fonts', 'Our fonts'])
+    const labels = [...panel.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent?.trim())
+    // Fonts without a group come first (no heading), then the Thai group, then your own group.
+    expect(labels).toEqual(['Default', 'Plain', 'Prompt', 'Brand Sans'])
+    expect(labels).not.toContain('Arial')
+    selectAll()
+    click(menuItem(panel, 'Brand Sans'))
+    await tick()
+    expect(editor.tiptap.getAttributes('textStyle').fontFamily).toBe('"Brand Sans", sans-serif')
+  })
+
+  it('orders font groups as asked', () => {
+    toolbar = createToolbar({
+      element: host,
+      editor,
+      items: ['fontFamily'],
+      fonts: [
+        { label: 'A', family: 'A, serif', source: 'custom', group: 'one' },
+        { label: 'B', family: 'B, serif', source: 'custom', group: 'two' },
+      ],
+      fontGroupOrder: ['two', 'one'],
+    })
+    const panel = openMenu('Font')
+    expect([...panel.querySelectorAll('.ddt-tb-heading')].map((h) => h.textContent)).toEqual(['two', 'one'])
+  })
+
+  it('adds buttons of your own between the built-in ones, with a pressed state and a disabled state in view mode', async () => {
+    const onClick = vi.fn()
+    toolbar = createToolbar({
+      element: host,
+      editor,
+      items: [
+        'bold',
+        'separator',
+        { id: 'hello', label: 'Say hello', icon: '<svg viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>', onClick, isActive: (e) => e.getValue().layout.lineHeight === 1.3 },
+        { id: 'always', label: 'Always on', icon: 'AO', onClick: () => undefined, enabledInViewMode: true },
+      ],
+    })
+    const hello = button('Say hello')
+    expect(hello.getAttribute('data-ddt-item')).toBe('hello')
+    expect(hello.querySelector('svg.ddt-icon')).not.toBeNull()
+    expect(hello.getAttribute('aria-pressed')).toBe('true')
+    click(hello)
+    expect(onClick).toHaveBeenCalledWith(editor)
+    editor.setEditable(false)
+    toolbar.update()
+    expect(hello.disabled).toBe(true)
+    expect(button('Always on').disabled).toBe(false)
+    expect(button('Always on').textContent).toContain('AO')
+    await tick()
+  })
+
+  it('replaces built-in icons with your own markup and keeps the others', () => {
+    toolbar = createToolbar({
+      element: host,
+      editor,
+      items: ['bold', 'italic', 'fontSize'],
+      icons: { bold: '<svg viewBox="0 0 24 24" data-mine="bold"><path d="M0 0h24v24H0z"/></svg>', chevronDown: '<svg viewBox="0 0 24 24" data-mine="chev"><path d="M0 0z"/></svg>' },
+    })
+    expect(button('Bold').querySelector('[data-mine="bold"]')).not.toBeNull()
+    expect(button('Italic').querySelector('[data-mine]')).toBeNull()
+    expect(button('Font size').querySelector('[data-mine="chev"]')).not.toBeNull()
+  })
+
+  it('writes the font size at the caret next to the size icon', async () => {
+    toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
+    const size = button('Font size').querySelector('.ddt-tb-size')!
+    expect(size.textContent).toBe('')
+    selectAll()
+    click(menuItem(openMenu('Font size'), '24 pt'))
+    await tick()
+    expect(size.textContent).toBe('24')
   })
 })
 
@@ -250,6 +340,19 @@ describe('<docs-designer-template toolbar>', () => {
     expect(el.querySelector('.ddt-toolbar')).not.toBeNull()
     el.removeAttribute('toolbar')
     expect(el.querySelector('.ddt-toolbar')).toBeNull()
+    el.remove()
+  })
+
+  it('takes the toolbar options from the toolbarOptions property and rebuilds when they change', () => {
+    registerToolbar(createToolbar)
+    const el = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
+    el.toolbar = true
+    el.toolbarOptions = { items: ['bold'] }
+    document.body.append(el)
+    expect(el.querySelectorAll('.ddt-toolbar button').length).toBe(1)
+    el.toolbarOptions = { items: ['bold', 'italic'] }
+    expect(el.querySelectorAll('.ddt-toolbar button').length).toBe(2)
+    expect(el.querySelectorAll('.ddt-toolbar').length).toBe(1)
     el.remove()
   })
 

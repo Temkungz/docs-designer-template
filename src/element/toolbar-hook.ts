@@ -8,6 +8,8 @@ export interface ToolbarHookOptions {
   element: HTMLElement
   editor: DocumentEditor
   onModeChange?: (mode: 'edit' | 'view') => void
+  /** Anything else the element's `toolbarOptions` property carries (items, fonts, icons, labels ...). */
+  [option: string]: unknown
 }
 
 export interface ToolbarHookInstance {

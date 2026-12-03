@@ -13,7 +13,7 @@ export const toolbarCss = `
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  padding: 4px 8px;
+  padding: 6px 8px;
   background: var(--ddt-tb-bg, #f8f9fb);
   border-bottom: 1px solid var(--ddt-tb-border, #d5d8de);
   color: var(--ddt-tb-text, #2b3240);
@@ -25,12 +25,12 @@ export const toolbarCss = `
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-width: 32px;
-  height: 32px;
+  min-width: 36px;
+  height: 36px;
   padding: 0 6px;
   margin: 0;
-  border: 1px solid transparent;
-  border-radius: 6px;
+  border: 0;
+  border-radius: 4px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -38,11 +38,13 @@ export const toolbarCss = `
 }
 .ddt-tb-btn:hover:not(:disabled) { background: var(--ddt-tb-hover, #e8ebf0); }
 .ddt-tb-btn:focus-visible { outline: 2px solid var(--ddt-accent, #2f80ed); outline-offset: 1px; }
-.ddt-tb-btn[aria-pressed="true"], .ddt-tb-btn[aria-expanded="true"] { background: var(--ddt-tb-pressed, #dbe7ff); border-color: #b9cffa; }
+.ddt-tb-btn[aria-pressed="true"], .ddt-tb-btn[aria-expanded="true"] { background: var(--ddt-tb-pressed, rgba(47, 128, 237, 0.14)); color: var(--ddt-accent, #2f80ed); }
+.ddt-tb-size { min-width: 1.4em; font-size: 13px; font-variant-numeric: tabular-nums; text-align: left; }
+.ddt-tb-size:empty { display: none; }
 .ddt-tb-btn:disabled { opacity: 0.4; cursor: default; }
 .ddt-tb-btn .ddt-icon { flex: none; pointer-events: none; }
-.ddt-tb-sep { width: 1px; height: 22px; margin: 0 6px; background: var(--ddt-tb-border, #d5d8de); }
-.ddt-tb-group { display: inline-flex; border: 1px solid var(--ddt-tb-border, #d5d8de); border-radius: 7px; overflow: hidden; }
+.ddt-tb-sep { width: 1px; height: 24px; margin: 0 6px; background: var(--ddt-tb-border, #d5d8de); }
+.ddt-tb-group { display: inline-flex; border: 1px solid var(--ddt-tb-border, #d5d8de); border-radius: 6px; overflow: hidden; }
 .ddt-tb-group .ddt-tb-btn { border-radius: 0; border: 0; }
 .ddt-tb-group .ddt-tb-btn + .ddt-tb-btn { border-left: 1px solid var(--ddt-tb-border, #d5d8de); }
 .ddt-tb-dd { position: relative; display: inline-block; }

@@ -86,6 +86,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _showPageNumbers = true
   private _wantRuler = false
   private _wantToolbar = false
+  private _toolbarOptions: Record<string, unknown> | null = null
   private _pages = 1
   private _lastPagesEvent = -1
   private _connected = false
@@ -165,6 +166,21 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._syncToolbar()
   }
 
+  /**
+   * Options for the built-in toolbar (JavaScript property only, since fonts, icons and buttons are objects): `items`, `fonts`,
+   * `icons`, `labels`, `fontSizes`, `marginPresets` ... See `ToolbarOptions` in `docs-designer-template/toolbar`. Setting it
+   * rebuilds the toolbar.
+   */
+  get toolbarOptions(): Record<string, unknown> | null {
+    return this._toolbarOptions
+  }
+  set toolbarOptions(next: Record<string, unknown> | null) {
+    this._toolbarOptions = next && typeof next === 'object' ? next : null
+    this._toolbar?.destroy()
+    this._toolbar = null
+    this._syncToolbar()
+  }
+
   /** The underlying editor, or `null` while the element is not connected. */
   get editor(): DocumentEditor | null {
     return this._editor
@@ -220,6 +236,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('editable')
     this._upgradeProperty('showPageNumbers')
     this._upgradeProperty('ruler')
+    this._upgradeProperty('toolbarOptions')
     this._upgradeProperty('toolbar')
     this._connected = true
     this._ensureHostStyle()
@@ -380,6 +397,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       return
     }
     this._toolbar = factory({
+      ...this._toolbarOptions,
       element: host,
       editor,
       onModeChange: (mode) => {
