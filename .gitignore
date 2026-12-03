@@ -8,6 +8,3 @@ coverage/
 demo/*/node_modules/
 demo/*/.next/
 demo/next-app/vendor/
-
-# Screenshots written by the browser specs
-tests/browser/__screens__/

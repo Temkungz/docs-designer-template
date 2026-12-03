@@ -1,6 +1,7 @@
 import { Editor } from '@tiptap/core'
 import {
   PAGE_GAP_PX,
+  mmToPx,
   normalizeLayout,
   pageMetricsPx,
   type DocumentJson,
@@ -10,11 +11,15 @@ import {
 import { createExtensions } from './extensions/index.js'
 import { contentFromEditor, contentToEditor, emptyDocument, toDocument } from './content-io.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
-import { ensureBaseStyles, paperBackground, printPageRule } from './styles.js'
+import { ensureBaseStyles, printPageRule } from './styles.js'
 import type { DocumentEditor, DocumentEditorOptions } from './types.js'
 import { DOCUMENT_VERSION } from '../spec/index.js'
 
 let instanceCounter = 0
+
+/** A page number sits this far above the bottom edge of the sheet (mm) and is this tall (px). */
+const PAGE_NUMBER_BOTTOM_MM = 10
+const PAGE_NUMBER_LINE_PX = 16
 
 function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }): PageLayout {
   return normalizeLayout({
@@ -33,7 +38,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   let layout = mergeLayout(normalizeLayout(initial.layout), options.layout ?? {})
   let pageCount = 1
   let destroyed = false
-  const showPageNumbers = options.showPageNumbers ?? true
+  const showPageNumbers = options.showPageNumbers ?? false
+  const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
 
   element.textContent = ''
@@ -44,10 +50,13 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   paper.className = 'ddt-paper'
   const host = doc.createElement('div')
   host.className = 'ddt-host'
+  const cards = doc.createElement('div')
+  cards.className = 'ddt-cards'
+  cards.style.cssText = 'position:absolute;inset:0;pointer-events:none'
   const overlay = doc.createElement('div')
   overlay.className = 'ddt-overlay'
   overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none'
-  paper.append(host, overlay)
+  paper.append(cards, host, overlay)
   root.append(paper)
   element.append(root)
 
@@ -59,12 +68,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
 
   const applyLayout = (): void => {
     const m = pageMetricsPx(layout)
-    const bg = paperBackground(layout)
     const paperHeight = pageCount * m.pitch - PAGE_GAP_PX
     paper.style.width = `${m.pageWidth}px`
     paper.style.height = `${paperHeight}px`
-    paper.style.backgroundImage = bg.backgroundImage
-    paper.style.backgroundSize = bg.backgroundSize
     const pm = getPm()
     if (pm) {
       pm.style.boxSizing = 'border-box'
@@ -72,8 +78,22 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       pm.style.minHeight = `${paperHeight}px`
       pm.style.lineHeight = String(layout.lineHeight)
     }
-    printStyle.textContent = printPageRule(layout)
+    printStyle.textContent = printPageRule(layout, showPageNumbers)
+    renderCards()
     renderPageNumbers()
+  }
+
+  /** One white sheet with a soft shadow per page, behind the text. */
+  const renderCards = (): void => {
+    const m = pageMetricsPx(layout)
+    cards.textContent = ''
+    for (let p = 0; p < pageCount; p++) {
+      const card = doc.createElement('div')
+      card.className = 'ddt-pagecard'
+      card.style.top = `${p * m.pitch}px`
+      card.style.height = `${m.pageHeight}px`
+      cards.appendChild(card)
+    }
   }
 
   const renderPageNumbers = (): void => {
@@ -83,8 +103,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     for (let p = 0; p < pageCount; p++) {
       const n = doc.createElement('div')
       n.className = 'ddt-pagenum'
-      n.textContent = String(p + 1)
-      n.style.top = `${p * m.pitch + m.pageHeight - m.marginBottom / 2 - 8}px`
+      n.textContent = pageNumberFormat(p + 1, pageCount)
+      n.style.top = `${p * m.pitch + m.pageHeight - mmToPx(PAGE_NUMBER_BOTTOM_MM) - PAGE_NUMBER_LINE_PX}px`
+      n.style.right = `${m.marginRight}px`
       overlay.appendChild(n)
     }
   }
@@ -92,7 +113,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const tiptap = new Editor({
     element: host,
     extensions: [
-      ...createExtensions({ extra: options.extensions ?? [] }),
+      ...createExtensions({ extra: options.extensions ?? [], thaiInputCheck: options.thaiInputCheck }),
       Pagination.configure({
         getMetrics: () => pageMetricsPx(layout),
         onPages: (count) => {
@@ -105,6 +126,11 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     ],
     content: contentToEditor(initial.content),
     editable: options.editable ?? true,
+    editorProps: {
+      attributes: options.spellcheck
+        ? { spellcheck: 'true' }
+        : { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' },
+    },
     onUpdate: () => {
       if (!destroyed) options.onChange?.(getValue())
     },

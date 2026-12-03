@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDocumentEditor, type DocumentEditor } from '../../src/core/index.js'
-import { createToolbar, DEFAULT_FONTS, type Toolbar } from '../../src/toolbar/index.js'
+import { createToolbar as createToolbarRaw, DEFAULT_FONTS, type Toolbar, type ToolbarOptions } from '../../src/toolbar/index.js'
 import { registerToolbar, DocsDesignerTemplateElement } from '../../src/element/index.js'
 import { stubRangeRects } from './jsdom-layout-stub.js'
 
@@ -11,6 +11,17 @@ let host: HTMLElement
 let page: HTMLElement
 let editor: DocumentEditor
 let toolbar: Toolbar | undefined
+
+/** The editor has been focused once (the formatting controls only wake up after that or a selection). */
+const touch = (): void => {
+  editor.tiptap.emit('focus', { editor: editor.tiptap, event: new FocusEvent('focus'), transaction: editor.tiptap.state.tr })
+}
+const createToolbar = (options: ToolbarOptions): Toolbar => {
+  const created = createToolbarRaw(options)
+  touch()
+  created.update()
+  return created
+}
 
 const paragraphDoc = {
   version: 'doc@1',
@@ -177,10 +188,13 @@ describe('createToolbar: extending it', () => {
     expect(button('Font size').querySelector('[data-mine="chev"]')).not.toBeNull()
   })
 
-  it('writes the font size at the caret next to the size icon', async () => {
+  it('writes the font size at the caret as a number, without a size icon', async () => {
     toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
     const size = button('Font size').querySelector('.ddt-tb-size')!
-    expect(size.textContent).toBe('')
+    // The pt number is the whole button (plus the drop-down arrow): there is no "Aa" picture.
+    expect(button('Font size').querySelectorAll('svg.ddt-icon').length).toBe(1)
+    // Text without a size shows the default size.
+    expect(size.textContent).toBe('16')
     selectAll()
     click(menuItem(openMenu('Font size'), '24 pt'))
     await tick()
@@ -303,7 +317,6 @@ describe('createToolbar: menus', () => {
   it('sets the line spacing of the page', () => {
     toolbar = createToolbar({ element: host, editor })
     const panel = openMenu('Line spacing')
-    expect(menuItem(panel, '1.3').getAttribute('aria-checked')).toBe('true')
     click(menuItem(panel, '2'))
     expect(editor.getLayout().lineHeight).toBe(2)
   })
@@ -389,13 +402,147 @@ describe('<docs-designer-template toolbar>', () => {
     el.toolbar = true
     document.body.append(el)
     const bold = el.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')!
+    // Formatting buttons wake up once the person has put the caret in the text.
+    expect(bold.disabled).toBe(true)
+    el.querySelector('.ProseMirror')!.dispatchEvent(new FocusEvent('focus'))
+    await tick()
     expect(bold.disabled).toBe(false)
     el.mode = 'view'
     expect(bold.disabled).toBe(true)
     click(el.querySelector('button[aria-label="Edit"]')!)
     expect(el.mode).toBe('edit')
+    await tick()
     expect(bold.disabled).toBe(false)
     el.remove()
     expect(document.head.querySelector('style[data-ddt-toolbar]')).toBeNull()
+  })
+})
+
+describe('createToolbar: behaviour of the original editor', () => {
+  const twoSizes = {
+    version: 'doc@1',
+    layout: { size: 'A4', marginsMm: { top: 20, right: 20, bottom: 20, left: 20 }, lineHeight: 1.15 },
+    content: {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'big', marks: [{ type: 'bold' }, { type: 'textStyle', attrs: { fontSize: 24 } }] },
+            { type: 'text', text: ' plain' },
+          ],
+        },
+        { type: 'paragraph', attrs: { textAlign: 'center' }, content: [{ type: 'text', text: 'second' }] },
+      ],
+    },
+  } as const
+
+  it('keeps the formatting controls disabled until the person focuses or selects text', async () => {
+    toolbar = createToolbarRaw({ element: host, editor, items: ['bold', 'fontSize', 'undo'] })
+    expect(button('Bold').disabled).toBe(true)
+    expect(button('Font size').disabled).toBe(true)
+    selectAll()
+    await tick()
+    expect(button('Bold').disabled).toBe(false)
+    expect(button('Font size').disabled).toBe(false)
+  })
+
+  it('shows "mixed" for bold on partly bold text and a Mixed sizes read-out for several sizes', async () => {
+    editor.setValue(twoSizes as never)
+    toolbar = createToolbar({ element: host, editor, items: ['bold', 'fontSize'] })
+    editor.tiptap.commands.setTextSelection({ from: 1, to: 9 })
+    toolbar.update()
+    expect(button('Bold').getAttribute('aria-pressed')).toBe('mixed')
+    expect(button('Font size').querySelector('.ddt-tb-size')!.textContent).toBe('Mixed sizes')
+    const panel = openMenu('Font size')
+    expect(menuItem(panel, 'Mixed sizes').disabled).toBe(true)
+    click(menuItem(panel, '20 pt'))
+    await tick()
+    expect(button('Font size').querySelector('.ddt-tb-size')!.textContent).toBe('20')
+  })
+
+  it('treats 16 pt as the default: choosing it removes the size instead of storing it', async () => {
+    toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
+    selectAll()
+    click(menuItem(openMenu('Font size'), '24 pt'))
+    await tick()
+    expect(editor.tiptap.getAttributes('textStyle').fontSize).toBe(24)
+    click(menuItem(openMenu('Font size'), '16 pt'))
+    await tick()
+    expect(editor.tiptap.getAttributes('textStyle').fontSize ?? null).toBeNull()
+    expect(menuItem(openMenu('Font size'), '16 pt').getAttribute('aria-checked')).toBe('true')
+    expect([...host.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent!.trim())).toEqual(['10 pt', '11 pt', '12 pt', '14 pt', '16 pt', '18 pt', '20 pt', '22 pt', '24 pt', '28 pt', '36 pt'])
+  })
+
+  it('presses no alignment button when the selection has different alignments', async () => {
+    editor.setValue(twoSizes as never)
+    toolbar = createToolbar({ element: host, editor, items: ['alignLeft', 'alignCenter'] })
+    selectAll()
+    toolbar.update()
+    expect(button('Align left').getAttribute('aria-pressed')).toBe('false')
+    expect(button('Center').getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('shows the keyboard shortcut in the tooltip', () => {
+    toolbar = createToolbar({ element: host, editor, items: ['bold', 'undo'] })
+    expect(button('Bold').title).toMatch(/^Bold · (⌘|Ctrl\+)B$/)
+    expect(button('Undo').title).toMatch(/^Undo \((⌘|Ctrl\+)Z\)$/)
+  })
+
+  it('moves between the buttons with the arrow keys, Home and End', () => {
+    toolbar = createToolbar({ element: host, editor, items: ['bold', 'italic', 'underline'] })
+    const key = (el: Element, k: string): void => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }))
+    }
+    button('Bold').focus()
+    key(button('Bold'), 'ArrowRight')
+    expect(document.activeElement).toBe(button('Italic'))
+    key(button('Italic'), 'End')
+    expect(document.activeElement).toBe(button('Underline'))
+    key(button('Underline'), 'ArrowRight')
+    expect(document.activeElement).toBe(button('Bold'))
+    key(button('Bold'), 'ArrowLeft')
+    expect(document.activeElement).toBe(button('Underline'))
+  })
+})
+
+describe('createToolbar: margins and line spacing like a word processor', () => {
+  it('offers the five margin presets with their own side values', () => {
+    toolbar = createToolbar({ element: host, editor, items: ['margins'] })
+    const panel = openMenu('Page margins')
+    const labels = [...panel.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent!.trim())
+    expect(labels).toEqual(['Normal (25.4 mm)', 'Narrow (12.7 mm)', 'Moderate (25.4 / 19.05 mm)', 'Wide (25.4 / 50.8 mm)', 'Office 2003 (25.4 / 31.75 mm)', 'Custom…'])
+    click(menuItem(panel, 'Moderate (25.4 / 19.05 mm)'))
+    expect(editor.getLayout().marginsMm).toEqual({ top: 25.4, right: 19.05, bottom: 25.4, left: 19.05 })
+  })
+
+  it('marks Custom when the margins match no preset, and its fields change the margins', () => {
+    toolbar = createToolbar({ element: host, editor, items: ['margins'] })
+    const panel = openMenu('Page margins')
+    const custom = menuItem(panel, 'Custom…')
+    expect(custom.getAttribute('aria-checked')).toBe('true') // the sample page has 20 mm margins
+    click(custom)
+    const fields = [...panel.querySelectorAll<HTMLInputElement>('.ddt-tb-field input')]
+    expect(fields.length).toBe(4)
+    fields[0]!.value = '30.5'
+    fields[0]!.dispatchEvent(new Event('input', { bubbles: true }))
+    fields[3]!.value = '999'
+    fields[3]!.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(editor.getLayout().marginsMm.top).toBe(30.5)
+    expect(editor.getLayout().marginsMm.left).toBe(60) // clamped to 5..60 mm
+  })
+
+  it('has the line spacings 1, 1.15, 1.5, 2 and a Custom field that takes 0.8 to 3', () => {
+    toolbar = createToolbar({ element: host, editor, items: ['lineSpacing'] })
+    const panel = openMenu('Line spacing')
+    expect([...panel.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent!.trim())).toEqual(['1', '1.15', '1.5', '2', 'Custom…'])
+    click(menuItem(panel, 'Custom…'))
+    const input = panel.querySelector<HTMLInputElement>('.ddt-tb-field input')!
+    input.value = '1.75'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(editor.getLayout().lineHeight).toBe(1.75)
+    input.value = '9'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(editor.getLayout().lineHeight).toBe(3)
   })
 })

@@ -71,7 +71,7 @@ export const pageInvariant = () => {
     const ed = window.ed
     const pm = document.querySelector('.ProseMirror')
     const px = (mm) => (mm * 96) / 25.4
-    const pitch = px(297) + 24
+    const pitch = px(297) + 38
     const originTop = pm.getBoundingClientRect().top + px(ed.getLayout().marginsMm.top)
     const sp = [...pm.querySelectorAll('.ddt-pagebreak')]
     const bad = sp

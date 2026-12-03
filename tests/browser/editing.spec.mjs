@@ -1,11 +1,7 @@
 // Editing behaviour with real keyboard input, tables, lists, headings. Run: node tests/browser/editing.spec.mjs
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
-import { launch, newPage, makeDoc, thaiParagraph, root, pageInvariant } from './_shared/harness.mjs'
+import { launch, newPage, makeDoc, thaiParagraph, pageInvariant } from './_shared/harness.mjs'
 
-const screens = join(root, 'tests/browser/__screens__')
-mkdirSync(screens, { recursive: true })
 const browser = await launch()
 const { page, errors } = await newPage(browser)
 let failures = 0
@@ -126,7 +122,6 @@ await check('lists and tables paginate; table rows break between rows, page inva
   assert.ok(r.pages >= 4, `pages=${r.pages}`)
   assert.deepEqual(r.bad, [])
   assert.equal(r.overflow, 0)
-  await page.screenshot({ path: join(screens, 'editing-table-lists.png') })
 })
 
 await check('value round-trips: text preserved and getValue -> setValue -> getValue is stable (ids included)', async () => {

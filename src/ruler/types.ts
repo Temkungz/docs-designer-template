@@ -11,7 +11,7 @@ export interface RulerOptions {
   layout: PageLayout
   /** 1 = 100 %. The ruler is drawn `zoom` times larger than the page at 96 dpi. Default 1. */
   zoom?: number
-  /** Unit of the numbers and ticks. Default `cm`. */
+  /** Scale of the numbers and ticks: `cm` (default), `mm`, `in` or `pt`. Zero stands at the margin, as in a word processor. */
   unit?: RulerUnit
   /**
    * Called with the new margins while a handle is dragged (`final === false`, many times) and once when

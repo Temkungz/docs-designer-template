@@ -203,7 +203,7 @@ async function pointInPage(pageIndex, which = 'text') {
     ({ pageIndex }) => {
       const pm = document.querySelector('.ProseMirror')
       const px = (mm) => (mm * 96) / 25.4
-      const pitch = px(297) + 24
+      const pitch = px(297) + 38
       const pageTop = pm.getBoundingClientRect().top + window.scrollY + pageIndex * pitch + px(20)
       window.scrollTo(0, pageTop + 200 - window.innerHeight / 2)
       const origin = pm.getBoundingClientRect().top + pageIndex * pitch + px(20)
@@ -240,7 +240,7 @@ await check('mouse click on text in page 3 puts the caret exactly there (and Arr
     const coords = view.coordsAtPos(pos)
     const pm = view.dom
     const px = (mm) => (mm * 96) / 25.4
-    return Math.floor((coords.top - pm.getBoundingClientRect().top - px(20)) / (px(297) + 24))
+    return Math.floor((coords.top - pm.getBoundingClientRect().top - px(20)) / (px(297) + 38))
   }, c.from)
   assert.equal(pageIdx, 2, 'caret not on page 3')
   await page.keyboard.type('★')
@@ -252,7 +252,7 @@ await check('click in the grey gap between pages and in side margins never leave
   const gaps = await page.evaluate(() => {
     const pm = document.querySelector('.ProseMirror')
     const px = (mm) => (mm * 96) / 25.4
-    const pitch = px(297) + 24
+    const pitch = px(297) + 38
     const base = pm.getBoundingClientRect().top + window.scrollY
     return [1, 2, 3].map((p) => base + p * pitch - 12)
   })
@@ -286,7 +286,7 @@ await check('drag-select from page 2 to page 4 selects the right range; PM text 
   const b = await page.evaluate(() => {
     const pm = document.querySelector('.ProseMirror')
     const px = (mm) => (mm * 96) / 25.4
-    return pm.getBoundingClientRect().top + window.scrollY + 3 * (px(297) + 24) + px(20) + 300
+    return pm.getBoundingClientRect().top + window.scrollY + 3 * (px(297) + 38) + px(20) + 300
   })
   const steps = 12
   for (let i = 1; i <= steps; i++) {

@@ -87,6 +87,29 @@ for (const f of readdirSync(fdir).filter((f) => f.endsWith('.json') && f !== 'go
   await parity(`fixture ${f.replace('.json', '')} x6`, doc)
 }
 
+// Page numbers (when switched on) are printed at the foot of every page as "n / N".
+try {
+  await page.emulateMedia({ media: 'screen' })
+  await page.evaluate((doc) => {
+    window.ed?.destroy()
+    window.ed = DDT.createDocumentEditor({ element: document.getElementById('app'), value: doc, showPageNumbers: true })
+    window.ed.layoutNow()
+  }, makeDoc(Array.from({ length: 12 }, (_, i) => thaiParagraph(i, 80))))
+  const total = await page.evaluate(() => window.ed.getPageCount())
+  await page.emulateMedia({ media: 'print' })
+  const dir = mkdtempSync(join(tmpdir(), 'ddt-pn-'))
+  writeFileSync(join(dir, 'o.pdf'), await page.pdf({ preferCSSPageSize: true }))
+  const text = execFileSync('pdftotext', ['-layout', join(dir, 'o.pdf'), '-'], { encoding: 'utf8' })
+  rmSync(dir, { recursive: true, force: true })
+  const pages = text.split('\f').filter((p) => p.trim())
+  assert.equal(pages.length, total)
+  pages.forEach((p, i) => assert.match(p.replace(/\s+/g, ''), new RegExp(`${i + 1}/${total}$`), `page ${i + 1} ends with "${i + 1} / ${total}"`))
+  console.log(`  ok  - page numbers are printed as "n / N" (${total} pages)`)
+} catch (e) {
+  failures++
+  console.log('  FAIL- page numbers in the PDF\n      ', e.message)
+}
+
 await browser.close()
 if (failures) {
   console.log(`\n${failures} failing`)

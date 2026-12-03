@@ -101,7 +101,8 @@ describe('DocsDesigner', () => {
 
   it('changing showPageNumbers rebuilds the editor but keeps the content', async () => {
     const ref = createRef<DocsDesignerHandle>()
-    await render(createElement(DocsDesigner, { ref }))
+    await render(createElement(DocsDesigner, { ref, showPageNumbers: true }))
+    expect(container.querySelectorAll('.ddt-pagenum').length).toBeGreaterThan(0)
     await act(async () => {
       ref.current?.tiptap?.commands.insertContent('kept')
     })
@@ -121,6 +122,10 @@ describe('DocsDesigner toolbar prop', () => {
     expect(container.firstElementChild?.hasAttribute('data-ddt-react-toolbar')).toBe(true)
     expect(container.querySelector('[data-ddt-react]')?.className).toBe('c')
     const bold = container.querySelector<HTMLButtonElement>('button[aria-label="Bold"]')!
+    expect(bold.disabled).toBe(true)
+    await act(async () => {
+      container.querySelector('.ProseMirror')!.dispatchEvent(new FocusEvent('focus'))
+    })
     expect(bold.disabled).toBe(false)
     await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), toolbar: true, editable: false })))
     await act(async () => undefined)

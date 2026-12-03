@@ -160,6 +160,7 @@ await check('two elements on one page do not interfere', async () => {
     b.value = docB
     b.setAttribute('show-page-numbers', 'false')
     app.append(b)
+    a.setAttribute('show-page-numbers', '')
     const beforeA = JSON.stringify(a.getValue())
     b.editor.tiptap.chain().focus('end').insertContent(' only-in-b').run()
     b.setLayout({ marginsMm: { top: 40 } })

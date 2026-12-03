@@ -3,6 +3,88 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.4 - Delete before Thai marks at a page break, no screenshots in the repo (not yet published)
+
+- Fixed: pressing Delete with the caret right before Thai tone marks or vowels that end exactly at an in-paragraph page break removed
+  nothing and only moved the caret (for example in a word like "\u0e04\u0e39\u0e48" ending a page). Delete now removes those marks, like
+  anywhere else in the text. Delete in every other place is left to the browser.
+- The browser specs no longer write screenshots: the five images under `tests/browser/ruler/__screens__/` are deleted, and the specs
+  and `.gitignore` do not mention a screenshot folder any more.
+
+## 0.2.3 - Thai input check, the earlier ruler look, cleaner toolbar icons (not yet published)
+
+Thai input sequence check (new, on by default)
+- Typing and pasting now follow the WTT 2.0 input sequence rules: a second tone mark (or above / below vowel) on the same consonant, a
+  mark with no consonant to sit on, and similar pairs are refused instead of piling up into a tall column. The same on every
+  operating system and keyboard.
+- Two modes: `strict` (default; also refuses the "strict reject" pairs such as a following vowel right after a leading vowel) and
+  `basic` (only the "reject" pairs). It can be switched off.
+- Documents loaded with `setValue` / `value`, undo / redo and edits made through code are never changed.
+- Settings: element attribute `thai-input-check="strict|basic|off"` (property `thaiInputCheck`), React prop `thaiInputCheck`, editor
+  option `thaiInputCheck`, and the Tiptap extension `ThaiInputCheck` (options `mode`, `typing`, `paste`) for your own setup.
+  `createExtensions({ thaiInputCheck })` configures or leaves it out.
+- The classes and the rules are plain functions without a DOM: `wttClass`, `wttOp`, `isThaiSequenceAllowed`, `filterThaiSequence`,
+  `findThaiSequenceViolations` (types `WttClass`, `WttOp`, `ThaiInputMode`). The standard is written down in `docs/THAI-INPUT.md`,
+  which is now part of the npm package.
+- Not checked: text a keyboard composes inside the browser before handing it over (some mobile keyboards).
+
+Ruler
+- Back to the 0.2.1 look: blue bar handles, 24 px thick top and side rulers, the original colours and ticks. The 0.2.2 look (green
+  triangles, 32 px side ruler with a grey corner block, hairline mm scale) is gone; the value label while dragging, the 0.5 mm snap
+  and the side ruler that stays on the page being worked on (0.2.2) stay.
+- The number 0 now stands at the margin, as in Word. The margin zone counts up towards the paper edge (2 1 | 0 1 2 3 ...) and the
+  ticks move with the margin. `buildRulerTicks(length, unit, originMm = 0)` takes the origin; the default 0 gives the old numbering.
+- Units: `cm` (default, a tick every mm, a number every cm), `mm` (same ticks, numbers in mm), `in` and the new `pt` (a tick every 6 pt,
+  a number every 36 pt). The element takes `ruler-unit="cm|mm|in|pt"` (property `rulerUnit`); the element asked for `mm` in 0.2.2
+  and now follows this attribute (default `cm`). New exports `RULER_UNITS`, `normalizeRulerUnit`, `MM_PER_POINT`.
+- The margin read-out reads `25.4 mm` on the mm scale and `25.4 mm (72.0 pt)` on the pt scale. An unknown unit becomes `cm`.
+
+Toolbar
+- The bold icon is redrawn with strokes of one even weight and two bowls of almost the same size.
+- The font size control shows only the number in pt (and its arrow). The "Aa" icon is gone, so `fontSize` is no longer an icon name
+  (`IconName`, `ICON_NAMES`, the `icons` option); the toolbar item `fontSize` and its label are unchanged.
+
+## 0.2.2 - same behaviour as the original editor (not yet published)
+
+Checked one by one against the editor this library is modelled on (rulers, toolbar, pages). Contract-specific things (variables,
+signatures, repeating rows, the flow gap grip, database-bound features) were left out on purpose.
+
+Side ruler
+- The vertical ruler beside the paper no longer follows the scroll position. It stays next to the page being worked on: the page you
+  last clicked (the position of the click decides, not where the caret lands), or the caret's page after typing or arrow keys.
+  Page 1 after a document is loaded; the page is remembered when the ruler is switched off and on, and it never points past the
+  last page. (0.2.1 also moved it to the page in view while scrolling.)
+- It is 32 px wide (the top ruler stays 24 px) and the top ruler has a grey corner block above it (`--ddt-ruler-thickness-v`).
+
+Rulers (`createRuler` and the element)
+- New unit `mm`, used by the element: a hairline across the whole ruler every 5 mm, darker and numbered in mm every 10 mm.
+  `createRuler` still defaults to `cm`; pass `unit: 'mm'` for the same scale.
+- Margin handles are small green triangles (10 px) instead of blue bars; hovering a handle shows its value (as dragging and
+  keyboard focus already did); the value reads `25.4 mm (1.00")` on the mm scale.
+- Dragging snaps to 0.5 mm (was 1 mm). Colours of the ruler, margin zones and border follow the original.
+
+Toolbar
+- Bold, italic, underline, strikethrough, clear formatting, alignment, font and font size stay disabled until the person has put the
+  caret in the text or selected something (undo, redo, line spacing, margins and the mode switch work from the start).
+- Partly bold / italic / underlined / struck text shows the button as "mixed" (`aria-pressed="mixed"`); a selection with different
+  alignments presses no alignment button.
+- Font size: text without a size counts as 16 pt, the control always shows a number ("Mixed sizes" when the selection holds several);
+  choosing 16 pt removes the size again instead of storing it, so the separate "Default" entry is gone. The menu offers
+  10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36 pt. New options `defaultFontSize` (default 16), exports `DEFAULT_FONT_SIZES`, `DEFAULT_FONT_SIZE_PT`.
+- Margins menu: Normal, Narrow, Moderate, Wide and Office 2003 with their own top-bottom / left-right values, plus "Custom..." with
+  four number fields (5-60 mm). `MarginPreset` takes `marginsMm` (a value for each side) besides `mm`. Line spacing menu: 1, 1.15, 1.5, 2
+  and "Custom..." (0.8-3).
+- Tooltips show the shortcut ("Bold - Ctrl+B"), the arrow keys, Home and End move between the buttons, buttons are 44 px on touch screens.
+- Thai distribute marks the paragraph `lang="th"`; spell checking, auto-correct and auto-capitalise are off unless the new editor option
+  `spellcheck: true` is set.
+
+Pages
+- Gap between pages is 1 cm (was 24 px); every page is a white sheet with a soft shadow on a light blue-grey workspace (`#f3f6fb`).
+- Text stops 3 mm above the bottom margin (like the original), so the last line of a page may move to the next page earlier than before.
+- Page numbers are off by default (`showPageNumbers` / the `show-page-numbers` attribute turn them on), sit at the bottom right in
+  10 pt and read `n / N`. New editor option `pageNumberFormat(page, total)` changes the text. They are printed too (Chromium: bottom
+  right corner of the page margin; browsers without page margin boxes print without numbers).
+
 ## 0.2.1 - Clear formatting button and the side ruler (not yet published)
 
 - New toolbar item `clearFormat` (label "Clear formatting", icon `clearFormat`): removes bold, italic, underline, strikethrough,
@@ -10,7 +92,7 @@ While below 1.0.0 the public API may change in minor releases.
   moved, removed or relabelled like any other item. The icon is a solid T with a bold cross.
 - The ruler of `<docs-designer-template ruler>` now has the vertical part too: a ruler as tall as one page stands left of the paper
   and scrolls with it. It sits beside the page in focus (the page of the caret after a click or typing, the page that fills most
-  of the window after scrolling; page 1 when a document is loaded) and its top and bottom handles change the page margins.
+  of the window after scrolling; page 1 when a document is loaded; the scrolling part was removed in 0.2.2) and its top and bottom handles change the page margins.
   It is hidden in view mode and in print, like the horizontal ruler.
 - Demo: uses the standard `clearFormat` button (the custom button of 0.2.0 is gone) and still adds one font group of its own.
 - Versioning rule from now on: every agreed change bumps the version (semver) and gets an entry here.

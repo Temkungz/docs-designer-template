@@ -178,12 +178,53 @@ await check('Backspace at the first char of a page (line-kind break) deletes exa
   await assertCleanValue('backspace line-kind')
   await assertInvariant('backspace line-kind')
   // Delete at the end of the line before the break
-  await page.evaluate((pos) => window.ed.tiptap.commands.setTextSelection(pos - 1), (await spacerInfo()).filter((x) => x.kind === 'line')[0].pos)
+  const plain = await page.evaluate((list) => {
+    const doc = window.ed.tiptap.state.doc
+    return list.find((pos) => !/[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/.test(doc.textBetween(pos - 1, pos)))
+  }, (await spacerInfo()).filter((x) => x.kind === 'line').map((x) => x.pos))
+  assert.ok(plain, 'no plain break position')
+  await page.evaluate((pos) => window.ed.tiptap.commands.setTextSelection(pos - 1), plain)
   const b2 = await textOf()
   await page.keyboard.press('Delete')
   await settle()
   assert.equal((await textOf()).length, b2.length - 1)
   await assertInvariant('delete line-kind')
+})
+
+await check('Delete right before Thai marks that end at a page break removes them (it used to remove nothing)', async () => {
+  await mount(longDoc(10, 80))
+  const marks = /[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/
+  const tried = []
+  const lines = (await spacerInfo()).filter((x) => x.kind === 'line')
+  for (let i = 0; i < lines.length; i++) {
+    await mount(longDoc(10, 80))
+    const pos = (await spacerInfo()).filter((x) => x.kind === 'line')[i].pos
+    const run = await page.evaluate(
+      ({ pos, source }) => {
+        const doc = window.ed.tiptap.state.doc
+        const re = new RegExp(source)
+        let n = 0
+        while (re.test(doc.textBetween(pos - n - 1, pos - n))) n++
+        return n
+      },
+      { pos, source: marks.source },
+    )
+    if (run === 0) continue
+    tried.push(run)
+    await page.evaluate(() => window.ed.tiptap.view.focus())
+    for (let off = 1; off <= run; off++) {
+      await mount(longDoc(10, 80))
+      const at = (await spacerInfo()).filter((x) => x.kind === 'line')[i].pos
+      await page.evaluate(() => window.ed.tiptap.view.focus())
+      await page.evaluate((p) => window.ed.tiptap.commands.setTextSelection(p), at - off)
+      const before = await textOf()
+      await page.keyboard.press('Delete')
+      await settle()
+      assert.equal(before.length - (await textOf()).length, off, `break ${i}, caret ${off} before the break`)
+      await assertInvariant('delete marks at break')
+    }
+  }
+  assert.ok(tried.length > 0, 'the document has no page break that follows a Thai mark')
 })
 
 await check('Backspace at start of a block that begins a page merges with previous paragraph; Delete at end of the previous one does too', async () => {

@@ -1,11 +1,7 @@
 // Browser test for pagination (M2). Run: node tests/browser/paginate.spec.mjs
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
-import { launch, newPage, makeDoc, thaiParagraph, root } from './_shared/harness.mjs'
+import { launch, newPage, makeDoc, thaiParagraph } from './_shared/harness.mjs'
 
-const screens = join(root, 'tests/browser/__screens__')
-mkdirSync(screens, { recursive: true })
 const browser = await launch()
 let failures = 0
 const check = async (name, fn) => {
@@ -38,7 +34,7 @@ async function geometry() {
     const pm = document.querySelector('.ProseMirror')
     const m = ed.getLayout().marginsMm
     const px = (mm) => (mm * 96) / 25.4
-    const pitch = px(297) + 24
+    const pitch = px(297) + 38
     const originTop = pm.getBoundingClientRect().top + px(m.top)
     const spacers = [...pm.querySelectorAll('.ddt-pagebreak')]
     const tops = spacers.map((s) => {
@@ -65,8 +61,7 @@ await check('long document paginates; every page starts exactly at a page top', 
     const expected = (i + 1) * g.pitch
     assert.ok(Math.abs(t.spacerBottom - expected) < 1.5, `break ${i}: spacer ends at ${t.spacerBottom.toFixed(1)} expected ${expected.toFixed(1)}`)
   })
-  assert.ok(Math.abs(g.paperH - (g.pages * g.pitch - 24)) < 1.5)
-  await page.screenshot({ path: join(screens, 'paginate-long.png'), fullPage: false })
+  assert.ok(Math.abs(g.paperH - (g.pages * g.pitch - 38)) < 1.5)
 })
 
 await check('editing re-paginates (type many lines, page count grows then shrinks)', async () => {

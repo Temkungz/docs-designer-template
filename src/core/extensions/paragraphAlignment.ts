@@ -47,7 +47,9 @@ export const ParagraphAlignment = Extension.create({
             renderHTML: (attributes: Record<string, unknown>) => {
               const alignment = normalizeTextAlign(attributes.textAlign)
               const style = textAlignStyle(alignment)
-              return style && alignment ? { style, 'data-text-align': alignment } : {}
+              if (!style || !alignment) return {}
+              // Thai distribution: the language lets the browser break and spread Thai text by its own rules.
+              return alignment === 'justify' ? { style, 'data-text-align': alignment, lang: 'th' } : { style, 'data-text-align': alignment }
             },
           },
         },

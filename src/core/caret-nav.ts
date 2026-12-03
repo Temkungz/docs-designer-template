@@ -70,3 +70,47 @@ export function handleVerticalKey(view: EditorView, event: KeyboardEvent): boole
   view.dispatch(tr.scrollIntoView())
   return true
 }
+
+/** A Thai (or other) combining mark: drawn on the character before it. */
+const COMBINING = /^\p{M}$/u
+
+/**
+ * Delete with the caret right before combining marks that end exactly at an in-paragraph page break (for example the tone mark
+ * and the vowel of a word at the end of a page).
+ *
+ * The page break is a non-editable inline widget. When the characters that Delete would remove end right at that widget,
+ * Chromium removes nothing and only moves the caret past it. We delete those marks ourselves; in every other case we return
+ * false and the browser does its normal thing.
+ */
+export function handleDeleteKey(view: EditorView, event: KeyboardEvent): boolean {
+  if (event.key !== 'Delete' || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing) return false
+  const { selection } = view.state
+  if (!selection.empty) return false
+  const wraps = view.dom.querySelectorAll<HTMLElement>('.ddt-pb-line')
+  if (wraps.length === 0) return false
+  const head = selection.head
+  const $head = view.state.doc.resolve(head)
+  if (!$head.parent.isTextblock) return false
+
+  // The marks that follow the caret, up to the first character that is not a mark.
+  let end = head
+  const blockEnd = $head.end()
+  while (end < blockEnd && COMBINING.test(view.state.doc.textBetween(end, end + 1, '\0', '\0'))) end++
+  if (end === head) return false
+
+  // Is a page break exactly there?
+  const atBreak = Array.from(wraps).some((wrap) => {
+    const parent = wrap.parentNode
+    if (!parent) return false
+    try {
+      return view.posAtDOM(parent, Array.prototype.indexOf.call(parent.childNodes, wrap)) === end
+    } catch {
+      return false
+    }
+  })
+  if (!atBreak) return false
+
+  event.preventDefault()
+  view.dispatch(view.state.tr.delete(head, end).scrollIntoView())
+  return true
+}

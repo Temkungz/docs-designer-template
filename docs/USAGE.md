@@ -420,6 +420,8 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
 | `show-page-numbers="false"` | `showPageNumbers` | Hide the page numbers (shown by default). |
 | `ruler` | `ruler` | The margin ruler (included in the standalone file; with npm see below). |
+| `ruler-unit="cm\|mm\|in\|pt"` | `rulerUnit` | The scale of the ruler. Default `cm`. The numbers count from the margin, like in a word processor. |
+| `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 
 Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
@@ -437,7 +439,7 @@ registerRuler(createRuler) // then add the `ruler` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `extensions`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `thaiInputCheck`, `extensions`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
 Ref: `getValue setValue getLayout setLayout getPageCount setEditable focus tiptap editor`
 
 ### `createDocumentEditor(options)` (no component)

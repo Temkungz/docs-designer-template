@@ -172,11 +172,14 @@ describe('layout, page numbers, events', () => {
     expect(el.getLayout().lineHeight).toBe(1.5)
   })
 
-  it('show-page-numbers="false" hides the numbers; toggling rebuilds without losing content', () => {
+  it('page numbers are off by default; the show-page-numbers attribute turns them on (as "n / N") and off again, keeping the content', () => {
     const el = create()
     el.value = doc('keep me')
     document.body.append(el)
+    expect(el.querySelectorAll('.ddt-pagenum').length).toBe(0)
+    el.setAttribute('show-page-numbers', '')
     expect(el.querySelectorAll('.ddt-pagenum').length).toBeGreaterThan(0)
+    expect(el.querySelector('.ddt-pagenum')!.textContent).toMatch(/^1 \/ \d+$/)
     el.setAttribute('show-page-numbers', 'false')
     expect(el.querySelectorAll('.ddt-pagenum').length).toBe(0)
     expect(textOf(el.getValue())).toContain('keep me')
@@ -296,5 +299,58 @@ describe('Vue-style usage (property binding + change event)', () => {
     el.editor?.tiptap.commands.insertContent('!')
     expect(received.length).toBeGreaterThan(0)
     expect(JSON.stringify(received.at(-1))).toContain('from vue')
+  })
+})
+
+describe('ruler of the element', () => {
+  const run = (setup: (el: HTMLElement) => void): { unit?: string; orientation?: string }[] => {
+    const calls: { unit?: string; orientation?: string }[] = []
+    registerRuler((options) => {
+      calls.push({ unit: options.unit, orientation: options.orientation })
+      return { setLayout: () => undefined, destroy: () => undefined }
+    })
+    const el = create()
+    setup(el)
+    document.body.append(el)
+    registerRuler(null)
+    return calls
+  }
+
+  it('shows cm on the top ruler and the side ruler by default', () => {
+    const calls = run((el) => el.setAttribute('ruler', ''))
+    expect(calls.map((c) => c.unit)).toEqual(['cm', 'cm'])
+    expect(calls.map((c) => c.orientation)).toEqual(['horizontal', 'vertical'])
+  })
+
+  it('takes the scale from the ruler-unit attribute', () => {
+    const calls = run((el) => {
+      el.setAttribute('ruler', '')
+      el.setAttribute('ruler-unit', 'pt')
+    })
+    expect(calls.map((c) => c.unit)).toEqual(['pt', 'pt'])
+  })
+})
+
+describe('thai-input-check of the element', () => {
+  it('is strict by default, and takes basic or off from the attribute', () => {
+    const results: unknown[] = []
+    for (const attr of [null, 'basic', 'off', 'false', 'strict']) {
+      const el = create()
+      if (attr) el.setAttribute('thai-input-check', attr)
+      document.body.append(el)
+      results.push((el as unknown as { thaiInputCheck: unknown }).thaiInputCheck)
+      el.remove()
+    }
+    expect(results).toEqual(['strict', 'basic', false, false, 'strict'])
+  })
+
+  it('rebuilds the editor from its content when the mode changes at run time', () => {
+    const el = create() as unknown as HTMLElement & { thaiInputCheck: unknown; getValue(): DocumentJson }
+    document.body.append(el)
+    const before = JSON.stringify(el.getValue().content)
+    el.setAttribute('thai-input-check', 'basic')
+    expect(el.thaiInputCheck).toBe('basic')
+    expect(JSON.stringify(el.getValue().content)).toBe(before)
+    el.remove()
   })
 })

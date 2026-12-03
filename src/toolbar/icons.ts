@@ -21,7 +21,6 @@ export type IconName =
   | 'redo'
   | 'lineSpacing'
   | 'margins'
-  | 'fontSize'
   | 'view'
   | 'edit'
   | 'chevronDown'
@@ -31,8 +30,9 @@ const ACCENT = 'var(--ddt-accent, #2f80ed)'
 const STROKE = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"'
 
 const BODY: Record<IconName, string> = {
+  // A "B" drawn with strokes of one even weight (2.4): a straight stem and two bowls of almost the same size, centred on the grid.
   bold:
-    '<path fill-rule="evenodd" d="M7 4h6.3a3.9 3.9 0 0 1 2.7 6.7A4.2 4.2 0 0 1 14.3 19H7zm2.6 2.4v3.1h3.2a1.55 1.55 0 0 0 0-3.1zm0 5.6v4.6h3.8a2.3 2.3 0 0 0 0-4.6z"/>',
+    '<path d="M7.4 4.2v15.2M7.4 5.4h5.4a3.15 3.15 0 0 1 0 6.3H7.4m0 0h5.8a3.25 3.25 0 0 1 0 6.5H7.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="miter"/>',
   italic: '<path d="M10 4h8v2.6h-2.7l-2.7 10.8H15V20H6v-2.6h2.7l2.7-10.8H10z"/>',
   underline: '<path d="M6 3h2.6v8a3.4 3.4 0 0 0 6.8 0V3H18v8a6 6 0 0 1-12 0z"/><path d="M5 19h14v2H5z"/>',
   strike:
@@ -55,10 +55,6 @@ const BODY: Record<IconName, string> = {
   lineSpacing: `<g fill="${ACCENT}"><path d="M6 2.5 9.8 7.5H2.2z"/><path d="M5 7h2v10H5z"/><path d="M6 21.5 2.2 16.5h7.6z"/></g><path d="M12 5h9v2h-9zm0 6h9v2h-9zm0 6h9v2h-9z"/>`,
   // A dark page with blue guide lines drawn inside it.
   margins: `<rect x="4.5" y="2.5" width="15" height="19" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.7 3.4v17.2M15.3 3.4v17.2M5.4 7h13.2M5.4 17h13.2" fill="none" stroke="${ACCENT}" stroke-width="1.4"/>`,
-  // A big and a small solid "A": the usual picture for "text size".
-  fontSize:
-    '<path fill-rule="evenodd" d="M2 19 7.4 4.5h2.3L15.1 19h-2.4l-1.2-3.4H5.6L4.4 19zm4.2-5.4h4.6L8.5 7.1z"/>' +
-    '<path fill-rule="evenodd" d="M14.6 19l3-7.8h1.9l3 7.8h-2l-.6-1.7h-2.7l-.6 1.7zm3.2-3.3h1.7l-.85-2.6z"/>',
   view: `<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" ${STROKE} stroke-width="1.9"/><circle cx="12" cy="12" r="3" ${STROKE} stroke-width="1.9"/>`,
   edit: `<path d="M4 20l1-4.2L16.3 4.5a1.6 1.6 0 0 1 2.3 0l.9.9a1.6 1.6 0 0 1 0 2.3L8.2 19z" ${STROKE} stroke-width="1.9"/><path d="M14.5 6.3l3.2 3.2" ${STROKE} stroke-width="1.9"/>`,
   chevronDown: '<path d="M6.6 9 12 14.4 17.4 9l1.3 1.3L12 17 5.3 10.3z"/>',

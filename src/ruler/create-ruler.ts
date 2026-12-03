@@ -9,6 +9,7 @@ import {
   marginsEqual,
   maxMarginMm,
   mmToRulerPx,
+  normalizeRulerUnit,
   nudgeMarginMm,
   normalizeLayout,
   resolveMarginDrag,
@@ -74,7 +75,7 @@ export function createRuler(options: RulerOptions): Ruler {
 
   let layout: PageLayout = normalizeLayout(options.layout)
   let zoom = clampZoom(options.zoom, 1)
-  let unit: RulerUnit = options.unit === 'in' ? 'in' : 'cm'
+  let unit: RulerUnit = normalizeRulerUnit(options.unit)
   let destroyed = false
   let drag: DragState | null = null
 
@@ -116,11 +117,13 @@ export function createRuler(options: RulerOptions): Ruler {
 
   function buildTicks(view: AxisView): void {
     const length = view.axis === 'horizontal' ? page().width : page().height
-    const key = `${layout.size}|${unit}`
+    // Zero stands at the start margin (like Word), so the ticks are drawn again when that margin moves.
+    const origin = margins()[EDGES[view.axis][0]]
+    const key = `${layout.size}|${unit}|${origin}`
     if (view.ticksKey === key) return
     view.ticksKey = key
     const frag = doc.createDocumentFragment()
-    for (const tick of buildRulerTicks(length, unit)) {
+    for (const tick of buildRulerTicks(length, unit, origin)) {
       const node = el(doc, `ddt-ruler__tick ddt-ruler__tick--${tick.kind}`)
       // Percent of the ruler length: zooming only resizes the ruler, the ticks follow for free.
       const pct = `${Math.round((tick.mm / length) * 1e6) / 1e4}%`
@@ -349,7 +352,7 @@ export function createRuler(options: RulerOptions): Ruler {
     },
     setUnit(next) {
       if (destroyed) return
-      unit = next === 'in' ? 'in' : 'cm'
+      unit = normalizeRulerUnit(next)
       render()
     },
     getMargins() {

@@ -1,10 +1,11 @@
-import { PAGE_GAP_PX, pageMetricsPx, type PageLayout } from '../spec/index.js'
+import type { PageLayout } from '../spec/index.js'
 
 export const BASE_CSS = `
-.ddt-root{position:relative;box-sizing:border-box;background:#e9ebef;padding:24px 0;overflow:auto;display:flex}
+.ddt-root{position:relative;box-sizing:border-box;background:#f3f6fb;padding:24px 0;overflow:auto;display:flex}
 .ddt-root *,.ddt-root *::before,.ddt-root *::after{box-sizing:border-box}
 .ddt-paper{position:relative;flex:none;margin:0 auto}
-.ddt-host{position:relative}
+.ddt-pagecard{position:absolute;left:0;right:0;background:#fff;box-shadow:0 10px 28px rgba(15,23,42,.14)}
+.ddt-host{position:relative;z-index:1}
 .ddt-host .ProseMirror{outline:none;color:#111;background:transparent;font-family:'TH Sarabun New','THSarabunNew','Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif;font-size:16pt;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;font-variant-ligatures:none;-webkit-font-smoothing:antialiased}
 .ddt-host .ProseMirror p,.ddt-host .ProseMirror h1,.ddt-host .ProseMirror h2,.ddt-host .ProseMirror h3,.ddt-host .ProseMirror li{margin:0}
 .ddt-host .ProseMirror p{min-height:1em}
@@ -22,14 +23,14 @@ export const BASE_CSS = `
 .ddt-pb-line{white-space:normal}
 .ddt-pb-fill{display:inline-block;width:100%;vertical-align:top}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;background:transparent}
-.ddt-pagenum{position:absolute;left:0;right:0;text-align:center;color:#555;font:12px/16px system-ui,sans-serif;pointer-events:none;user-select:none}
+.ddt-pagenum{position:absolute;left:0;text-align:right;color:#333;font:10pt/16px system-ui,sans-serif;pointer-events:none;user-select:none}
 @media print{
 .ddt-root{background:none;padding:0;overflow:visible;display:block}
 .ddt-paper{width:auto!important;height:auto!important;background:none!important;margin:0}
 .ddt-host .ProseMirror{padding:0!important;min-height:0!important}
 .ddt-pagebreak,.ddt-pb-fill{display:block!important;width:auto!important;height:0!important;break-after:page;page-break-after:always}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
-.ddt-pagenum{display:none}
+.ddt-cards,.ddt-pagenum{display:none}
 }
 `
 
@@ -47,18 +48,10 @@ export function ensureBaseStyles(doc: Document): void {
   injected = true
 }
 
-/** CSS that depends on the layout, applied to the paper + editor by the editor itself. */
-export function paperBackground(layout: PageLayout): { backgroundImage: string; backgroundSize: string } {
-  const m = pageMetricsPx(layout)
-  const h = m.pageHeight
-  const edge = '#cfd3da'
-  return {
-    backgroundImage: `linear-gradient(to bottom, ${edge} 0, ${edge} 1px, #fff 1px, #fff ${h - 1}px, ${edge} ${h - 1}px, ${edge} ${h}px, transparent ${h}px, transparent ${h + PAGE_GAP_PX}px)`,
-    backgroundSize: `100% ${m.pitch}px`,
-  }
-}
-
-export function printPageRule(layout: PageLayout): string {
+export function printPageRule(layout: PageLayout, pageNumbers = false): string {
   const m = layout.marginsMm
-  return `@media print{@page{size:A4;margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm}}`
+  // Page numbers are printed by the browser into the bottom right corner of the margin ("n / N"); a browser without
+  // support for page margin boxes ignores the rule and prints the page without a number.
+  const numbers = pageNumbers ? '@bottom-right{content:counter(page) " / " counter(pages);font:10pt system-ui,sans-serif;color:#333;vertical-align:top;padding-top:2mm}' : ''
+  return `@media print{@page{size:A4;margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;${numbers}}}`
 }

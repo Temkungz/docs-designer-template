@@ -1,5 +1,5 @@
 import type { DocumentEditor } from '../core/index.js'
-import { pageMetricsPx, type PageMarginsMm } from '../spec/index.js'
+import { pageMetricsPx, type PageMarginsMm, type RulerUnit } from '../spec/index.js'
 import type { RulerFactory, RulerHookInstance } from './ruler-hook.js'
 
 export interface SideRuler {
@@ -11,10 +11,10 @@ export interface SideRuler {
 }
 
 /**
- * The vertical ruler that stands left of the paper. It is as tall as one page and sits next to the "focused" page, so it moves
- * with the paper while scrolling. The focused page is the one that holds the caret after the user clicked or typed, and the
- * page that fills most of the window after the user scrolled. Its top and bottom handles change the page margins (the same
- * margins for every page).
+ * The vertical ruler that stands left of the paper. It is as tall as one page and sits next to the page the person is working on:
+ * the page they last clicked, or the page that holds the caret after they typed or moved it with the keyboard. It stays there while
+ * the person scrolls (it moves with the paper). Page 1 when a document is loaded. Its top and bottom handles change the page
+ * margins (the same margins for every page).
  *
  * Lives in the element layer: the ruler itself arrives through `registerRuler` and is never imported here.
  */
@@ -23,7 +23,13 @@ export function createSideRuler(options: {
   /** The element that holds the editor (the editor's `.ddt-paper` is looked up inside it). */
   body: HTMLElement
   factory: RulerFactory
+  /** The scale of the ruler (`cm` when left out). */
+  unit?: RulerUnit
   onMarginsChange: (margins: PageMarginsMm, final: boolean) => void
+  /** Page (0-based) to start on, e.g. the one the ruler had before it was switched off. */
+  initialPage?: number
+  /** Called when the ruler moves to another page (0-based). */
+  onPageChange?: (page: number) => void
 }): SideRuler | null {
   const { editor, body, factory } = options
   const paper = body.querySelector<HTMLElement>('.ddt-paper')
@@ -38,62 +44,42 @@ export function createSideRuler(options: {
   const ruler: RulerHookInstance = factory({
     element: rail,
     orientation: 'vertical',
+    unit: options.unit,
     layout: editor.getLayout(),
     onMarginsChange: options.onMarginsChange,
   })
 
-  let page = -1
+  /** The page the ruler wants to stand on (0-based). It is clamped to the pages that exist when it is drawn. */
+  let wanted = Math.max(0, Math.floor(options.initialPage ?? 0))
+  let shown = -1
   let destroyed = false
-  /** What decided the page last: the caret (click, typing) or the scroll position. */
-  let by: 'caret' | 'scroll' = 'caret'
-  /** True once the user clicked or typed after the document was loaded; before that the caret of a freshly loaded document does not count. */
-  let touched = false
-  const win = doc.defaultView
+  /** True while a pointer is down: the click decides the page, not the caret it moves. */
+  let pointerDown = false
 
-  /** Index of the page that holds the caret; 0 when it cannot be measured. */
-  const focusedPage = (): number => {
-    const count = Math.max(1, Math.ceil((paper.offsetHeight + 1) / pageMetricsPx(editor.getLayout()).pitch))
-    try {
-      const view = editor.tiptap.view
-      const top = view.coordsAtPos(editor.tiptap.state.selection.head).top - paper.getBoundingClientRect().top
-      const index = Math.floor(top / pageMetricsPx(editor.getLayout()).pitch)
-      return Math.min(count - 1, Math.max(0, Number.isFinite(index) ? index : 0))
-    } catch {
-      return 0
-    }
+  const pageCount = (): number => Math.max(1, Math.ceil((paper.offsetHeight + 1) / pageMetricsPx(editor.getLayout()).pitch))
+  const pageAt = (clientY: number): number => {
+    const index = Math.floor((clientY - paper.getBoundingClientRect().top) / pageMetricsPx(editor.getLayout()).pitch)
+    return Number.isFinite(index) ? Math.max(0, index) : 0
   }
-
-  /** Index of the page that fills most of the window. */
-  const visiblePage = (): number => {
-    const layout = editor.getLayout()
-    const { pitch, pageHeight } = pageMetricsPx(layout)
-    const viewport = win?.innerHeight ?? 0
-    const paperTop = paper.getBoundingClientRect().top
-    const count = Math.max(1, Math.ceil((paper.offsetHeight + 1) / pitch))
-    let best = 0
-    let bestOverlap = -Infinity
-    for (let i = 0; i < count; i++) {
-      const top = paperTop + i * pitch
-      const overlap = Math.min(top + pageHeight, viewport) - Math.max(top, 0)
-      if (overlap > bestOverlap) {
-        best = i
-        bestOverlap = overlap
-      }
+  /** Index of the page that holds the caret; the current page when it cannot be measured. */
+  const caretPage = (): number => {
+    try {
+      return pageAt(editor.tiptap.view.coordsAtPos(editor.tiptap.state.selection.head).top)
+    } catch {
+      return wanted
     }
-    return best
   }
 
   const place = (): void => {
     if (destroyed) return
-    // The caret decides after a click or typing (an editor without focus keeps the page it had: page 1 on first show);
-    // scrolling decides after the user scrolled.
-    const next = page < 0 ? 0 : by === 'scroll' ? visiblePage() : touched && editor.tiptap.isFocused ? focusedPage() : page
     const layout = editor.getLayout()
+    const next = Math.min(wanted, pageCount() - 1)
     ruler.setLayout(layout)
-    if (next !== page) {
-      page = next
+    if (next !== shown) {
+      shown = next
       rail.style.top = `${next * pageMetricsPx(layout).pitch}px`
       rail.setAttribute('data-ddt-page', String(next + 1))
+      options.onPageChange?.(next)
     }
   }
 
@@ -107,48 +93,47 @@ export function createSideRuler(options: {
     })
   }
   const t = editor.tiptap
+  /** Typing, arrow keys and Tab into the editor: the caret's page. A mouse click is handled by its pointer position instead. */
   const onCaret = (): void => {
-    by = 'caret'
-    touched = true
+    if (pointerDown) return
+    wanted = caretPage()
     schedule()
   }
   const onTransaction = ({ transaction }: { transaction: { docChanged: boolean } }): void => {
     if (transaction.docChanged) onCaret()
   }
-  let scrollFrame = 0
-  const onScroll = (): void => {
-    if (scrollFrame || destroyed || !win) return
-    scrollFrame = win.requestAnimationFrame(() => {
-      scrollFrame = 0
-      by = 'scroll'
-      place()
-    })
+  const onPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0 || (event.target as Element).closest('.ddt-element-vrail')) return
+    pointerDown = true
+    wanted = pageAt(event.clientY)
+    schedule()
   }
+  const onPointerUp = (): void => {
+    pointerDown = false
+  }
+  paper.addEventListener('pointerdown', onPointerDown)
+  doc.addEventListener('pointerup', onPointerUp, true)
+  doc.addEventListener('pointercancel', onPointerUp, true)
   t.on('selectionUpdate', onCaret)
   t.on('focus', onCaret)
   t.on('transaction', onTransaction)
-  // Capture phase: also hears a scrolling container around the element, not only the window.
-  doc.addEventListener('scroll', onScroll, { capture: true, passive: true })
-  win?.addEventListener('scroll', onScroll, { passive: true })
   place()
 
   return {
     update: place,
     reset() {
-      page = -1
-      by = 'caret'
-      touched = false
+      wanted = 0
       place()
     },
     destroy() {
       if (destroyed) return
       destroyed = true
+      paper.removeEventListener('pointerdown', onPointerDown)
+      doc.removeEventListener('pointerup', onPointerUp, true)
+      doc.removeEventListener('pointercancel', onPointerUp, true)
       t.off('selectionUpdate', onCaret)
       t.off('focus', onCaret)
       t.off('transaction', onTransaction)
-      doc.removeEventListener('scroll', onScroll, { capture: true })
-      win?.removeEventListener('scroll', onScroll)
-      if (scrollFrame) win?.cancelAnimationFrame(scrollFrame)
       ruler.destroy()
       rail.remove()
     },

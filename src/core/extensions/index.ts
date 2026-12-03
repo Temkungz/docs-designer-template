@@ -12,6 +12,8 @@ import { TextStyleExtras } from './textStyle.js'
 import { TabStop, ParagraphIndent } from './tabStops.js'
 import { ParaId } from './paraId.js'
 import { UnknownBlock, UnknownInline } from './unknown.js'
+import { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
+import type { ThaiInputMode } from '../../spec/index.js'
 
 export { ParagraphAlignment, TEXT_ALIGNMENTS, normalizeTextAlign, textAlignStyle, type TextAlignment } from './paragraphAlignment.js'
 export { FontSize, FONT_SIZE_MIN_PT, FONT_SIZE_MAX_PT, FONT_SIZE_PRESETS_PT, normalizeFontSizePt } from './fontSize.js'
@@ -19,10 +21,16 @@ export { TextStyleExtras, normalizeColor, normalizeFontFamily } from './textStyl
 export { TabStop, ParagraphIndent, INDENT_STEP_MM, INDENT_MAX_MM, TAB_WIDTH_EM } from './tabStops.js'
 export { ParaId, assignParaIds, planParaIds, deriveParaId, type ParaIdBlock } from './paraId.js'
 export { UnknownBlock, UnknownInline } from './unknown.js'
+export { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
 
 export interface CreateExtensionsOptions {
   /** Appended after the built-in extensions (later extensions can override earlier ones). */
   extra?: AnyExtension[]
+  /**
+   * The Thai input sequence check (WTT 2.0). On by default in `strict` mode. `false` leaves it out (add your own configured
+   * `ThaiInputCheck` through `extra` if you want other options); `'basic'` / `'strict'` choose the mode; an object sets every option.
+   */
+  thaiInputCheck?: false | ThaiInputMode | Partial<ThaiInputCheckOptions>
 }
 
 /** The complete, ordered list of Tiptap extensions that define the document schema and behaviour. */
@@ -43,6 +51,13 @@ export function createExtensions(options: CreateExtensionsOptions = {}): AnyExte
     ParaId,
     UnknownBlock,
     UnknownInline,
+    ...thaiInputCheckExtension(options.thaiInputCheck),
     ...(options.extra ?? []),
   ]
+}
+
+function thaiInputCheckExtension(option: CreateExtensionsOptions['thaiInputCheck']): AnyExtension[] {
+  if (option === false) return []
+  const configured = typeof option === 'string' ? { mode: option } : (option ?? {})
+  return [ThaiInputCheck.configure(configured)]
 }

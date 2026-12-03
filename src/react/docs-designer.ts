@@ -2,7 +2,7 @@ import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, us
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
 import type { AnyExtension, Editor } from '@tiptap/core'
 import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout } from '../spec/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
 import { createToolbar, type ToolbarMode, type ToolbarOptions } from '../toolbar/index.js'
 
@@ -16,8 +16,13 @@ export interface DocsDesignerProps {
   layout?: Partial<PageLayout>
   /** Default true. */
   editable?: boolean
-  /** Default true. Changing it rebuilds the editor from its current content. */
+  /** Default false (like a word processor, numbers are opt-in). Changing it rebuilds the editor from its current content. */
   showPageNumbers?: boolean
+  /**
+   * Thai input sequence check (WTT 2.0): refuses repeated or stacked tone marks and vowels. Default `'strict'`; `'basic'` is milder,
+   * `false` turns it off. Changing it rebuilds the editor from its current content.
+   */
+  thaiInputCheck?: false | ThaiInputMode
   /** Extra Tiptap extensions. Read when the editor is created only. */
   extensions?: AnyExtension[]
   /**
@@ -60,7 +65,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = true } = props
+  const { className, style, showPageNumbers = false, thaiInputCheck = 'strict' } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<DocumentEditor | null>(null)
@@ -105,6 +110,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       layout: initial.layout,
       editable: initial.editable ?? true,
       showPageNumbers,
+      thaiInputCheck,
       extensions: initial.extensions,
       onChange: (value) => {
         emittedRef.current = value
@@ -125,7 +131,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers])
+  }, [showPageNumbers, thaiInputCheck])
 
   const { value, layout, editable } = props
 
@@ -168,7 +174,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       },
     })
     return () => toolbar.destroy()
-  }, [wantToolbar, showPageNumbers])
+  }, [wantToolbar, showPageNumbers, thaiInputCheck])
 
   return createElement(
     Fragment,

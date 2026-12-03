@@ -215,7 +215,7 @@ await check('host inside CSS zoom / transform:scale (zoom 1.25, 0.75): breaks st
     const res = await page.evaluate((z) => {
       const pm = document.querySelector('.ProseMirror')
       const px = (mm) => (mm * 96) / 25.4
-      const pitch = px(297) + 24
+      const pitch = px(297) + 38
       const origin = pm.getBoundingClientRect().top / z + px(20)
       return { pages: window.ed.getPageCount(), d: [...pm.querySelectorAll('.ddt-pagebreak')].map((s, i) => s.getBoundingClientRect().bottom / z - origin - (i + 1) * pitch) }
     }, z)

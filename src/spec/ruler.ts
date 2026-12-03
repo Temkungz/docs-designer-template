@@ -13,8 +13,8 @@ export const MM_PER_INCH = 25.4
 /** The text area is never allowed to become narrower/shorter than this, so margins can never cross. */
 export const MIN_CONTENT_MM = 20
 
-/** Drag snaps to whole millimetres; hold the "fine" modifier for half millimetres. */
-export const MARGIN_STEP_MM = 1
+/** Drag snaps to half millimetres (like a word processor's margin marker). */
+export const MARGIN_STEP_MM = 0.5
 export const MARGIN_FINE_STEP_MM = 0.5
 
 /** Keyboard: arrow = 1 mm, Shift + arrow = 5 mm. */
@@ -24,7 +24,19 @@ export const KEYBOARD_BIG_STEP_MM = 5
 export const MIN_RULER_ZOOM = 0.1
 export const MAX_RULER_ZOOM = 5
 
-export type RulerUnit = 'cm' | 'in'
+/**
+ * The scale of a ruler. `cm`: a tick every mm, numbers in cm. `mm`: the same ticks, numbers in mm (every 10 mm).
+ * `in`: 1/8 in ticks, numbers in inches. `pt`: a tick every 6 pt, numbers in points (every 36 pt).
+ */
+export type RulerUnit = 'cm' | 'mm' | 'in' | 'pt'
+export const RULER_UNITS: readonly RulerUnit[] = ['cm', 'mm', 'in', 'pt']
+
+export const MM_PER_POINT = MM_PER_INCH / 72
+
+/** Anything that is not a known unit becomes `cm`. */
+export function normalizeRulerUnit(value: unknown): RulerUnit {
+  return RULER_UNITS.includes(value as RulerUnit) ? (value as RulerUnit) : 'cm'
+}
 export type RulerAxis = 'horizontal' | 'vertical'
 export type MarginEdge = 'left' | 'right' | 'top' | 'bottom'
 
@@ -243,20 +255,40 @@ export interface RulerTickSteps {
   perLabel: number
 }
 
-/** cm: 1 mm minor, 5 mm half-cm, numbered each 10 mm. in: 1/8 in minor, 1/2 in major, numbered each inch. */
+/**
+ * cm: 1 mm minor, 5 mm half-cm, numbered each 10 mm (1, 2, 3 ... cm). mm: the same ticks, numbered each 10 mm in mm (10, 20, 30 ...).
+ * in: 1/8 in minor, 1/2 in major, numbered each inch. pt: 6 pt minor, 18 pt major, numbered each 36 pt.
+ */
 export function rulerTickSteps(unit: RulerUnit): RulerTickSteps {
   if (unit === 'in') return { minorStepMm: MM_PER_INCH / 8, perMajor: 4, perLabel: 8 }
+  if (unit === 'pt') return { minorStepMm: MM_PER_POINT * 6, perMajor: 3, perLabel: 6 }
   return { minorStepMm: 1, perMajor: 5, perLabel: 10 }
 }
 
-/** Ticks along a ruler of `lengthMm`, starting at 0. Works for both orientations. */
-export function buildRulerTicks(lengthMm: number, unit: RulerUnit = 'cm'): RulerTick[] {
+/** The number written under tick number `n` (counted from zero) of the scale. */
+function rulerTickLabel(unit: RulerUnit, n: number): string {
+  const { perLabel } = rulerTickSteps(unit)
+  if (unit === 'mm') return String(n)
+  if (unit === 'pt') return String(n * 6)
+  return String(n / perLabel)
+}
+
+/**
+ * Ticks along a ruler of `lengthMm`. Works for both orientations.
+ * The tick numbered 0 stands at `originMm` (default 0, the edge of the paper): pass the margin to count from the margin like a word
+ * processor does. Ticks count up on both sides of the origin, so the margin zone shows 2 1 | 0 1 2 3 ...
+ */
+export function buildRulerTicks(lengthMm: number, unit: RulerUnit = 'cm', originMm = 0): RulerTick[] {
   if (!Number.isFinite(lengthMm) || lengthMm < 0) return []
+  const origin = Number.isFinite(originMm) ? Math.min(Math.max(originMm, 0), lengthMm) : 0
   const { minorStepMm, perMajor, perLabel } = rulerTickSteps(unit)
+  const before = Math.floor(origin / minorStepMm + 1e-9)
+  const after = Math.floor((lengthMm - origin) / minorStepMm + 1e-9)
   const ticks: RulerTick[] = []
-  for (let n = 0; n * minorStepMm <= lengthMm + 1e-9; n++) {
-    const mm = tidy(n * minorStepMm)
-    if (n % perLabel === 0) ticks.push({ mm, kind: 'label', label: String(n / perLabel) })
+  for (let k = -before; k <= after; k++) {
+    const n = Math.abs(k)
+    const mm = tidy(origin + k * minorStepMm)
+    if (n % perLabel === 0) ticks.push({ mm, kind: 'label', label: rulerTickLabel(unit, n) })
     else if (n % perMajor === 0) ticks.push({ mm, kind: 'major', label: null })
     else ticks.push({ mm, kind: 'minor', label: null })
   }
@@ -264,18 +296,20 @@ export function buildRulerTicks(lengthMm: number, unit: RulerUnit = 'cm'): Ruler
 }
 
 /** Ticks across the page width. */
-export function buildHorizontalRulerTicks(pageWidthMm: number, unit: RulerUnit = 'cm'): RulerTick[] {
-  return buildRulerTicks(pageWidthMm, unit)
+export function buildHorizontalRulerTicks(pageWidthMm: number, unit: RulerUnit = 'cm', originMm = 0): RulerTick[] {
+  return buildRulerTicks(pageWidthMm, unit, originMm)
 }
 
 /** Ticks down the page height. */
-export function buildVerticalRulerTicks(pageHeightMm: number, unit: RulerUnit = 'cm'): RulerTick[] {
-  return buildRulerTicks(pageHeightMm, unit)
+export function buildVerticalRulerTicks(pageHeightMm: number, unit: RulerUnit = 'cm', originMm = 0): RulerTick[] {
+  return buildRulerTicks(pageHeightMm, unit, originMm)
 }
 
-/** Human readable margin, e.g. `25.4 mm (1.00")` or `25.4 mm (2.54 cm)`, for tooltips and aria-valuetext. */
+/** Human readable margin, e.g. `25.4 mm (2.54 cm)`, `25.4 mm`, `25.4 mm (1.00")` or `25.4 mm (72.0 pt)`, for tooltips and aria-valuetext. */
 export function formatMarginValue(mm: number, unit: RulerUnit = 'cm'): string {
   const rounded = Math.round(mm * 10) / 10
+  if (unit === 'mm') return `${rounded} mm`
   if (unit === 'in') return `${rounded} mm (${mmToInches(mm).toFixed(2)}")`
+  if (unit === 'pt') return `${rounded} mm (${(mm / MM_PER_POINT).toFixed(1)} pt)`
   return `${rounded} mm (${(mm / 10).toFixed(2)} cm)`
 }

@@ -8,6 +8,8 @@ import {
   PX_PER_MM,
   buildHorizontalRulerTicks,
   buildRulerTicks,
+  normalizeRulerUnit,
+  MARGIN_STEP_MM,
   buildVerticalRulerTicks,
   clampZoom,
   contentSizeMm,
@@ -181,30 +183,30 @@ describe('dragDeltaPxToMm', () => {
 describe('resolveMarginDrag', () => {
   const base = { startMarginsMm: M20, page: A4 }
 
-  it('dragging the left handle right by 40 px grows the margin by ~10.6 mm -> snaps to 31', () => {
+  it('dragging the left handle right by 40 px grows the margin by ~10.6 mm -> snaps to 30.5', () => {
     const out = resolveMarginDrag({ ...base, edge: 'left', deltaPx: 40 })
-    expect(out.left).toBe(31) // 20 + 10.583 = 30.58 -> 31
+    expect(out.left).toBe(30.5) // 20 + 10.583 = 30.58 -> 30.5 (half-millimetre grid)
     expect(out.right).toBe(20)
   })
 
   it('dragging left by 40 px shrinks it', () => {
-    expect(resolveMarginDrag({ ...base, edge: 'left', deltaPx: -40 }).left).toBe(9) // 20 - 10.58 = 9.42 -> 9
+    expect(resolveMarginDrag({ ...base, edge: 'left', deltaPx: -40 }).left).toBe(9.5) // 20 - 10.58 = 9.42 -> 9.5
   })
 
   it('right handle moves in the opposite sense', () => {
-    expect(resolveMarginDrag({ ...base, edge: 'right', deltaPx: 40 }).right).toBe(9)
-    expect(resolveMarginDrag({ ...base, edge: 'right', deltaPx: -40 }).right).toBe(31)
+    expect(resolveMarginDrag({ ...base, edge: 'right', deltaPx: 40 }).right).toBe(9.5)
+    expect(resolveMarginDrag({ ...base, edge: 'right', deltaPx: -40 }).right).toBe(30.5)
   })
 
   it('top / bottom behave like left / right', () => {
-    expect(resolveMarginDrag({ ...base, edge: 'top', deltaPx: 40 }).top).toBe(31)
-    expect(resolveMarginDrag({ ...base, edge: 'bottom', deltaPx: 40 }).bottom).toBe(9)
+    expect(resolveMarginDrag({ ...base, edge: 'top', deltaPx: 40 }).top).toBe(30.5)
+    expect(resolveMarginDrag({ ...base, edge: 'bottom', deltaPx: 40 }).bottom).toBe(9.5)
   })
 
   it('zero movement keeps a grid-aligned value and snaps an off-grid one', () => {
     expect(resolveMarginDrag({ ...base, edge: 'left', deltaPx: 0 }).left).toBe(20)
     const off = resolveMarginDrag({ edge: 'left', startMarginsMm: { ...M20, left: 25.4 }, deltaPx: 0, page: A4 })
-    expect(off.left).toBe(25)
+    expect(off.left).toBe(25.5) // 25.4 snaps to the half-millimetre grid
   })
 
   it('fine mode snaps to 0.5 mm', () => {
@@ -213,8 +215,8 @@ describe('resolveMarginDrag', () => {
   })
 
   it('zoom changes how far a pixel counts', () => {
-    // at 200 % zoom 40 px = 5.29 mm -> 25.29 -> 25
-    expect(resolveMarginDrag({ ...base, edge: 'left', deltaPx: 40, zoom: 2 }).left).toBe(25)
+    // at 200 % zoom 40 px = 5.29 mm -> 25.29 -> 25.5
+    expect(resolveMarginDrag({ ...base, edge: 'left', deltaPx: 40, zoom: 2 }).left).toBe(25.5)
   })
 
   it('clamps at 5 and 60 mm', () => {
@@ -354,5 +356,57 @@ describe('helpers', () => {
     expect(formatMarginValue(25.4, 'in')).toBe('25.4 mm (1.00")')
     expect(formatMarginValue(20, 'cm')).toBe('20 mm (2.00 cm)')
     expect(formatMarginValue(20.04, 'cm')).toBe('20 mm (2.00 cm)')
+  })
+})
+
+describe('units and the zero at the margin', () => {
+  it('mm: the cm ticks, numbered in mm every 10 mm', () => {
+    const ticks = buildRulerTicks(210, 'mm')
+    expect(ticks).toHaveLength(211)
+    expect(ticks[10]).toEqual({ mm: 10, kind: 'label', label: '10' })
+    expect(ticks[5]).toEqual({ mm: 5, kind: 'major', label: null })
+    expect(ticks.at(-1)).toEqual({ mm: 210, kind: 'label', label: '210' })
+  })
+
+  it('pt: a tick every 6 pt, numbered every 36 pt', () => {
+    const ticks = buildRulerTicks(100, 'pt')
+    expect(ticks[0]).toEqual({ mm: 0, kind: 'label', label: '0' })
+    expect(ticks[1]!.mm).toBeCloseTo(2.116667, 5)
+    expect(ticks[3]).toMatchObject({ kind: 'major', label: null })
+    expect(ticks[6]).toMatchObject({ kind: 'label', label: '36' })
+    expect(ticks[6]!.mm).toBeCloseTo(12.7, 5)
+  })
+
+  it('counts from the origin in both directions (the margin zone shows 2 1 0 1 2 ...)', () => {
+    const ticks = buildRulerTicks(210, 'cm', 25)
+    const labels = ticks.filter((t) => t.kind === 'label')
+    expect(labels[0]).toEqual({ mm: 5, kind: 'label', label: '2' }) // 20 mm before the margin
+    expect(labels[2]).toEqual({ mm: 25, kind: 'label', label: '0' })
+    expect(labels[3]).toEqual({ mm: 35, kind: 'label', label: '1' })
+    expect(ticks[0]!.mm).toBe(0)
+    expect(ticks.at(-1)!.mm).toBe(210) // 25 + 185 whole mm
+    expect(ticks.some((t) => t.mm === 25 && t.label === '0')).toBe(true)
+  })
+
+  it('ticks stay inside the ruler and strictly increasing for any origin', () => {
+    for (const unit of ['cm', 'mm', 'in', 'pt'] as const) {
+      for (const origin of [0, 7.3, 25.4, 210]) {
+        const ticks = buildRulerTicks(210, unit, origin)
+        for (let i = 1; i < ticks.length; i++) expect(ticks[i]!.mm).toBeGreaterThan(ticks[i - 1]!.mm)
+        expect(ticks[0]!.mm).toBeGreaterThanOrEqual(0)
+        expect(ticks.at(-1)!.mm).toBeLessThanOrEqual(210)
+      }
+    }
+  })
+
+  it('formats a margin per unit and falls back to cm for an unknown unit', () => {
+    expect(formatMarginValue(25.4, 'mm')).toBe('25.4 mm')
+    expect(formatMarginValue(25.4, 'pt')).toBe('25.4 mm (72.0 pt)')
+    expect(normalizeRulerUnit('pt')).toBe('pt')
+    expect(normalizeRulerUnit('furlong')).toBe('cm')
+  })
+
+  it('drags in half millimetres', () => {
+    expect(MARGIN_STEP_MM).toBe(0.5)
   })
 })

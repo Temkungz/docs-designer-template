@@ -5,8 +5,13 @@ export const PAGE_MARGIN_MIN_MM = 5
 export const PAGE_MARGIN_MAX_MM = 60
 export const PAGE_LINE_HEIGHT_MIN = 0.8
 export const PAGE_LINE_HEIGHT_MAX = 3
-/** Gap drawn between two pages on screen, in CSS pixels. */
-export const PAGE_GAP_PX = 24
+/**
+ * Text stops this far above the bottom margin (mm), so that the last line of a page never touches the margin. Without it the last line of
+ * a page can sit right at the margin edge and be clipped by a printer that rounds the page a little differently.
+ */
+export const PAGE_SAFE_BOTTOM_MM = 3
+/** Gap drawn between two pages on screen, in CSS pixels (1 cm). */
+export const PAGE_GAP_PX = 38
 
 export interface PageMarginsMm {
   top: number
@@ -100,7 +105,7 @@ export function pageMetricsPx(layout: PageLayout): PageMetricsPx {
     pageWidth,
     pageHeight,
     contentWidth: Math.max(1, pageWidth - marginLeft - marginRight),
-    contentHeight: Math.max(1, pageHeight - marginTop - marginBottom),
+    contentHeight: Math.max(1, pageHeight - marginTop - marginBottom - mmToPx(PAGE_SAFE_BOTTOM_MM)),
     marginTop,
     marginRight,
     marginBottom,

@@ -52,6 +52,8 @@ import { DocsDesigner } from 'docs-designer-template/react'
 <DocsDesigner value={doc} onChange={setDoc} onPagesChange={setPages} />
 ```
 
+Thai typing: repeated or stacked tone marks and vowels are refused by default (WTT 2.0 input sequence check, switchable): **[docs/THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md)**.
+
 Vue, PHP, Go templates, saving to a backend (it only stores a JSON string): **[docs/USAGE.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/USAGE.md)** (copy-paste snippets; also shipped inside the npm package).
 Runnable demos are in [demo/](https://github.com/Temkungz/docs-designer-template/blob/main/demo) (`npm run demo:html`, `demo/next-app`, `demo/php`, `demo/go-template`).
 

@@ -94,7 +94,31 @@ describe('createRuler: structure', () => {
     expect(host.querySelectorAll('.ddt-ruler__tick--label')).toHaveLength(9)
     expect(handle('left').getAttribute('aria-valuetext')).toBe('25.4 mm (1.00")')
     ruler.setUnit('cm')
-    expect(host.querySelectorAll('.ddt-ruler__tick--label')).toHaveLength(22)
+    // 2 numbers in the margin zone (the 25.4 mm margin starts at 5.4 mm), the zero, then 18 more to the right edge
+    expect(host.querySelectorAll('.ddt-ruler__tick--label')).toHaveLength(21)
+  })
+
+  it('counts from the margin: the label 0 stands at the left margin, and moves with it', () => {
+    ruler = createRuler({ element: host, layout: layout({ left: 20 }) })
+    const zeroAt = (): string => {
+      const labels = [...host.querySelectorAll<HTMLElement>('.ddt-ruler__tick--label')]
+      return labels.find((n) => n.textContent === '0')!.style.left
+    }
+    expect(zeroAt()).toBe(`${Math.round((20 / 210) * 1e6) / 1e4}%`)
+    expect(host.querySelectorAll('.ddt-ruler__tick')).toHaveLength(211)
+    ruler.setLayout(layout({ left: 30 }))
+    expect(zeroAt()).toBe(`${Math.round((30 / 210) * 1e6) / 1e4}%`)
+  })
+
+  it('mm and pt scales change the numbers and the margin read-out', () => {
+    ruler = createRuler({ element: host, layout: layout({ left: 20 }), unit: 'mm' })
+    expect(handle('left').getAttribute('aria-valuetext')).toBe('20 mm')
+    expect([...host.querySelectorAll('.ddt-ruler__label')].some((n) => n.textContent === '10')).toBe(true)
+    ruler.setUnit('pt')
+    expect(handle('left').getAttribute('aria-valuetext')).toBe('20 mm (56.7 pt)')
+    expect([...host.querySelectorAll('.ddt-ruler__label')].some((n) => n.textContent === '36')).toBe(true)
+    ruler.setUnit('nonsense' as never)
+    expect(handle('left').getAttribute('aria-valuetext')).toBe('20 mm (2.00 cm)')
   })
 
   it('setLayout moves handles and aria values; getMargins returns a copy', () => {
@@ -205,8 +229,8 @@ describe('createRuler: pointer drag (simulated)', () => {
     const finals = calls.filter(([, f]) => f)
     expect(finals).toHaveLength(1)
     expect(calls.slice(0, -1).every(([, f]) => !f)).toBe(true)
-    expect(finals[0]![0].left).toBe(31) // 40 px = 10.58 mm -> 20 + 10.58 -> 31
-    expect(ruler.getMargins().left).toBe(31)
+    expect(finals[0]![0].left).toBe(30.5) // 40 px = 10.58 mm -> 20 + 10.58 -> 30.5
+    expect(ruler.getMargins().left).toBe(30.5)
   })
 
   it('events after release are ignored (handle is not stuck)', () => {
@@ -218,7 +242,7 @@ describe('createRuler: pointer drag (simulated)', () => {
     cb.mockClear()
     pointer(window, 'pointermove', 300, 10)
     expect(cb).not.toHaveBeenCalled()
-    expect(ruler.getMargins().left).toBe(31)
+    expect(ruler.getMargins().left).toBe(30.5)
   })
 
   it('Escape cancels, restores and reports the original margins once as final', () => {
@@ -251,13 +275,13 @@ describe('createRuler: pointer drag (simulated)', () => {
     expect(cb).not.toHaveBeenCalled()
   })
 
-  it('right handle dragged right shrinks the right margin; alt snaps to 0.5 mm', () => {
+  it('right handle dragged right shrinks the right margin; snaps to 0.5 mm', () => {
     ruler = createRuler({ element: host, layout: layout() })
     pointer(handle('right'), 'pointerdown', 700, 10)
     pointer(window, 'pointermove', 740, 10, { altKey: true })
     expect(ruler.getMargins().right).toBe(9.5) // 20 - 10.58 = 9.42 -> 9.5
     pointer(window, 'pointermove', 740, 10)
-    expect(ruler.getMargins().right).toBe(9)
+    expect(ruler.getMargins().right).toBe(9.5) // the half-millimetre grid is the same with or without Alt
     pointer(window, 'pointerup', 740, 10)
   })
 

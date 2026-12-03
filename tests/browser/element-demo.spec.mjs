@@ -50,6 +50,10 @@ await check('the built-in toolbar is shown above the ruler and the paper', async
 
 await check('the toolbar has the Clear formatting button, and the demo adds a font group of its own', async () => {
   assert.ok(await page.isVisible(btn('Clear formatting')))
+  // The formatting controls stay disabled until the person has clicked into the text.
+  assert.ok(await page.isDisabled(btn('Font')))
+  await page.click('.ProseMirror p')
+  assert.ok(await page.isEnabled(btn('Font')))
   await page.click(btn('Font'))
   assert.equal(await page.textContent('.ddt-tb-panel:not([hidden]) .ddt-tb-heading:last-of-type'), 'More fonts')
   assert.ok(await page.isVisible('.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("Courier New")'))
@@ -107,7 +111,8 @@ await check('margin presets and line spacing change the layout and refresh the J
   const boxed = await page.evaluate(() => JSON.parse(document.getElementById('json').value))
   assert.equal(boxed.layout.marginsMm.left, 12.7)
   await pick('Page margins', 'Wide')
-  assert.equal((await value()).layout.marginsMm.left, 38.1)
+  const wide = (await value()).layout.marginsMm
+  assert.deepEqual([wide.top, wide.left, wide.right, wide.bottom], [25.4, 50.8, 50.8, 25.4])
 })
 
 await check('the page counter follows a long document', async () => {
@@ -119,7 +124,7 @@ await check('the page counter follows a long document', async () => {
   assert.ok(n >= 3, `pages=${n}`)
 })
 
-await check('the side ruler stands left of the paper, follows the page in view and the page of the caret, and its handles change the margins', async () => {
+await check('the side ruler stands left of the paper, stays on the page being edited (not on the page in view), and its handles change the margins', async () => {
   const rail = () =>
     page.evaluate(() => {
       const el = document.querySelector('#editor .ddt-element-vrail')
@@ -131,18 +136,36 @@ await check('the side ruler stands left of the paper, follows the page in view a
   assert.equal(first.page, 1)
   assert.equal(first.left, 0, 'the rail ends where the paper starts')
   assert.ok(first.width >= 20 && first.height > 1000, JSON.stringify(first))
-  // Scrolling: the page that fills the window gets the ruler.
+  // Scrolling does not move it: it stays on the page being edited.
   await page.evaluate(() => {
     const paper = document.querySelector('#editor .ddt-paper')
-    window.scrollTo(0, window.scrollY + paper.getBoundingClientRect().top + 2 * 1146.5 + 100)
+    window.scrollTo(0, window.scrollY + paper.getBoundingClientRect().top + 2 * 1160.5 + 100)
   })
   await settle()
-  assert.equal((await rail()).page, 3)
+  assert.equal((await rail()).page, 1)
   // A click puts the ruler beside the page of the caret.
   await page.click('.ProseMirror p:nth-child(60)')
   await settle()
   assert.ok((await rail()).page >= 3, 'caret page')
+  // Scrolling away again leaves it where the caret is.
+  const caretPage = (await rail()).page
   await page.evaluate(() => window.scrollTo(0, 0))
+  await settle()
+  assert.equal((await rail()).page, caretPage)
+  // Switching the ruler off and on again returns to the page it was on.
+  await page.evaluate(() => (document.getElementById('editor').ruler = false))
+  await page.evaluate(() => (document.getElementById('editor').ruler = true))
+  await settle()
+  assert.equal((await rail()).page, caretPage)
+  // Both rulers are 24 px thick and count in cm from the margin: 2 1 | 0 1 2 ... (the page has a 2 to 3 cm left margin).
+  const sizes = await page.evaluate(() => ({
+    v: document.querySelector('#editor .ddt-ruler--vertical').getBoundingClientRect().width,
+    h: document.querySelector('#editor .ddt-ruler--horizontal').getBoundingClientRect().height,
+    labels: [...document.querySelectorAll('#editor .ddt-ruler--horizontal .ddt-ruler__label')].slice(0, 4).map((n) => n.textContent),
+  }))
+  assert.equal(Math.round(sizes.v), 24)
+  assert.equal(Math.round(sizes.h), 24)
+  assert.deepEqual(sizes.labels, ['2', '1', '0', '1'])
   await page.click('.ProseMirror p:nth-child(1)')
   await settle()
   assert.equal((await rail()).page, 1)
@@ -195,7 +218,6 @@ await check('no console / page errors', async () => {
   assert.deepEqual(errors, [])
 })
 
-await page.screenshot({ path: join(root, 'tests/browser/__screens__/element-demo-html.png') })
 await browser.close()
 server.close()
 rmSync(vendor, { recursive: true, force: true })

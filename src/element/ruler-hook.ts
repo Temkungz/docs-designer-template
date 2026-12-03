@@ -8,6 +8,8 @@ export interface RulerHookOptions {
   element: HTMLElement
   orientation?: 'horizontal' | 'vertical' | 'both'
   layout: PageLayout
+  /** The scale of the ruler (the element passes its `ruler-unit`, default `cm`). */
+  unit?: 'cm' | 'mm' | 'in' | 'pt'
   onMarginsChange?: (margins: PageMarginsMm, final: boolean) => void
 }
 

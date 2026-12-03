@@ -1,5 +1,5 @@
 import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout } from '../spec/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerUnit, type DocumentJson, type PageLayout, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
 import { createSideRuler, type SideRuler } from './side-ruler.js'
 import { createRulerImpl, onRulerRegistered, type RulerHookInstance } from './ruler-hook.js'
@@ -47,7 +47,8 @@ function parseJsonAttr(name: string, text: string | null): unknown {
  *
  * Light DOM on purpose (no Shadow DOM): print CSS, page breaks and web fonts must reach the editor.
  * Attributes: `value` (JSON string), `layout` (JSON string), `mode` (`edit` | `view`), `editable` (`"false"` = view),
- * `show-page-numbers` (`"false"` hides them), `ruler` (boolean), `toolbar` (boolean).
+ * `show-page-numbers` (boolean, off by default; shows `n / N` at the foot of every page), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `toolbar` (boolean),
+ * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
  */
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
@@ -70,7 +71,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'ruler', 'toolbar']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit']
   }
 
   private _editor: DocumentEditor | null = null
@@ -78,6 +79,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _stopRulerWatch: (() => void) | null = null
   private _ruler: RulerHookInstance | null = null
   private _sideRuler: SideRuler | null = null
+  /** The page (0-based) the side ruler stood on; kept while the ruler is switched off so it returns there. */
+  private _sidePage = 0
   private _body: HTMLElement | null = null
   private _toolbarHost: HTMLElement | null = null
   private _stopToolbarWatch: (() => void) | null = null
@@ -86,8 +89,10 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _pendingValue: DocumentJson | null = null
   private _pendingLayout: Partial<PageLayout> | undefined
   private _editable = true
-  private _showPageNumbers = true
+  private _showPageNumbers = false
+  private _thaiInputCheck: false | ThaiInputMode = 'strict'
   private _wantRuler = false
+  private _rulerUnit: RulerUnit = 'cm'
   private _wantToolbar = false
   private _toolbarOptions: Record<string, unknown> | null = null
   private _pages = 1
@@ -104,6 +109,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       // Frameworks often write the value they just received from `change` straight back: ignore a no-op so the caret stays.
       if (next && deepEqual(next, this._editor.getValue())) return
       this._editor.setValue(next ?? emptyValue(this._editor.getLayout()))
+      this._sidePage = 0
       this._sideRuler?.reset()
       this._syncRuler()
       this._toolbar?.update()
@@ -148,6 +154,38 @@ export class DocsDesignerTemplateElement extends BaseElement {
       this._destroyEditor()
       this._createEditor()
     }
+  }
+
+  /** The Thai input sequence check: `'strict'` (default), `'basic'` or `false` (off). Changing it rebuilds the editor from its content. */
+  get thaiInputCheck(): false | ThaiInputMode {
+    return this._thaiInputCheck
+  }
+  set thaiInputCheck(next: false | ThaiInputMode | null | undefined) {
+    const mode: false | ThaiInputMode = next === false || next === null ? false : next === 'basic' ? 'basic' : 'strict'
+    if (mode === this._thaiInputCheck) return
+    this._thaiInputCheck = mode
+    if (this._editor) {
+      this._pendingValue = this._editor.getValue()
+      this._pendingLayout = undefined
+      this._destroyEditor()
+      this._createEditor()
+    }
+  }
+
+  /** The scale of the ruler: `'cm'` (default), `'mm'`, `'in'` or `'pt'`. Zero stands at the margin. */
+  get rulerUnit(): RulerUnit {
+    return this._rulerUnit
+  }
+  set rulerUnit(next: RulerUnit | null | undefined) {
+    const unit = normalizeRulerUnit(next)
+    if (unit === this._rulerUnit) return
+    this._rulerUnit = unit
+    // The ruler is built for one unit: draw it again.
+    this._sideRuler?.destroy()
+    this._sideRuler = null
+    this._ruler?.destroy()
+    this._ruler = null
+    this._syncRuler()
   }
 
   /** Reflects the boolean attribute `ruler`. Has an effect only when a ruler implementation was registered. */
@@ -239,6 +277,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('mode')
     this._upgradeProperty('editable')
     this._upgradeProperty('showPageNumbers')
+    this._upgradeProperty('thaiInputCheck')
+    this._upgradeProperty('rulerUnit')
     this._upgradeProperty('ruler')
     this._upgradeProperty('toolbarOptions')
     this._upgradeProperty('toolbar')
@@ -274,7 +314,13 @@ export class DocsDesignerTemplateElement extends BaseElement {
         this._setEditable(!isFalse(next), false)
         break
       case 'show-page-numbers':
-        this.showPageNumbers = !isFalse(next)
+        this.showPageNumbers = next !== null && !isFalse(next)
+        break
+      case 'thai-input-check':
+        this.thaiInputCheck = next === null ? 'strict' : isFalse(next) || next === 'off' ? false : next === 'basic' ? 'basic' : 'strict'
+        break
+      case 'ruler-unit':
+        this.rulerUnit = normalizeRulerUnit(next)
         break
       case 'ruler':
         this._wantRuler = next !== null && !isFalse(next)
@@ -332,7 +378,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     toolbarHost.className = 'ddt-element-toolbar'
     const rulerHost = this.ownerDocument.createElement('div')
     rulerHost.className = 'ddt-element-ruler'
-    rulerHost.style.cssText = 'display:none;background:#e9ebef'
+    rulerHost.style.cssText = 'display:none;background:#f3f6fb'
     chrome.append(toolbarHost, rulerHost)
     this.replaceChildren(chrome, body)
     this._rulerHost = rulerHost
@@ -349,6 +395,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       layout: this._pendingLayout,
       editable: this._editable,
       showPageNumbers: this._showPageNumbers,
+      thaiInputCheck: this._thaiInputCheck,
       onChange: (value) => this._emit('change', value),
       onLayoutChange: (layout) => {
         this._syncRuler()
@@ -438,6 +485,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._ruler = factory({
       element: host,
       orientation: 'horizontal',
+      unit: this._rulerUnit,
       layout: editor.getLayout(),
       onMarginsChange: (marginsMm) => {
         this._editor?.setLayout({ marginsMm })
@@ -449,6 +497,11 @@ export class DocsDesignerTemplateElement extends BaseElement {
         editor,
         body: this._body,
         factory,
+        unit: this._rulerUnit,
+        initialPage: this._sidePage,
+        onPageChange: (page) => {
+          this._sidePage = page
+        },
         onMarginsChange: (marginsMm) => {
           this._editor?.setLayout({ marginsMm })
         },

@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { computePageBreaks, type PageMetricsPx } from '../spec/index.js'
-import { handleVerticalKey } from './caret-nav.js'
+import { handleDeleteKey, handleVerticalKey } from './caret-nav.js'
 import { measureDocument } from './measure.js'
 
 interface ResolvedBreak {
@@ -129,7 +129,7 @@ export const Pagination = Extension.create<PaginationOptions>({
         },
         props: {
           decorations: (state) => paginationKey.getState(state)?.deco ?? DecorationSet.empty,
-          handleKeyDown: (view, event) => handleVerticalKey(view, event),
+          handleKeyDown: (view, event) => handleDeleteKey(view, event) || handleVerticalKey(view, event),
         },
         view(view) {
           let raf = 0

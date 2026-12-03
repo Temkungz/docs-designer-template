@@ -1,4 +1,5 @@
 import type { DocumentEditor } from '../core/index.js'
+import { PAGE_MARGIN_PRESETS } from '../spec/index.js'
 import type { FontOption } from './fonts.js'
 import type { IconName } from './icons.js'
 
@@ -91,8 +92,17 @@ export interface ToolbarLabels {
   margins: string
   fontSize: string
   fontFamily: string
-  /** The menu entry that removes the font / font size again. */
+  /** The menu entry that removes the font again. */
   defaultValue: string
+  /** Shown in the font size control when the selection holds more than one size. */
+  mixedSizes: string
+  /** Last entry of the margins and line spacing menus: opens fields for your own value. */
+  custom: string
+  marginTop: string
+  marginRight: string
+  marginBottom: string
+  marginLeft: string
+  customLineSpacing: string
   groupThai: string
   groupInternational: string
   view: string
@@ -118,6 +128,13 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   fontSize: 'Font size',
   fontFamily: 'Font',
   defaultValue: 'Default',
+  mixedSizes: 'Mixed sizes',
+  custom: 'Custom\u2026',
+  marginTop: 'Top (mm)',
+  marginRight: 'Right (mm)',
+  marginBottom: 'Bottom (mm)',
+  marginLeft: 'Left (mm)',
+  customLineSpacing: 'Line spacing (0.8 \u2013 3)',
   groupThai: 'Thai fonts',
   groupInternational: 'International fonts',
   view: 'View (read only)',
@@ -128,17 +145,28 @@ export const DEFAULT_LABELS: ToolbarLabels = {
 /** A margin choice in the margins menu: the same value (in mm) is used for all four sides. */
 export interface MarginPreset {
   label: string
-  mm: number
+  /** The same margin on all four sides. */
+  mm?: number
+  /** Or a margin for each side (used instead of `mm` when given). */
+  marginsMm?: { top: number; right: number; bottom: number; left: number }
 }
 
+/** The margin choices of a word processor (values from `PAGE_MARGIN_PRESETS`). */
 export const DEFAULT_MARGIN_PRESETS: readonly MarginPreset[] = [
-  { label: 'Narrow', mm: 12.7 },
-  { label: 'Normal', mm: 20 },
-  { label: 'Moderate', mm: 25.4 },
-  { label: 'Wide', mm: 38.1 },
+  { label: 'Normal', marginsMm: PAGE_MARGIN_PRESETS.normal },
+  { label: 'Narrow', marginsMm: PAGE_MARGIN_PRESETS.narrow },
+  { label: 'Moderate', marginsMm: PAGE_MARGIN_PRESETS.moderate },
+  { label: 'Wide', marginsMm: PAGE_MARGIN_PRESETS.wide },
+  { label: 'Office 2003', marginsMm: PAGE_MARGIN_PRESETS.office2003 },
 ]
 
-export const DEFAULT_LINE_SPACINGS: readonly number[] = [1, 1.15, 1.3, 1.5, 2]
+export const DEFAULT_LINE_SPACINGS: readonly number[] = [1, 1.15, 1.5, 2]
+
+/** The size (pt) of text that has no size of its own. Choosing it in the menu removes the size again. */
+export const DEFAULT_FONT_SIZE_PT = 16
+
+/** The sizes (pt) of the font size menu. */
+export const DEFAULT_FONT_SIZES: readonly number[] = [10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36]
 
 export interface ToolbarOptions {
   /** Container the toolbar renders into. Its previous children are left alone; the toolbar only adds its own node. */
@@ -166,6 +194,8 @@ export interface ToolbarOptions {
   icons?: Partial<Record<IconName, string>>
   /** Sizes in pt for the font size menu. Default: the presets of a word processor. */
   fontSizes?: readonly number[]
+  /** The size (pt) of text without a size of its own, shown as such in the control; picking it removes the size. Default 16. */
+  defaultFontSize?: number
   lineSpacings?: readonly number[]
   marginPresets?: readonly MarginPreset[]
   labels?: Partial<ToolbarLabels>

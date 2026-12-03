@@ -47,7 +47,7 @@ export async function createQa(title, pageOpts) {
       const ed = window.ed
       const pm = document.querySelector('.ProseMirror')
       const px = (mm) => (mm * 96) / 25.4
-      const pitch = px(297) + 24
+      const pitch = px(297) + 38
       const m = ed.getLayout().marginsMm
       const originTop = pm.getBoundingClientRect().top + px(m.top)
       const sp = [...pm.querySelectorAll('.ddt-pagebreak')]

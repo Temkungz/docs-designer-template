@@ -1,14 +1,18 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
-import { FONT_SIZE_PRESETS_PT, normalizeTextAlign, type TextAlignment } from '../core/index.js'
+import { normalizeTextAlign, type TextAlignment } from '../core/index.js'
+import { PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, type PageMarginsMm } from '../spec/index.js'
 import { DEFAULT_FONTS, findFontByFamily, loadGoogleFonts, type FontOption } from './fonts.js'
 import { fitIconMarkup, iconSvg, type IconName } from './icons.js'
 import { toolbarCss } from './css.js'
 import {
+  DEFAULT_FONT_SIZES,
+  DEFAULT_FONT_SIZE_PT,
   DEFAULT_LABELS,
   DEFAULT_LINE_SPACINGS,
   DEFAULT_MARGIN_PRESETS,
   DEFAULT_TOOLBAR_ITEMS,
   type CustomToolbarItem,
+  type MarginPreset,
   type Toolbar,
   type ToolbarEntry,
   type ToolbarMode,
@@ -40,7 +44,11 @@ function mountToolbarStyles(doc: Document): () => void {
 
 // ---- a tiny drop-down menu -------------------------------------------------------------------------------------------
 
-type Entry = { kind: 'heading'; label: string } | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string }
+type Entry =
+  | { kind: 'heading'; label: string }
+  | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string; disabled?: boolean }
+  /** A menu entry that, when chosen, fills the panel with fields of its own (`fill`) instead of closing it. */
+  | { kind: 'form'; label: string; checked: boolean; fill: (panel: HTMLElement) => void }
 
 interface Dropdown {
   root: HTMLElement
@@ -79,7 +87,7 @@ function createDropdown(
       return
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    const items = [...panel.querySelectorAll<HTMLButtonElement>('.ddt-tb-item')]
+    const items = [...panel.querySelectorAll<HTMLButtonElement>('.ddt-tb-item:not(:disabled)')]
     if (items.length === 0) return
     event.preventDefault()
     const at = items.indexOf(doc.activeElement as HTMLButtonElement)
@@ -101,7 +109,24 @@ function createDropdown(
       item.type = 'button'
       item.className = 'ddt-tb-item'
       item.setAttribute('role', 'menuitemradio')
+      if (entry.kind === 'form') {
+        item.setAttribute('aria-checked', String(entry.checked))
+        const formTick = doc.createElement('span')
+        formTick.className = 'ddt-tb-tick'
+        if (entry.checked) formTick.innerHTML = checkIcon
+        const formText = doc.createElement('span')
+        formText.textContent = entry.label
+        item.append(formTick, formText)
+        item.addEventListener('click', () => {
+          panel.textContent = ''
+          entry.fill(panel)
+          panel.querySelector<HTMLElement>('input')?.focus()
+        })
+        panel.appendChild(item)
+        continue
+      }
       item.setAttribute('aria-checked', String(entry.checked))
+      if (entry.disabled) item.disabled = true
       const tick = doc.createElement('span')
       tick.className = 'ddt-tb-tick'
       if (entry.checked) tick.innerHTML = checkIcon
@@ -140,28 +165,109 @@ function createDropdown(
   return { root, trigger, close, destroy: close }
 }
 
+/** The four margins of a preset (a single `mm` is the same on every side). */
+function presetMargins(preset: MarginPreset): PageMarginsMm {
+  if (preset.marginsMm) return preset.marginsMm
+  const mm = preset.mm ?? 0
+  return { top: mm, right: mm, bottom: mm, left: mm }
+}
+
+/** `12.7` when all sides are equal, `25.4 / 19.05` for top-bottom / left-right, else top / right / bottom / left. */
+function describeMargins(m: PageMarginsMm): string {
+  if (m.top === m.right && m.top === m.bottom && m.top === m.left) return String(m.top)
+  if (m.top === m.bottom && m.left === m.right) return `${m.top} / ${m.left}`
+  return `${m.top} / ${m.right} / ${m.bottom} / ${m.left}`
+}
+
+/** A labelled number field for the "Custom" form of a menu. The editor is updated while typing, values are clamped by the editor. */
+function numberField(doc: Document, label: string, value: number, min: number, max: number, step: number, onValue: (value: number) => void): HTMLElement {
+  const row = doc.createElement('label')
+  row.className = 'ddt-tb-field'
+  const caption = doc.createElement('span')
+  caption.textContent = label
+  const input = doc.createElement('input')
+  input.type = 'number'
+  input.min = String(min)
+  input.max = String(max)
+  input.step = String(step)
+  input.value = String(value)
+  input.addEventListener('input', () => {
+    const next = Number(input.value)
+    if (input.value !== '' && Number.isFinite(next)) onValue(Math.min(max, Math.max(min, next)))
+  })
+  row.append(caption, input)
+  return row
+}
+
 // ---- the toolbar ---------------------------------------------------------------------------------------------------------
 
 interface Control {
-  update(tiptap: Editor, editable: boolean): void
+  /** `editable`: the editor accepts changes. `available`: editable and the user has put the caret or a selection on the page. */
+  update(tiptap: Editor, editable: boolean, available: boolean): void
 }
 
-/** The alignment of the paragraph that holds the caret (left when nothing is set). */
-function currentAlignment(tiptap: Editor): TextAlignment {
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '')
+
+/** The shortcut shown in a tooltip (the editor binds the same keys). */
+function shortcutHint(name: 'bold' | 'italic' | 'underline' | 'undo' | 'redo'): string {
+  const mod = IS_MAC ? '\u2318' : 'Ctrl+'
+  switch (name) {
+    case 'bold':
+      return `${mod}B`
+    case 'italic':
+      return `${mod}I`
+    case 'underline':
+      return `${mod}U`
+    case 'undo':
+      return `${mod}Z`
+    case 'redo':
+      return IS_MAC ? '\u21e7\u2318Z' : 'Ctrl+Y'
+  }
+}
+
+/** True when part, but not all, of the selected text carries the mark (the button then shows a "mixed" state). */
+function markIsMixed(tiptap: Editor, name: string): boolean {
+  const { from, to, empty } = tiptap.state.selection
+  if (empty) return false
+  const type = tiptap.state.schema.marks[name]
+  if (!type) return false
+  return tiptap.state.doc.rangeHasMark(from, to, type) && !tiptap.isActive(name)
+}
+
+/** The sizes (pt) of the selected text: a caret has one, a selection can have several. Text without a size counts as `defaultPt`. */
+function selectionFontSizes(tiptap: Editor, defaultPt: number): Set<number> {
+  const sizes = new Set<number>()
+  const { from, to, empty, $from } = tiptap.state.selection
+  const sizeOf = (marks: readonly { type: { name: string }; attrs: Record<string, unknown> }[]): number => {
+    const style = marks.find((mark) => mark.type.name === 'textStyle')
+    const value = style?.attrs.fontSize
+    return typeof value === 'number' ? value : defaultPt
+  }
+  if (empty) {
+    sizes.add(sizeOf(tiptap.state.storedMarks ?? $from.marks()))
+    return sizes
+  }
+  tiptap.state.doc.nodesBetween(from, to, (node) => {
+    if (node.isText) sizes.add(sizeOf(node.marks))
+    return true
+  })
+  if (sizes.size === 0) sizes.add(defaultPt)
+  return sizes
+}
+
+/** The alignment shared by every text block of the selection (left when nothing is set), or null when they differ. */
+function currentAlignment(tiptap: Editor): TextAlignment | null {
   const { from, to } = tiptap.state.selection
-  let alignment: TextAlignment | null = null
-  let found = false
-  // The first text block of the selection decides (a caret has exactly one; "select all" starts at the first one).
+  const found = new Set<TextAlignment>()
   tiptap.state.doc.nodesBetween(from, Math.max(from, to), (node) => {
-    if (found) return false
     if (node.isTextblock) {
-      found = true
-      alignment = normalizeTextAlign(node.attrs.textAlign)
+      found.add(normalizeTextAlign(node.attrs.textAlign) ?? 'left')
       return false
     }
     return true
   })
-  return alignment ?? 'left'
+  if (found.size === 0) return 'left'
+  return found.size === 1 ? ([...found][0] ?? 'left') : null
 }
 
 const MARK_COMMANDS: Record<'bold' | 'italic' | 'underline' | 'strike', (chain: ChainedCommands) => ChainedCommands> = {
@@ -188,7 +294,8 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   const editor = options.editor
   const labels = { ...DEFAULT_LABELS, ...options.labels }
   const fonts: readonly FontOption[] = options.fonts ?? DEFAULT_FONTS
-  const fontSizes = options.fontSizes ?? FONT_SIZE_PRESETS_PT
+  const fontSizes = options.fontSizes ?? DEFAULT_FONT_SIZES
+  const defaultFontSize = options.defaultFontSize ?? DEFAULT_FONT_SIZE_PT
   const lineSpacings = options.lineSpacings ?? DEFAULT_LINE_SPACINGS
   const marginPresets = options.marginPresets ?? DEFAULT_MARGIN_PRESETS
   const items: readonly ToolbarEntry[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
@@ -210,29 +317,50 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   root.addEventListener('mousedown', (event) => {
     if ((event.target as Element).closest('button')) event.preventDefault()
   })
+  // Arrow keys, Home and End move between the buttons of the bar (menus handle their own arrows).
+  root.addEventListener('keydown', (event) => {
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End']
+    if (!keys.includes(event.key)) return
+    const from = (event.target as Element).closest('button')
+    if (!from || from.closest('.ddt-tb-panel')) return
+    const stops = [...root.querySelectorAll<HTMLButtonElement>('.ddt-tb-btn')].filter((b) => !b.disabled && !b.closest('.ddt-tb-panel'))
+    const at = stops.indexOf(from as HTMLButtonElement)
+    if (at < 0) return
+    event.preventDefault()
+    const next =
+      event.key === 'Home' ? 0 : event.key === 'End' ? stops.length - 1 : event.key === 'ArrowRight' ? (at + 1) % stops.length : (at - 1 + stops.length) % stops.length
+    stops[next]?.focus()
+  })
 
   const controls: Control[] = []
   const dropdowns: Dropdown[] = []
 
-  const makeButton = (icon: IconName | null, label: string): HTMLButtonElement => {
+  const makeButton = (icon: IconName | null, label: string, tooltip?: string): HTMLButtonElement => {
     const button = doc.createElement('button')
     button.type = 'button'
     button.className = 'ddt-tb-btn'
-    button.title = label
+    button.title = tooltip ?? label
     button.setAttribute('aria-label', label)
     if (icon) button.innerHTML = iconHtml(icon)
     return button
   }
 
-  const addDropdownButton = (button: HTMLButtonElement, panelLabel: string, entries: () => Entry[], onPick: (value: string) => void): Dropdown => {
+  const addDropdownButton = (
+    button: HTMLButtonElement,
+    panelLabel: string,
+    entries: () => Entry[],
+    onPick: (value: string) => void,
+    needsSelection = false,
+  ): Dropdown => {
     button.insertAdjacentHTML('beforeend', iconHtml('chevronDown', 18))
     const dropdown = createDropdown(doc, button, panelLabel, entries, onPick, iconHtml('check', 16))
     dropdowns.push(dropdown)
     root.appendChild(dropdown.root)
     controls.push({
-      update: (_t, editable) => {
-        button.disabled = !editable
-        if (!editable) dropdown.close()
+      update: (_t, editable, available) => {
+        const on = needsSelection ? available : editable
+        button.disabled = !on
+        if (!on) dropdown.close()
       },
     })
     return dropdown
@@ -269,15 +397,16 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
       case 'italic':
       case 'underline':
       case 'strike': {
-        const button = makeButton(item, labels[item])
+        const hint = item === 'strike' ? '' : ` \u00b7 ${shortcutHint(item)}`
+        const button = makeButton(item, labels[item], `${labels[item]}${hint}`)
         button.addEventListener('click', () => {
           MARK_COMMANDS[item](tiptap().chain().focus()).run()
         })
         root.appendChild(button)
         controls.push({
-          update: (t, editable) => {
-            button.disabled = !editable
-            button.setAttribute('aria-pressed', String(t.isActive(item)))
+          update: (t, _editable, available) => {
+            button.disabled = !available
+            button.setAttribute('aria-pressed', t.isActive(item) ? 'true' : markIsMixed(t, item) ? 'mixed' : 'false')
           },
         })
         return
@@ -289,8 +418,8 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         })
         root.appendChild(button)
         controls.push({
-          update: (_t, editable) => {
-            button.disabled = !editable
+          update: (_t, _editable, available) => {
+            button.disabled = !available
           },
         })
         return
@@ -306,8 +435,9 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         })
         root.appendChild(button)
         controls.push({
-          update: (t, editable) => {
-            button.disabled = !editable
+          update: (t, _editable, available) => {
+            button.disabled = !available
+            // A selection that spans paragraphs with different alignments presses no button.
             button.setAttribute('aria-pressed', String(currentAlignment(t) === alignment))
           },
         })
@@ -315,7 +445,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
       }
       case 'undo':
       case 'redo': {
-        const button = makeButton(item, labels[item])
+        const button = makeButton(item, labels[item], `${labels[item]} (${shortcutHint(item)})`)
         button.addEventListener('click', () => {
           const chain = tiptap().chain().focus()
           if (item === 'undo') chain.undo().run()
@@ -356,12 +486,18 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
           }
           return out
         }
-        addDropdownButton(button, labels.fontFamily, entriesOf, (value) => {
-          const chain = tiptap().chain().focus()
-          const font = value === '' ? undefined : fonts[Number(value)]
-          if (font) chain.setFontFamily(font.family).run()
-          else chain.unsetFontFamily().run()
-        })
+        addDropdownButton(
+          button,
+          labels.fontFamily,
+          entriesOf,
+          (value) => {
+            const chain = tiptap().chain().focus()
+            const font = value === '' ? undefined : fonts[Number(value)]
+            if (font) chain.setFontFamily(font.family).run()
+            else chain.unsetFontFamily().run()
+          },
+          true,
+        )
         // The label shows the font at the caret; it is refreshed with the other states.
         controls.push({
           update: () => {
@@ -373,32 +509,37 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         return
       }
       case 'fontSize': {
-        const button = makeButton('fontSize', labels.fontSize)
-        // The size at the caret is written next to the icon, so the control also works as a read-out.
+        // No icon: the size at the caret (in pt) is the whole button, so the control is also a read-out.
+        const button = makeButton(null, labels.fontSize)
         const sizeText = doc.createElement('span')
         sizeText.className = 'ddt-tb-size'
         button.appendChild(sizeText)
-        const currentSize = (): number | null => {
-          const size = tiptap().getAttributes('textStyle').fontSize as unknown
-          return typeof size === 'number' ? size : null
-        }
+        /** The sizes of the selected text (text without a size counts as the default size). */
+        const sizesNow = (): Set<number> => selectionFontSizes(tiptap(), defaultFontSize)
         addDropdownButton(
           button,
           labels.fontSize,
-          () => [
-            { kind: 'item', value: '', label: labels.defaultValue, checked: currentSize() === null },
-            ...fontSizes.map((pt): Entry => ({ kind: 'item', value: String(pt), label: `${pt} pt`, checked: currentSize() === pt })),
-          ],
+          () => {
+            const sizes = sizesNow()
+            const only = sizes.size === 1 ? [...sizes][0]! : null
+            const out: Entry[] = []
+            if (sizes.size > 1) out.push({ kind: 'item', value: 'mixed', label: labels.mixedSizes, checked: false, disabled: true })
+            for (const pt of fontSizes) out.push({ kind: 'item', value: String(pt), label: `${pt} pt`, checked: only === pt })
+            return out
+          },
           (value) => {
             const chain = tiptap().chain().focus()
-            if (value === '') chain.unsetFontSize().run()
+            // The default size is the document's own size: choosing it removes the mark instead of storing it.
+            if (Number(value) === defaultFontSize) chain.unsetFontSize().run()
             else chain.setFontSize(Number(value)).run()
           },
+          true,
         )
         controls.push({
           update: () => {
-            const size = currentSize()
-            sizeText.textContent = size === null ? '' : String(size)
+            const sizes = sizesNow()
+            sizeText.textContent = sizes.size > 1 ? labels.mixedSizes : String(sizes.size === 1 ? [...sizes][0]! : defaultFontSize)
+            button.classList.toggle('ddt-tb-size-mixed', sizes.size > 1)
           },
         })
         return
@@ -410,7 +551,18 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
           labels.lineSpacing,
           () => {
             const current = editor.getLayout().lineHeight
-            return lineSpacings.map((value): Entry => ({ kind: 'item', value: String(value), label: String(value), checked: Math.abs(current - value) < 0.001 }))
+            const isPreset = lineSpacings.some((value) => Math.abs(current - value) < 0.001)
+            const out = lineSpacings.map((value): Entry => ({ kind: 'item', value: String(value), label: String(value), checked: Math.abs(current - value) < 0.001 }))
+            out.push({
+              kind: 'form',
+              label: labels.custom,
+              checked: !isPreset,
+              fill: (panel) =>
+                panel.appendChild(
+                  numberField(doc, labels.customLineSpacing, editor.getLayout().lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, 0.05, (value) => editor.setLayout({ lineHeight: value })),
+                ),
+            })
+            return out
           },
           (value) => {
             editor.setLayout({ lineHeight: Number(value) })
@@ -426,16 +578,39 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
           labels.margins,
           () => {
             const m = editor.getLayout().marginsMm
-            return marginPresets.map((preset): Entry => ({
-              kind: 'item',
-              value: String(preset.mm),
-              label: `${preset.label} (${preset.mm} mm)`,
-              checked: [m.top, m.right, m.bottom, m.left].every((side) => Math.abs(side - preset.mm) < 0.01),
-            }))
+            const out = marginPresets.map((preset, index): Entry => {
+              const sides = presetMargins(preset)
+              return {
+                kind: 'item',
+                value: String(index),
+                label: `${preset.label} (${describeMargins(sides)} mm)`,
+                checked: (['top', 'right', 'bottom', 'left'] as const).every((side) => Math.abs(m[side] - sides[side]) < 0.01),
+              }
+            })
+            const matches = out.some((entry) => entry.kind === 'item' && entry.checked)
+            out.push({
+              kind: 'form',
+              label: labels.custom,
+              checked: !matches,
+              fill: (panel) => {
+                const sides: [keyof PageMarginsMm, string][] = [
+                  ['top', labels.marginTop],
+                  ['right', labels.marginRight],
+                  ['bottom', labels.marginBottom],
+                  ['left', labels.marginLeft],
+                ]
+                for (const [side, label] of sides) {
+                  panel.appendChild(
+                    numberField(doc, label, editor.getLayout().marginsMm[side], PAGE_MARGIN_MIN_MM, PAGE_MARGIN_MAX_MM, 0.5, (value) => editor.setLayout({ marginsMm: { ...editor.getLayout().marginsMm, [side]: value } })),
+                  )
+                }
+              },
+            })
+            return out
           },
           (value) => {
-            const mm = Number(value)
-            editor.setLayout({ marginsMm: { top: mm, right: mm, bottom: mm, left: mm } })
+            const preset = marginPresets[Number(value)]
+            if (preset) editor.setLayout({ marginsMm: presetMargins(preset) })
             editor.focus()
           },
         )
@@ -480,7 +655,9 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
     if (destroyed) return
     const t = tiptap()
     const editable = t.isEditable
-    for (const control of controls) control.update(t, editable)
+    // Formatting controls wake up once the person has put the caret in the text or selected something.
+    const available = editable && (hasFocusedOnce || !t.state.selection.empty || t.isFocused)
+    for (const control of controls) control.update(t, editable, available)
   }
   const schedule = (): void => {
     if (scheduled || destroyed) return
@@ -491,6 +668,12 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
     })
   }
   const t0 = tiptap()
+  let hasFocusedOnce = false
+  const onFocus = (): void => {
+    hasFocusedOnce = true
+    schedule()
+  }
+  t0.on('focus', onFocus)
   t0.on('transaction', schedule)
   t0.on('update', schedule)
   t0.on('selectionUpdate', schedule)
@@ -502,6 +685,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
     destroy() {
       if (destroyed) return
       destroyed = true
+      t0.off('focus', onFocus)
       t0.off('transaction', schedule)
       t0.off('update', schedule)
       t0.off('selectionUpdate', schedule)
