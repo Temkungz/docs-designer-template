@@ -3,6 +3,40 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.15 - exact scale under CSS zoom (not yet published)
+
+- Fix: a host inside CSS `zoom` or `transform: scale()` got page breaks that drifted away from the page tops by a fraction of a pixel per page. The scale was measured as `getBoundingClientRect().width / offsetWidth`,
+  and `offsetWidth` is rounded to whole pixels (793.69 became 794; WebKit even gave 793 at zoom 0.75). That made the scale up to 0.09 % off, which added up to 1.5 px after 4 pages in Chromium and WebKit (4 px in WebKit at zoom 0.75, which failed the
+  check in `qa/undo-layout`). The scale now uses the computed width, which keeps the fraction, and falls back to the old value when the two do not agree within 0.5 %.
+  Measured in Chromium before/after (zoom 0.75, break 4): -1.52 px / -0.07 px.
+- Tests: the zoom check in `qa/undo-layout` now allows 0.5 px instead of 1.6 px, so a drift like the old one fails.
+
+## 0.2.14 - no re-pagination in print media (not yet published)
+
+- Fix: the editor no longer measures the document again while the page is in print media. In print media the paper is as wide as the viewport (not as the page) and the page-break spacers are collapsed,
+  so a measurement then moved the breaks to the wrong places and the printed PDF could get one page more than the screen. Whether a real print dialog also triggers it was not tested (it needs a resize or font event while the print layout is active); in the test (`page.emulateMedia('print')` then `page.pdf()`) it showed up as a flake in `print.spec` (1 failure in 11 and 1 in 40 runs; with a 100 ms wait it failed in 40 of 40 runs before the fix and 0 of 40 after).
+  The layout made on screen is kept, and a new measurement is made when the media changes back. The first layout of an editor that is created while the media is already print is still made.
+- Tests: `print.spec` now waits 100 ms after switching to print media, so the failure is reproduced on every run instead of one in twenty.
+
+## 0.2.13 - Firefox: one ArrowRight press at a page break (not yet published)
+
+- Fix (Firefox only): at the end of the last line before a page break that sits inside a paragraph, ArrowRight needed two presses. Firefox first parks the caret on an element-level position
+  next to the non-editable break widget, which is the same document position as before, so the first press seemed to do nothing. `handleHorizontalKey` in `src/core/caret-nav.ts` now steps over
+  the next character (a whole grapheme cluster, so a Thai consonant with its marks counts as one) when the caret is parked exactly there. Shift+ArrowRight extends the selection the same way.
+  Chromium and WebKit never park the caret there, so the browser's own behavior is untouched for them. ArrowLeft and the vertical keys are not changed.
+- Tests: the check "ArrowRight/ArrowLeft across every in-paragraph break moves exactly one position per press" runs as a normal check in Firefox again (it was a known defect in 0.2.12).
+- Tests: a new check, "Shift+ArrowRight across every in-paragraph break extends the selection by exactly one position per press" (it found that the first version of this fix only covered the first Shift press).
+- Not changed on purpose: PageDown / PageUp on macOS only scroll the page and leave the caret where it is. That is how macOS browsers behave natively, so the library leaves it alone
+  and the PageDown check stays skipped on macOS.
+
+## 0.2.12 - Firefox test fixes (not yet published)
+
+- Tests only, no change to the library code. The five checks that failed in Firefox on macOS (11 of 14 specs passed) are now explained:
+  - Four of them (the 2000-line paste and the Word-like HTML paste in `qa/paste-delete`, the paste check and the "check can be switched off" check in `thai-input`) were a test problem.
+    Firefox ignores the `clipboardData` option of the `ClipboardEvent` constructor and gives the event an empty one, so the test paste did nothing.
+    The tests now attach the data with `Object.defineProperty`, which works in every engine. The two other synthetic pastes in `qa/clipboard-print` got the same fix.
+  - The fifth was real Firefox behavior and not a test problem (fixed in 0.2.13): ArrowRight needed one extra press at the end of the last line before an in-paragraph page break.
+
 ## 0.2.11 - scale tests (not yet published)
 
 - Tests only, no change to the library code: a new browser spec `tests/browser/qa/scale.spec.mjs` with two checks that the plan had listed but nothing measured.

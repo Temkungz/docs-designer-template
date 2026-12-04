@@ -111,6 +111,24 @@ await check('ArrowRight/ArrowLeft across every in-paragraph break moves exactly 
   }
 })
 
+await check('Shift+ArrowRight across every in-paragraph break extends the selection by exactly one position per press (no dead keypress in the spacer)', async () => {
+  await mount(latinDoc(14, 14))
+  const bps = (await breakPositions()).filter((x) => x.kind === 'line')
+  assert.ok(bps.length >= 3, 'need in-paragraph breaks')
+  for (const b of bps) {
+    await focusAt(b.pos - 3)
+    const heads = []
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press('Shift+ArrowRight')
+      // ProseMirror syncs its selection on the async `selectionchange` event: wait a frame before reading it.
+      heads.push(await page.evaluate(async () => (await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))), window.ed.tiptap.state.selection.head)))
+    }
+    const deltas = heads.map((v, i) => v - (i === 0 ? b.pos - 3 : heads[i - 1]))
+    assert.deepEqual(deltas, [1, 1, 1, 1, 1, 1], `Shift+ArrowRight across line break @${b.pos}: head trail ${heads}`)
+    assert.equal(await page.evaluate(() => window.ed.tiptap.state.selection.anchor), b.pos - 3, 'the anchor moved')
+  }
+})
+
 await check('ArrowRight/Left across block-kind breaks (paragraph boundary) is symmetric and never lands in the spacer', async () => {
   await mount(makeDoc(Array.from({ length: 90 }, (_, i) => `\u0e22\u0e48\u0e2d\u0e2b\u0e19\u0e49\u0e32\u0e2a\u0e31\u0e49\u0e19 ${i}`)))
   const bps = (await breakPositions()).filter((x) => x.kind === 'block')

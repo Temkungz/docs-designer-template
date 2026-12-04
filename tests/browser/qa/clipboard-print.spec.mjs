@@ -104,7 +104,9 @@ await check('copy then paste elsewhere (real Ctrl+C / Ctrl+V, falls back to synt
       const dt = new DataTransfer()
       dt.setData('text/html', clip.html)
       dt.setData('text/plain', clip.text)
-      window.ed.tiptap.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+      const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true })
+      Object.defineProperty(ev, 'clipboardData', { value: dt }) // Firefox ignores the clipboardData constructor option
+      window.ed.tiptap.view.dom.dispatchEvent(ev)
     }, clip)
     after = await page.evaluate(() => window.ed.tiptap.state.doc.textContent.length)
   }
@@ -368,7 +370,9 @@ await chromiumCheck('print (page.pdf) after heavy edits: typing, Enter, paste, b
   await page.evaluate(() => {
     const dt = new DataTransfer()
     dt.setData('text/plain', Array.from({ length: 60 }, (_, i) => '\u0e1a\u0e23\u0e23\u0e17\u0e31\u0e14\u0e27\u0e32\u0e07 ' + i + ' ' + '\u0e17\u0e14\u0e2a\u0e2d\u0e1a '.repeat(20)).join('\n'))
-    window.ed.tiptap.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', { value: dt }) // Firefox ignores the clipboardData constructor option
+    window.ed.tiptap.view.dom.dispatchEvent(ev)
   })
   await page.evaluate(() => window.ed.tiptap.chain().setTextSelection({ from: 5, to: 400 }).toggleBold().setFontSize(22).run())
   await printParity('after edits')

@@ -64,6 +64,9 @@ async function parity(name, doc) {
       return starts
     })
     await page.emulateMedia({ media: 'print' })
+    // Give ResizeObserver / rAF time to run. The editor used to paginate again in print media (viewport wide paper, collapsed
+    // spacers) and move the breaks, so the PDF got one page too many; before, this was a flake that failed about 1 run in 20.
+    await page.waitForTimeout(100)
     const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: false })
     const pdfPages = pdfPageCount(pdf)
     assert.equal(pdfPages, screenPages, `screen=${screenPages} pdf=${pdfPages}`)

@@ -6,11 +6,13 @@ import { createQa, longDoc, makeDoc, thaiParagraph } from './_qa.mjs'
 const q = await createQa('paste-delete')
 const { page, check, knownDefect, settle, mount, invariant, caret } = q
 
+// Firefox ignores the clipboardData option of the ClipboardEvent constructor (the event keeps an empty one), so the data is attached as a property instead.
 const paste = (data) =>
   page.evaluate((data) => {
     const dt = new DataTransfer()
     for (const [k, v] of Object.entries(data)) dt.setData(k, v)
-    const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })
+    const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'clipboardData', { value: dt })
     window.ed.tiptap.view.dom.dispatchEvent(ev)
     return ev.defaultPrevented
   }, data)

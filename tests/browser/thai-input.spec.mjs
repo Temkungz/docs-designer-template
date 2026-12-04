@@ -32,11 +32,13 @@ const mount = (opts = {}, text = '') =>
     { opts, text },
   ).then(() => page.waitForTimeout(60))
 const text = () => page.evaluate(() => window.ed.tiptap.getText())
+// Firefox ignores the clipboardData option of the ClipboardEvent constructor (the event keeps an empty one), so the data is attached as a property instead.
 const pasteText = (value) =>
   page.evaluate((value) => {
     const dt = new DataTransfer()
     dt.setData('text/plain', value)
-    const event = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'clipboardData', { value: dt })
     document.querySelector('.ProseMirror').dispatchEvent(event)
   }, value)
 

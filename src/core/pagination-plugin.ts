@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { computePageBreaks, type PageMetricsPx } from '../spec/index.js'
-import { handleDeleteKey, handleVerticalKey } from './caret-nav.js'
+import { handleDeleteKey, handleHorizontalKey, handleVerticalKey } from './caret-nav.js'
 import { measureDocument } from './measure.js'
 
 interface ResolvedBreak {
@@ -129,7 +129,7 @@ export const Pagination = Extension.create<PaginationOptions>({
         },
         props: {
           decorations: (state) => paginationKey.getState(state)?.deco ?? DecorationSet.empty,
-          handleKeyDown: (view, event) => handleDeleteKey(view, event) || handleVerticalKey(view, event),
+          handleKeyDown: (view, event) => handleDeleteKey(view, event) || handleHorizontalKey(view, event) || handleVerticalKey(view, event),
         },
         view(view) {
           let raf = 0
@@ -137,6 +137,7 @@ export const Pagination = Extension.create<PaginationOptions>({
           let lastPages = -1
           let lastVersion = -1
           let lastDoc = view.state.doc
+          let deferredForPrint = false
 
           const run = (): void => {
             raf = 0
@@ -148,17 +149,34 @@ export const Pagination = Extension.create<PaginationOptions>({
               view.dom.addEventListener('compositionend', () => schedule(), { once: true })
               return
             }
+            // While the page is in print media (print preview, or a script that switched the media), the layout belongs to
+            // the printer: the paper is as wide as the viewport, not as the page, and the page-break spacers are collapsed.
+            // Measuring then would move the breaks to the wrong places, so keep the layout made on screen and measure
+            // again when the media changes back. The very first layout is still made, so a document created in print media
+            // (server side PDF) gets its breaks.
+            if (lastPages !== -1 && win.matchMedia?.('print').matches) {
+              deferredForPrint = true
+              return
+            }
+            deferredForPrint = false
             const st = paginationKey.getState(view.state)
             if (st && st.breaks.length) {
               view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: [] }).setMeta('addToHistory', false))
             }
             const metrics = options.getMetrics()
             const rect = view.dom.getBoundingClientRect()
-            const padTop = parseFloat(win.getComputedStyle(view.dom).paddingTop) || 0
+            const style = win.getComputedStyle(view.dom)
+            const padTop = parseFloat(style.paddingTop) || 0
             // CSS zoom / transform: scale on an ancestor magnifies every client rect but not the page metrics.
             const offsetWidth = view.dom.offsetWidth
-            // offsetWidth is rounded to whole pixels, so values within 0.3 % of 1 are rounding noise, not a zoom.
-            const rawScale = offsetWidth > 0 && rect.width > 0 ? rect.width / offsetWidth : 1
+            const roughScale = offsetWidth > 0 && rect.width > 0 ? rect.width / offsetWidth : 1
+            // offsetWidth is rounded to whole pixels (793.69 becomes 794), which made the scale 0.04 % too small and moved every
+            // page break 0.4 px further up. The computed width keeps the fraction; it is used when it agrees with the rough value
+            // (an engine that reports it already zoomed would not agree, and then the rough value stays).
+            const cssWidth = parseFloat(style.width)
+            const exactScale = cssWidth > 0 && rect.width > 0 ? rect.width / cssWidth : 0
+            const rawScale = exactScale > 0 && Math.abs(exactScale / roughScale - 1) < 0.005 ? exactScale : roughScale
+            // values within 0.3 % of 1 are rounding noise, not a zoom
             const scale = Math.abs(rawScale - 1) < 0.003 ? 1 : rawScale
             const measured = measureDocument(view, rect.top + padTop * scale, scale)
             const result = computePageBreaks(
@@ -240,6 +258,11 @@ export const Pagination = Extension.create<PaginationOptions>({
               })
             : null
           resizeObserver?.observe(view.dom)
+          const printQuery = win0?.matchMedia?.('print')
+          const onPrintChange = (): void => {
+            if (deferredForPrint && !printQuery?.matches) schedule()
+          }
+          printQuery?.addEventListener?.('change', onPrintChange)
           schedule()
 
           return {
@@ -258,6 +281,7 @@ export const Pagination = Extension.create<PaginationOptions>({
               view.dom.removeEventListener('load', onLoad, true)
               fonts?.removeEventListener?.('loadingdone', onLoad)
               resizeObserver?.disconnect()
+              printQuery?.removeEventListener?.('change', onPrintChange)
               controllers.delete(view)
             },
           }

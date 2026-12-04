@@ -224,7 +224,7 @@ await check('host inside CSS zoom / transform:scale (zoom 1.25, 0.75): breaks st
       a.style.zoom = ''
       a.style.transform = ''
     })
-    if (res.pages !== base || res.d.some((d) => Math.abs(d) > 1.6)) fails.push(`${mode} ${z}: pages ${res.pages} (expected ${base}), first break off by ${res.d[0]?.toFixed(0)}px`)
+    if (res.pages !== base || res.d.some((d) => Math.abs(d) > 0.5)) fails.push(`${mode} ${z}: pages ${res.pages} (expected ${base}), first break off by ${res.d[0]?.toFixed(0)}px`)
   }
   assert.equal(fails.length, 0, fails.join('\n'))
 })
