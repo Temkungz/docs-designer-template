@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createQa, longDoc, makeDoc, latinDoc } from './_qa.mjs'
 
 const q = await createQa('navigation')
-const { page, check, knownDefect, settle, mount, invariant, caret, focusEditor } = q
+const { page, check, chromiumCheck, knownDefect, settle, mount, invariant, caret, focusEditor } = q
 
 const focusAt = async (pos) => {
   await focusEditor()
@@ -154,7 +154,10 @@ await check('Home / End on the first and last line of every page stay on that li
   }
 })
 
-await check('PageDown / PageUp walk a block-break document: caret keeps moving, never in a spacer', async () => {
+// On macOS the browser's own PageDown / PageUp only scroll and leave the caret where it is (on Windows and Linux they move it); caret-nav.ts steps in only for
+// page breaks inside a paragraph. So this check, which relies on the caret moving, does not apply to macOS.
+const checkNotOnMac = process.platform === 'darwin' ? async (name) => console.log(`  skip- ${name} (macOS: PageDown scrolls without moving the caret)`) : check
+await checkNotOnMac('PageDown / PageUp walk a block-break document: caret keeps moving, never in a spacer', async () => {
   await mount(makeDoc(Array.from({ length: 200 }, (_, i) => `\u0e22\u0e48\u0e2d\u0e2b\u0e19\u0e49\u0e32\u0e2a\u0e31\u0e49\u0e19 ${i}`)))
   await focusAt(1)
   let prev = 1
@@ -373,7 +376,7 @@ await check('Tab key: inserts a tab stop node, does not move focus out of the ed
   console.log(`      (Tab over a 2-char selection: text length ${len0} -> ${len1}, i.e. selection is ${len1 === len0 - 2 + 0 ? 'replaced' : 'kept'})`)
 })
 
-await check('IME composition (CDP Input.imeSetComposition) at the end of a page line: layout waits for compositionend, text commits intact, invariant holds', async () => {
+await chromiumCheck('IME composition (CDP Input.imeSetComposition) at the end of a page line: layout waits for compositionend, text commits intact, invariant holds', async () => {
   await mount(longDoc(14, 80))
   const b = (await breakPositions()).filter((x) => x.kind === 'line')[0]
   await focusAt(b.pos - 1)

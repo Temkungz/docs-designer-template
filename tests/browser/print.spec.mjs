@@ -1,3 +1,4 @@
+// @chromium-only (uses page.pdf, which Firefox and WebKit do not have)
 // Print parity: the number of PDF pages must equal the on-screen page count, and page breaks must
 // fall on the same text. Run: node tests/browser/print.spec.mjs
 import assert from 'node:assert/strict'
@@ -5,6 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { launch, newPage, makeDoc, thaiParagraph } from './_shared/harness.mjs'
 
 const browser = await launch()
@@ -80,7 +82,7 @@ await parity('narrow margins', makeDoc(Array.from({ length: 20 }, (_, i) => thai
 await parity('wide margins + 1.5 spacing', makeDoc(Array.from({ length: 12 }, (_, i) => thaiParagraph(i, 90)), { marginsMm: { top: 25.4, right: 50.8, bottom: 25.4, left: 50.8 }, lineHeight: 1.5 }))
 
 import { readdirSync, readFileSync } from 'node:fs'
-const fdir = new URL('../fixtures/', import.meta.url).pathname
+const fdir = fileURLToPath(new URL('../fixtures/', import.meta.url)) // not .pathname: a folder name with a space would become %20
 for (const f of readdirSync(fdir).filter((f) => f.endsWith('.json') && f !== 'golden-pages.json').sort()) {
   const doc = JSON.parse(readFileSync(fdir + f, 'utf8'))
   doc.content.content = Array.from({ length: 6 }, () => JSON.parse(JSON.stringify(doc.content.content || []))).flat()

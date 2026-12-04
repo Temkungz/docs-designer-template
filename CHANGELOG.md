@@ -3,6 +3,24 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.11 - scale tests (not yet published)
+
+- Tests only, no change to the library code: a new browser spec `tests/browser/qa/scale.spec.mjs` with two checks that the plan had listed but nothing measured.
+  - Dragging the left margin handle of the ruler across a document of 20 pages or more (24 steps right, 12 back, real mouse): the slowest step must stay under 3 s,
+    the layout must end with a changed margin, every page break must still land on a page top and no text may run past a page bottom.
+  - Creating and destroying the editor 100 times: no DOM nodes and no style tags may be left behind and the JavaScript heap (after garbage collection)
+    may grow by less than 8 MB. Skipped in Firefox and WebKit because it reads the heap through the Chrome DevTools protocol.
+  - Checked that the memory test really fails when `destroy()` is skipped (1328 nodes left instead of 128).
+- Tests: the browser specs now run on macOS. They wrote the Windows / Linux shortcuts (`Control+z`, `Control+End`, `Control+ArrowLeft`, `Control+a` ...), which do nothing on a Mac,
+  so 13 checks failed there and `test:next-demo` typed into the middle of a paragraph. `platformKey()` in `tests/browser/_shared/harness.mjs` now translates them (`Meta+z`,
+  `Meta+ArrowDown`, `Alt+ArrowLeft` ...) on macOS only; Linux and Windows are unchanged. Measured on macOS afterwards: Chromium 16 of 17 specs (was 9),
+  `test:next-demo` passes, WebKit 12 of 14, Firefox 11 of 14 (see the plan for what still fails there).
+- Tests: the check "PageDown / PageUp walk a block-break document" is skipped on macOS, where the browser's own PageDown only scrolls and does not move the caret.
+- Tests: `tests/browser/print.spec.mjs` read its fixtures with `new URL(...).pathname`, which breaks when a parent folder has a space in its name ("My Job" became "My%20Job");
+  it now uses `fileURLToPath`.
+- Tests: the specs that need `page.pdf` or the Chrome DevTools protocol (`print`, `print-only`, `element-shadow-spike`, two checks in `qa/clipboard-print`, the IME check in `qa/navigation`)
+  are now skipped, not failed, when `DDT_BROWSER` is `firefox` or `webkit`.
+
 ## 0.2.10 - stricter publish check, typed `toolbarOptions`, CI (not yet published)
 
 - Changed: `prepublishOnly` now also runs `npm run test:pack` (lint, typecheck, unit tests, build, then the packed-tarball check), so a package can no longer

@@ -1,3 +1,4 @@
+// @chromium-only (uses page.pdf, which Firefox and WebKit do not have)
 // Spike: can the editor live in a Shadow DOM? Run: node tests/browser/element-shadow-spike.spec.mjs
 // We compare Light DOM and Shadow DOM (adoptedStyleSheets) for the three things a print-ready editor needs:
 //   1. the page-break CSS (`break-after: page`) works when printing (page.pdf)

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { createQa, longDoc, makeDoc, latinDoc, thaiParagraph } from './_qa.mjs'
 
 const q = await createQa('clipboard-print')
-const { page, check, knownDefect, settle, mount, invariantTol, focusEditor, caret } = q
+const { page, check, chromiumCheck, knownDefect, settle, mount, invariantTol, focusEditor, caret } = q
 
 await page.evaluate(() => {
   window.__clip = null
@@ -359,7 +359,7 @@ async function printParity(label, opts = {}) {
   texts.forEach((t, i) => assert.ok(t.trim().length > 0, `${label}: PDF page ${i + 1} is blank`))
   if (opts.zwsp) texts.forEach((t, i) => assert.ok(!ZW.test(t), `${label}: PDF page ${i + 1} text layer contains U+200B`))
 }
-await check('print (page.pdf) after heavy edits: typing, Enter, paste, bold, font size -> pdf page count == screen page count, no blank pages', async () => {
+await chromiumCheck('print (page.pdf) after heavy edits: typing, Enter, paste, bold, font size -> pdf page count == screen page count, no blank pages', async () => {
   await mount(longDoc(14, 80))
   await focusEditor()
   await page.evaluate(() => window.ed.tiptap.commands.focus('start'))
@@ -375,7 +375,7 @@ await check('print (page.pdf) after heavy edits: typing, Enter, paste, bold, fon
   await page.evaluate(() => window.ed.setLayout({ marginsMm: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 }, lineHeight: 1.5 }))
   await printParity('after setLayout')
 })
-await check('print: documents with a table crossing pages and with in-paragraph breaks (pdf pages == screen pages)', async () => {
+await chromiumCheck('print: documents with a table crossing pages and with in-paragraph breaks (pdf pages == screen pages)', async () => {
   await mount(tableDoc(80))
   await printParity('table 80 rows')
   await mount(latinDoc(30, 14))

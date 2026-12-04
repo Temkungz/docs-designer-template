@@ -1,5 +1,5 @@
 // Shared helpers for the independent QA specs (not a spec itself).
-import { launch, newPage, makeDoc, thaiParagraph, pageInvariant } from '../_shared/harness.mjs'
+import { launch, newPage, makeDoc, thaiParagraph, pageInvariant, browserName } from '../_shared/harness.mjs'
 export { makeDoc, thaiParagraph, pageInvariant }
 
 /**
@@ -19,6 +19,11 @@ export async function createQa(title, pageOpts) {
       failures++
       console.log('  FAIL-', name, '\n      ', String(e.message).split('\n').join('\n       '))
     }
+  }
+  /** For checks that need Chromium only (page.pdf, the DevTools protocol): skipped, not failed, in Firefox and WebKit. */
+  const chromiumCheck = async (name, fn) => {
+    if (browserName !== 'chromium') return console.log(`  skip- ${name} (needs Chromium, running ${browserName})`)
+    return check(name, fn)
   }
   const knownDefect = async (name, fn) => {
     try {
@@ -121,7 +126,7 @@ export async function createQa(title, pageOpts) {
     console.log(`\n[${title}] ${failures} failing, ${known} known-defect(s)`)
     process.exit(failures ? 1 : 0)
   }
-  return { browser, page, errors, check, knownDefect, settle, mount, invariant, invariantTol, caret, focusEditor, finish }
+  return { browser, page, errors, check, chromiumCheck, knownDefect, settle, mount, invariant, invariantTol, caret, focusEditor, finish }
 }
 
 const LATIN = 'lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua '

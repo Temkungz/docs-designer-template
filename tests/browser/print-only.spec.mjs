@@ -1,3 +1,4 @@
+// @chromium-only (uses page.pdf, which Firefox and WebKit do not have)
 // "Print only the pages": a host page with a header, a side panel and a framed card around the editor must print as the A4 pages alone.
 // The pages must also break exactly like on screen (no frame padding or border may push them down). Run: node tests/browser/print-only.spec.mjs
 import assert from 'node:assert/strict'

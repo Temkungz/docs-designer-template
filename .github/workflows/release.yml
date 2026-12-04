@@ -1,0 +1,53 @@
+# Release to npm when a version tag is pushed (`git tag v1.0.0 && git push origin v1.0.0`).
+#
+# Uses npm trusted publishing (OIDC), so no npm token is stored in GitHub. One-time setup by the package owner:
+#   npmjs.com > package docs-designer-template > Settings > Trusted publisher > GitHub Actions:
+#   organization/user = the owner of this repository, repository = this repository, workflow filename = release.yml.
+#
+# Nothing is published before 1.0.0: the guard step below fails for any version whose major number is 0.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+  id-token: write # required for npm trusted publishing and provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: Trusted publishing needs npm 11.5.1 or newer
+        run: npm install -g npm@^11.5.1
+      - name: Guard (tag must match package.json, and no 0.x release)
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $VERSION"; exit 1
+          fi
+          case "$VERSION" in
+            0.*) echo "Version $VERSION is below 1.0.0: publishing to npm is frozen until the 1.0.0 release"; exit 1 ;;
+          esac
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:pack
+      - run: npm run test:browser
+      # Pre-release versions (1.0.0-rc.1) go to the `next` tag so `npm install docs-designer-template` keeps the stable one.
+      - name: Publish
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          case "$VERSION" in
+            *-*) npm publish --access public --provenance --tag next ;;
+            *)   npm publish --access public --provenance ;;
+          esac

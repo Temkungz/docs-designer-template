@@ -1,0 +1,37 @@
+# Continuous integration: every push and pull request runs the same checks as `npm run test:all`.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      # Builds dist/, packs the tarball and checks it the way a consumer would (ESM/CJS, types, standalone bundle).
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:pack
+      - run: npm run test:browser

@@ -36,12 +36,56 @@ export function chromiumPath() {
  */
 export const browserName = process.env.DDT_BROWSER || 'chromium'
 
+/**
+ * The specs write the Windows / Linux shortcuts (Control+z, Control+End, Control+ArrowLeft ...). On macOS the same actions are Meta+z,
+ * Meta+ArrowDown, Alt+ArrowLeft ..., and a browser driven by Playwright does not translate them, so `platformKey` does it for the keys
+ * the specs use. It returns the key unchanged on every other system.
+ */
+export function platformKey(key, platform = process.platform) {
+  if (platform !== 'darwin') return key
+  return key
+    .replace('Control+Shift+Home', 'Meta+Shift+ArrowUp')
+    .replace('Control+Shift+End', 'Meta+Shift+ArrowDown')
+    .replace('Control+Home', 'Meta+ArrowUp')
+    .replace('Control+End', 'Meta+ArrowDown')
+    .replace('Shift+Control+ArrowLeft', 'Shift+Alt+ArrowLeft')
+    .replace('Shift+Control+ArrowRight', 'Shift+Alt+ArrowRight')
+    .replace('Control+ArrowLeft', 'Alt+ArrowLeft')
+    .replace('Control+ArrowRight', 'Alt+ArrowRight')
+    .replace('Control+Backspace', 'Alt+Backspace')
+    .replace('Control+Delete', 'Alt+Delete')
+    .replace('Control+A', 'Meta+a')
+    .replace('Control+', 'Meta+')
+}
+
+function translateKeys(page) {
+  const press = page.keyboard.press.bind(page.keyboard)
+  page.keyboard.press = (key, options) => press(platformKey(key), options)
+}
+
+function patchBrowser(browser) {
+  if (process.platform !== 'darwin') return browser
+  const newPage = browser.newPage.bind(browser)
+  browser.newPage = async (options) => {
+    const page = await newPage(options)
+    translateKeys(page)
+    return page
+  }
+  const newContext = browser.newContext.bind(browser)
+  browser.newContext = async (options) => {
+    const context = await newContext(options)
+    context.on('page', translateKeys)
+    return context
+  }
+  return browser
+}
+
 export async function launch() {
-  if (browserName === 'firefox') return firefox.launch()
-  if (browserName === 'webkit') return webkit.launch()
+  if (browserName === 'firefox') return patchBrowser(await firefox.launch())
+  if (browserName === 'webkit') return patchBrowser(await webkit.launch())
   if (browserName !== 'chromium') throw new Error(`Unknown DDT_BROWSER "${browserName}" (use chromium, firefox or webkit)`)
   const executablePath = chromiumPath()
-  return chromium.launch({ executablePath, args: ['--no-sandbox'] })
+  return patchBrowser(await chromium.launch({ executablePath, args: ['--no-sandbox'] }))
 }
 
 export async function newPage(browser, { width = 1100, height = 900 } = {}) {

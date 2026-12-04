@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
+import { platformKey } from '../tests/browser/_shared/harness.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const demo = join(root, 'demo/next-app')
@@ -57,13 +58,13 @@ try {
   console.log('ok - renders on the client; not in the server HTML')
 
   await page.click('.ProseMirror p')
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(platformKey('Control+End'))
   await page.keyboard.type(' typed')
   await settle()
   assert.match(JSON.stringify(await json()), /Type here\. The page breaks follow A4, like Word\. typed/)
   console.log('ok - typing updates the controlled value and the JSON box')
 
-  await page.keyboard.press('Shift+Control+ArrowLeft')
+  await page.keyboard.press(platformKey('Shift+Control+ArrowLeft'))
   await page.click('button:has-text("B")')
   await settle()
   assert.match(JSON.stringify(await json()), /"type":"bold"/)
