@@ -3,8 +3,9 @@
 Word-like A4 page layout, pagination and ruler for browser-based document editors.
 Frontend only, framework agnostic (a Tiptap-core engine with thin adapters).
 
-> Status: the editor, A4 pagination, ruler, the `<docs-designer-template>` Web Component, the React adapter and a
-> single-file browser bundle are in place. See `CHANGELOG.md` and [docs/journal/](https://github.com/Temkungz/docs-designer-template/blob/main/docs/journal).
+> Status: the editor, A4 pagination, the margin ruler (top and side), a formatting toolbar, the Thai input check, the
+> `<docs-designer-template>` Web Component, the React adapter and a single-file browser bundle are in place.
+> See `CHANGELOG.md` and [docs/journal/](https://github.com/Temkungz/docs-designer-template/blob/main/docs/journal).
 
 ## Scope
 
@@ -19,21 +20,22 @@ anything tied to a database, an API or a backend, and application specific conte
 npm install docs-designer-template
 ```
 
-Entry points (the first three have ESM, CJS and TypeScript types; `standalone` is a plain script file):
+Entry points (all but `standalone` have ESM, CJS and TypeScript types; `standalone` is a plain script file):
 
 | Import | What |
 | --- | --- |
-| `docs-designer-template` | `createDocumentEditor`, page/units helpers, ruler, document JSON helpers |
-| `docs-designer-template/element` | the `<docs-designer-template>` Web Component (registers itself on import) |
-| `docs-designer-template/react` | `<DocsDesigner />` (React >= 18, optional peer dependency) |
-| `docs-designer-template/standalone` | one `<script>` file for plain HTML / PHP / Go templates (also on unpkg / jsDelivr) |
+| `docs-designer-template` | `createDocumentEditor`, page/units helpers, `createRuler`, `createToolbar`, Thai input check, document JSON helpers |
+| `docs-designer-template/element` | the `<docs-designer-template>` Web Component (registers itself on import). The `ruler` and `toolbar` attributes need `registerRuler` / `registerToolbar` (see docs/USAGE.md) |
+| `docs-designer-template/full` | the same Web Component with the ruler and the toolbar already registered: `import 'docs-designer-template/full'` and both attributes work |
+| `docs-designer-template/react` | `<DocsDesigner />` with an optional `toolbar` prop (React >= 18, optional peer dependency) |
+| `docs-designer-template/standalone` | one `<script>` file (element + ruler + toolbar) for plain HTML / PHP / Go templates (also on unpkg / jsDelivr) |
 
 ## Use
 
 Plain HTML, no bundler:
 
 ```html
-<docs-designer-template id="editor"></docs-designer-template>
+<docs-designer-template id="editor" toolbar ruler></docs-designer-template>
 <!-- the file is node_modules/docs-designer-template/dist/standalone/docs-designer-template.global.js
      (copy it next to your page), or use the unpkg / jsDelivr URL of that path -->
 <script src="./docs-designer-template.global.js"></script>
@@ -52,6 +54,8 @@ import { DocsDesigner } from 'docs-designer-template/react'
 <DocsDesigner value={doc} onChange={setDoc} onPagesChange={setPages} />
 ```
 
+Everything in the toolbar can be changed or replaced (items, fonts, icons, labels, sizes, margin presets), see the toolbar section of [docs/USAGE.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/USAGE.md).
+
 Thai typing: repeated or stacked tone marks and vowels are refused by default (WTT 2.0 input sequence check, switchable): **[docs/THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md)**.
 
 Vue, PHP, Go templates, saving to a backend (it only stores a JSON string): **[docs/USAGE.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/USAGE.md)** (copy-paste snippets; also shipped inside the npm package).
@@ -59,7 +63,7 @@ Runnable demos are in [demo/](https://github.com/Temkungz/docs-designer-template
 
 ## Layers
 
-`spec` < `core` < `ruler` < `element` < `react`. A layer may import only from layers below it
+`spec` < `core` < `ruler` < `toolbar` < `element` < `react`. A layer may import only from layers below it
 (enforced by ESLint, together with `import-x/no-cycle`).
 
 | Folder | Purpose |
@@ -67,6 +71,7 @@ Runnable demos are in [demo/](https://github.com/Temkungz/docs-designer-template
 | `src/spec` | No DOM: units, page sizes, margins, ruler math, pagination algorithm, schema |
 | `src/core` | Editor factory, extensions, measure + paginate, paper rendering |
 | `src/ruler` | Vanilla ruler |
+| `src/toolbar` | Vanilla formatting toolbar (items, fonts, icons and labels are options) |
 | `src/element` | Web Component |
 | `src/react` | Thin React adapter |
 
@@ -85,11 +90,25 @@ npm run demo:html        # http://localhost:5173
 
 Rules: tests before "done"; keep the public API small; the Next.js demo consumes only the packed tarball.
 
+## Known limits
+
+- Paper is A4 only (`setLayout({ size: 'Letter' })` is forced back to A4).
+- A table row taller than one page cannot be split; its text overflows into the gap between pages.
+- Font sizes of 150 pt and above (the API allows 400 pt) can put a page break in the wrong place.
+- The invisible character U+200B that marks an in-paragraph page break shows up in the text layer of a printed PDF and in
+  `window.getSelection().toString()`. Copy and paste through the editor is clean.
+- Printed page counts were checked in headless Chromium on Linux only. Check a print of your own documents in your target browsers;
+  page breaks also depend on the fonts of the machine, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
+- Tested in Chromium only (not Firefox or Safari), and not with a real Thai input method on a phone.
+- Text composed by an input method inside the browser is not checked by the Thai input check.
+
 ## Fonts and test data
 
 The library does not bundle any font, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
 The test fixtures contain Thai-script sample text (a complex script without spaces between words) to exercise
-line breaking, justification and combining marks. It is stored as `\uXXXX` escapes, so every file in the repository is ASCII-only.
+line breaking, justification and combining marks. The fixtures store it as `\uXXXX` escapes; the Thai input tests and
+[docs/THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md) write Thai characters directly as examples.
+All other text in the repository is English.
 
 ## License
 

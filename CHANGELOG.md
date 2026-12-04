@@ -3,6 +3,27 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.6 - docs brought up to date, neutral wording (not yet published)
+
+- Docs: `README.md` now lists the toolbar, the `docs-designer-template/full` entry, the layers including `toolbar`, and a "Known limits" section;
+  `docs/USAGE.md` has a toolbar and ruler section, the `toolbar` attribute, the `full` entry, the React `toolbar` / `onModeChange` props and the
+  correct page number default (off); the Vue example uses `full`; `docs/ARCHITECTURE.md` and `docs/FONTS.md` cover the toolbar and the opt-in Google Fonts loading.
+- The README no longer claims every file is ASCII-only (the Thai input tests and `docs/THAI-INPUT.md` contain Thai example characters).
+- A comment in the published types pointed to a `docs-designer-template/toolbar` entry that does not exist; it now names the real export.
+- The changelog of 0.2.2 / 0.2.3 and one test group name no longer refer to another editor.
+
+## 0.2.5 - the web component registers itself in bundlers (not yet published)
+
+- Fixed: with Vite, webpack, Rollup or esbuild, `import 'docs-designer-template/element'` (the path advised for Vue, Svelte, Angular and Astro)
+  bundled nothing, so the `<docs-designer-template>` tag was never defined and no editor appeared. The registration lives in a shared
+  chunk that `sideEffects` in `package.json` did not list, so bundlers dropped it. `sideEffects` now covers `dist/element.*`, `dist/full.*`,
+  `dist/chunk-*` and the standalone file. Importing only the core (`createDocumentEditor`) still does not pull the web component in.
+  Named imports (`import { DocsDesignerTemplateElement } ...`), the standalone script and the React component were not affected.
+- `npm run test:pack` now bundles a bare `import 'docs-designer-template/element'` and `'.../full'` with esbuild from the installed tarball and
+  checks that the tag registration is in the bundle, and that a core-only import is not.
+- `demo/next-app/package-lock.json` is removed from the repository: it pinned the checksum of one packed tarball, so `npm install` in the demo failed
+  (EINTEGRITY) after every rebuild of the library. The file is already in that folder's `.gitignore`.
+
 ## 0.2.4 - Delete before Thai marks at a page break, no screenshots in the repo (not yet published)
 
 - Fixed: pressing Delete with the caret right before Thai tone marks or vowels that end exactly at an in-paragraph page break removed
@@ -29,7 +50,7 @@ Thai input sequence check (new, on by default)
 - Not checked: text a keyboard composes inside the browser before handing it over (some mobile keyboards).
 
 Ruler
-- Back to the 0.2.1 look: blue bar handles, 24 px thick top and side rulers, the original colours and ticks. The 0.2.2 look (green
+- Back to the 0.2.1 look: blue bar handles, 24 px thick top and side rulers, the 0.2.1 colours and ticks. The 0.2.2 look (green
   triangles, 32 px side ruler with a grey corner block, hairline mm scale) is gone; the value label while dragging, the 0.5 mm snap
   and the side ruler that stays on the page being worked on (0.2.2) stay.
 - The number 0 now stands at the margin, as in Word. The margin zone counts up towards the paper edge (2 1 | 0 1 2 3 ...) and the
@@ -44,10 +65,10 @@ Toolbar
 - The font size control shows only the number in pt (and its arrow). The "Aa" icon is gone, so `fontSize` is no longer an icon name
   (`IconName`, `ICON_NAMES`, the `icons` option); the toolbar item `fontSize` and its label are unchanged.
 
-## 0.2.2 - same behaviour as the original editor (not yet published)
+## 0.2.2 - word-processor parity pass: rulers, toolbar, pages (not yet published)
 
-Checked one by one against the editor this library is modelled on (rulers, toolbar, pages). Contract-specific things (variables,
-signatures, repeating rows, the flow gap grip, database-bound features) were left out on purpose.
+Rulers, toolbar and pages were checked one by one against how a desktop word processor behaves. Application-specific features
+(template variables, signatures, repeating rows, database-bound features) are out of scope for this library.
 
 Side ruler
 - The vertical ruler beside the paper no longer follows the scroll position. It stays next to the page being worked on: the page you
@@ -61,7 +82,7 @@ Rulers (`createRuler` and the element)
   `createRuler` still defaults to `cm`; pass `unit: 'mm'` for the same scale.
 - Margin handles are small green triangles (10 px) instead of blue bars; hovering a handle shows its value (as dragging and
   keyboard focus already did); the value reads `25.4 mm (1.00")` on the mm scale.
-- Dragging snaps to 0.5 mm (was 1 mm). Colours of the ruler, margin zones and border follow the original.
+- Dragging snaps to 0.5 mm (was 1 mm). Colours of the ruler, margin zones and border were tuned to those of a word processor.
 
 Toolbar
 - Bold, italic, underline, strikethrough, clear formatting, alignment, font and font size stay disabled until the person has put the
@@ -80,7 +101,7 @@ Toolbar
 
 Pages
 - Gap between pages is 1 cm (was 24 px); every page is a white sheet with a soft shadow on a light blue-grey workspace (`#f3f6fb`).
-- Text stops 3 mm above the bottom margin (like the original), so the last line of a page may move to the next page earlier than before.
+- Text stops 3 mm above the bottom margin (like a word processor), so the last line of a page may move to the next page earlier than before.
 - Page numbers are off by default (`showPageNumbers` / the `show-page-numbers` attribute turn them on), sit at the bottom right in
   10 pt and read `n / N`. New editor option `pageNumberFormat(page, total)` changes the text. They are printed too (Chromium: bottom
   right corner of the page margin; browsers without page margin boxes print without numbers).

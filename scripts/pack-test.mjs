@@ -51,6 +51,20 @@ try {
   assert(pkg.unpkg && pkg.jsdelivr, 'unpkg/jsdelivr fields missing')
   step('exports map ok')
 
+  // ---- 2b. a bundler must keep the tag registration ------------------------------------------------------------------
+  // `import 'docs-designer-template/element'` has no named import, so a bundler may only keep the code that registers the tag when
+  // package.json `sideEffects` covers the shared chunk it lives in (0.2.4 shipped without it: Vite / Rollup / esbuild bundled nothing).
+  const { build } = await import(pathToFileURL(join(root, 'node_modules/esbuild/lib/main.js')).href)
+  const bundled = async (name, source) => {
+    writeFileSync(join(app, `${name}.js`), source)
+    const result = await build({ entryPoints: [join(app, `${name}.js`)], bundle: true, write: false, format: 'esm', platform: 'browser', logLevel: 'error' })
+    return result.outputFiles[0].text
+  }
+  assert((await bundled('bare-element', "import 'docs-designer-template/element'\n")).includes('customElements.define'), "a bundle of a bare import of 'docs-designer-template/element' must register the tag (sideEffects)")
+  assert((await bundled('bare-full', "import 'docs-designer-template/full'\n")).includes('customElements.define'), "a bundle of a bare import of 'docs-designer-template/full' must register the tag")
+  assert(!(await bundled('core-only', "import { createDocumentEditor } from 'docs-designer-template'\nconsole.log(createDocumentEditor)\n")).includes('customElements.define'), 'importing only the core must not pull in the web component')
+  step('bundler keeps the tag registration (bare element / full import), core-only import stays free of it')
+
   // 'use client' must be the very first thing in the React entry (Next.js app router)
   for (const f of ['dist/react.js', 'dist/react.cjs']) assert(readFileSync(join(pkgDir, f), 'utf8').startsWith("'use client'"), `${f} must start with 'use client'`)
   for (const f of ['dist/index.js', 'dist/element.js']) assert(!readFileSync(join(pkgDir, f), 'utf8').startsWith("'use client'"), `${f} must not be a client module`)

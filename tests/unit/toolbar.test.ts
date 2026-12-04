@@ -418,7 +418,7 @@ describe('<docs-designer-template toolbar>', () => {
   })
 })
 
-describe('createToolbar: behaviour of the original editor', () => {
+describe('createToolbar: word-processor behaviour', () => {
   const twoSizes = {
     version: 'doc@1',
     layout: { size: 'A4', marginsMm: { top: 20, right: 20, bottom: 20, left: 20 }, lineHeight: 1.15 },

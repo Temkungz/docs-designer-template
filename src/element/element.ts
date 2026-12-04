@@ -210,7 +210,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
 
   /**
    * Options for the built-in toolbar (JavaScript property only, since fonts, icons and buttons are objects): `items`, `fonts`,
-   * `icons`, `labels`, `fontSizes`, `marginPresets` ... See `ToolbarOptions` in `docs-designer-template/toolbar`. Setting it
+   * `icons`, `labels`, `fontSizes`, `marginPresets` ... See `ToolbarOptions` (exported from `docs-designer-template`). Setting it
    * rebuilds the toolbar.
    */
   get toolbarOptions(): Record<string, unknown> | null {

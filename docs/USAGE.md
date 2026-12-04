@@ -17,7 +17,8 @@ Every example below can be copied and pasted as it is.
 7. [Vue 3](#7-vue-3)
 8. [Saving and loading the JSON with any backend](#8-saving-and-loading-the-json-with-any-backend)
 9. [Short API reference](#9-short-api-reference)
-10. [Common problems](#10-common-problems)
+10. [Toolbar and ruler](#10-toolbar-and-ruler)
+11. [Common problems](#11-common-problems)
 
 ---
 
@@ -26,7 +27,7 @@ Every example below can be copied and pasted as it is.
 | Your website is | Use | Needs a bundler (Vite/webpack)? |
 | --- | --- | --- |
 | HTML / PHP / Go template / Laravel Blade / Django template | the single file `docs-designer-template.global.js` + the `<docs-designer-template>` tag | **No** |
-| Vue, Svelte, Angular, Astro | `import 'docs-designer-template/element'`, then use the `<docs-designer-template>` tag | the one your project already has |
+| Vue, Svelte, Angular, Astro | `import 'docs-designer-template/full'` (tag + toolbar + ruler) or `import 'docs-designer-template/element'` (tag only), then use the `<docs-designer-template>` tag | the one your project already has |
 | React / Next.js | `import { DocsDesigner } from 'docs-designer-template/react'` | the one your project already has |
 | Plain JavaScript, no component | `import { createDocumentEditor } from 'docs-designer-template'` | the one your project already has |
 
@@ -92,7 +93,8 @@ Save it as `index.html` and open it through any web server (or see the full demo
 
 Read-only (no editing): `<docs-designer-template mode="view">` or `editor.mode = 'view'`.
 
-Show the ruler for adjusting the page margins (standalone file only): add the `ruler` attribute, `<docs-designer-template ruler>`.
+The standalone file also contains the toolbar and the ruler: add the `toolbar` and `ruler` attributes, `<docs-designer-template toolbar ruler>`
+(see [section 10](#10-toolbar-and-ruler)).
 
 ---
 
@@ -306,8 +308,10 @@ What the component takes care of for you:
 
 ## 7. Vue 3
 
-> **An honest note**: this example **has not been run in a real Vue app**. The behavior it relies on (setting `.value` as a property and listening to the `change` CustomEvent)
-> is checked by the automated test `tests/unit/element.test.ts`, section "Vue-style usage". Vue's `:value.prop` and `@change` compile to exactly those two actions.
+> **An honest note**: there is no Vue component in this package, you use the Web Component. The example below was built with Vue 3 and Vite
+> (the tag gets defined in the production build), but it has **not been tried by hand in a browser with a real Vue app**. The behavior it relies on
+> (setting `.value` as a property and listening to the `change` CustomEvent) is checked by the automated test `tests/unit/element.test.ts`,
+> section "Vue-style usage". Vue's `:value.prop` and `@change` compile to exactly those two actions.
 
 Tell Vue that `docs-designer-template` is a custom element (`vite.config.ts`):
 
@@ -322,7 +326,7 @@ export default {
 
 ```vue
 <script setup lang="ts">
-import 'docs-designer-template/element' // registers the <docs-designer-template> tag
+import 'docs-designer-template/full' // registers the <docs-designer-template> tag, the toolbar and the ruler
 import { ref, shallowRef } from 'vue'
 
 const props = defineProps<{ initial: object | null }>()
@@ -338,7 +342,7 @@ function onChange(e: Event) {
 
 <template>
   <!-- :value.prop = set as a property (not an attribute), which suits objects -->
-  <docs-designer-template :value.prop="props.initial" @change="onChange" @pageschange="pages = $event.detail" />
+  <docs-designer-template toolbar ruler :value.prop="props.initial" @change="onChange" @pageschange="pages = $event.detail" />
   <span>Pages: {{ pages }}</span>
   <button @click="emit('save', JSON.stringify(latest))">Save</button>
 </template>
@@ -418,8 +422,9 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `layout` (JSON string) | `layout` (set: `Partial<PageLayout>`, get: `PageLayout`) | Paper size, margins (mm) and line height. When set, it wins over the layout stored in the document at creation time. |
 | `mode="edit\|view"` | `mode` | `view` = read only. |
 | `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
-| `show-page-numbers="false"` | `showPageNumbers` | Hide the page numbers (shown by default). |
-| `ruler` | `ruler` | The margin ruler (included in the standalone file; with npm see below). |
+| `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). |
+| `ruler` | `ruler` | The margin ruler, top and beside the page (included in the standalone file and in `docs-designer-template/full`; otherwise see below). |
+| `toolbar` | `toolbar` | The formatting toolbar (same availability as `ruler`). Its options go into the property `toolbarOptions` (section 10). |
 | `ruler-unit="cm\|mm\|in\|pt"` | `rulerUnit` | The scale of the ruler. Default `cm`. The numbers count from the margin, like in a word processor. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 
@@ -429,17 +434,20 @@ Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole docum
 
 Lifecycle: removing the element from the DOM destroys the editor (no leaked listeners or `<style>`); putting it back creates a new editor from the latest content.
 
-Enable the ruler when you use npm (not the standalone file):
+Enable the ruler and the toolbar when you use npm: the easy way is `import 'docs-designer-template/full'`. To pick only what you want, import from
+`docs-designer-template/element` and register just those parts:
 
 ```js
-import { createRuler } from 'docs-designer-template'
-import { registerRuler } from 'docs-designer-template/element'
-registerRuler(createRuler) // then add the `ruler` attribute to the tag
+import { createRuler, createToolbar } from 'docs-designer-template'
+import { registerRuler, registerToolbar } from 'docs-designer-template/element'
+registerRuler(createRuler)     // then add the `ruler` attribute to the tag
+registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 ```
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `thaiInputCheck`, `extensions`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `thaiInputCheck`, `extensions`, `toolbar`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+(`toolbar` is `true` or the toolbar options of section 10. The React component has no ruler prop: the ruler is a separate piece, `createRuler`, that you mount yourself.)
 Ref: `getValue setValue getLayout setLayout getPageCount setEditable focus tiptap editor`
 
 ### `createDocumentEditor(options)` (no component)
@@ -452,7 +460,38 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 
 ---
 
-## 10. Common problems
+## 10. Toolbar and ruler
+
+Both are optional and separate from the editor: use the `toolbar` / `ruler` attributes, or leave them out and build your own controls on the editor API.
+
+**Toolbar.** Default buttons: font, font size, bold, italic, underline, strikethrough, clear formatting, align left / center / right / Thai distribute,
+line spacing, page margins, undo, redo, and a view / edit switch. Everything is an option, nothing is hard-coded:
+
+```js
+const el = document.querySelector('docs-designer-template')
+el.toolbarOptions = {
+  items: ['bold', 'italic', 'separator', 'alignLeft', 'alignCenter', 'alignRight', 'separator', 'undo', 'redo'], // pick and order the buttons
+  fonts: [...DocsDesignerTemplate.DEFAULT_FONTS, { label: 'My Font', family: '"My Font", sans-serif', source: 'custom', group: 'Brand' }],
+  fontSizes: [10, 12, 14, 18, 24],
+  labels: { bold: 'Bold' }, // every tooltip and menu text can be translated
+  icons: { bold: '<svg viewBox="0 0 24 24">...</svg>' }, // replace any icon with your own `<svg>`
+}
+```
+
+With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `lineSpacings`, `marginPresets`, `defaultFontSize`, custom
+buttons through `CustomToolbarItem`, and `webFonts`). In React: `<DocsDesigner toolbar={{ items: [...] }} />` or `toolbar` for the default one, and `onModeChange` for the view / edit switch.
+Without the standalone file you can also build it yourself: `createToolbar({ element, editor, ...options })`.
+
+No font file is shipped. The font menu only lists names; fonts that are not installed on the machine fall back to another font. Open fonts
+(Prompt, Kanit, Roboto ...) are fetched from Google Fonts only when you opt in with `webFonts: true` or `loadGoogleFonts(document, DEFAULT_FONTS)`, see [FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
+
+**Ruler.** A ruler above the paper and a vertical one beside the page you are working on (hidden in view mode and in print). The numbers start at 0 on the margin, like a word
+processor; drag the handles (or focus one and use the arrow keys) to change the page margins. `ruler-unit="cm|mm|in|pt"` chooses the scale (default `cm`).
+With plain JavaScript use `createRuler(options)` from `docs-designer-template`.
+
+---
+
+## 11. Common problems
 
 | Symptom | Cause / fix |
 | --- | --- |

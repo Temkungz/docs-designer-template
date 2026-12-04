@@ -10,6 +10,7 @@ The backend only stores JSON; it never runs this code.
 | spec | `src/spec` | no | units, page sizes, margins, ruler math, document JSON type, JSON load/save rules |
 | core | `src/core` | yes | Tiptap editor, extensions, pagination, paper rendering |
 | ruler | `src/ruler` | yes | draggable margin ruler (vanilla DOM) |
+| toolbar | `src/toolbar` | yes | formatting toolbar (vanilla DOM); items, fonts, icons and labels are options |
 | element | `src/element` | yes | `<docs-designer-template>` Web Component |
 | react | `src/react` | yes | thin React wrapper |
 
@@ -44,4 +45,7 @@ The decorations are not part of the document, so `getValue()` is never polluted 
 
 ## Public API
 
-See `src/core/types.ts` (`createDocumentEditor`, `DocumentEditor`) and `src/ruler` (`createRuler`).
+See `src/core/types.ts` (`createDocumentEditor`, `DocumentEditor`), `src/ruler` (`createRuler`) and `src/toolbar` (`createToolbar`, `ToolbarOptions`).
+
+The element and the toolbar/ruler know each other only through hooks (`registerRuler`, `registerToolbar`), so a project that imports only `docs-designer-template/element`
+stays free of both. `docs-designer-template/full` and the standalone file register all of it.

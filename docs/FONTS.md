@@ -9,6 +9,13 @@ The library **does not bundle any font** by default. The editor uses this CSS fa
 If none of these fonts is installed on the user's machine, the browser falls back to another font. **Glyph widths differ
 between fonts, so the page breaks fall in different places.**
 
+## The toolbar font menu
+
+The toolbar lists fonts by name (Thai and international groups, see `DEFAULT_FONTS`); choosing one only sets the CSS font stack, no file is downloaded.
+Open fonts such as Prompt, Kanit or Roboto are fetched from Google Fonts **only when your page opts in**: `createToolbar({ webFonts: true })` or
+`loadGoogleFonts(document, DEFAULT_FONTS)`. Without it those names fall back to another installed font. Replace or extend the list with the `fonts` option
+(`source: 'custom'` marks a font your page loads itself).
+
 ## Apps that need identical pages on every machine
 
 Load the font yourself with `@font-face` before you create the editor. The editor lays the document out again

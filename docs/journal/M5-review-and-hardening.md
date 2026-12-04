@@ -1,6 +1,6 @@
 # M5 - Independent review and polishing (review & hardening)
 
-> Status: done. `npm run test:all` passes (lint, typecheck, 223 unit tests, build, package check, 14 scripts in a real browser)
+> Status when M5 was written (version 0.1.0; later versions have more tests and specs): done. `npm run test:all` passes (lint, typecheck, 223 unit tests, build, package check, 14 scripts in a real browser)
 > and `npm run test:next-demo` passes (install from the tarball into a Next.js app, build, and open it in Chromium).
 
 ## 1. Why M5 exists
