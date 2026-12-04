@@ -186,6 +186,24 @@ describe('layout, page numbers, events', () => {
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
   })
 
+  it('print-only is on by default; print-only="false" turns it off and on again, keeping the content', () => {
+    const el = create()
+    el.value = doc('keep me')
+    document.body.append(el)
+    expect(el.printOnly).toBe(true)
+    expect(el.querySelector('.ddt-root')!.hasAttribute('data-ddt-print-only')).toBe(true)
+    el.setAttribute('print-only', 'false')
+    expect(el.printOnly).toBe(false)
+    expect(el.querySelector('.ddt-root')!.hasAttribute('data-ddt-print-only')).toBe(false)
+    expect(textOf(el.getValue())).toContain('keep me')
+    el.removeAttribute('print-only')
+    expect(el.printOnly).toBe(true)
+    expect(el.querySelector('.ddt-root')!.hasAttribute('data-ddt-print-only')).toBe(true)
+    el.printOnly = false
+    expect(el.querySelector('.ddt-root')!.hasAttribute('data-ddt-print-only')).toBe(false)
+    expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+  })
+
   it('fires ready once after connect', async () => {
     const el = create()
     const ready = vi.fn()
@@ -342,6 +360,19 @@ describe('thai-input-check of the element', () => {
       el.remove()
     }
     expect(results).toEqual(['strict', 'basic', false, false, 'strict'])
+  })
+
+  it('treats null and undefined as the default (strict); only false switches the check off', () => {
+    const el = create() as unknown as HTMLElement & { thaiInputCheck: unknown }
+    document.body.append(el)
+    el.thaiInputCheck = false
+    expect(el.thaiInputCheck).toBe(false)
+    el.thaiInputCheck = null
+    expect(el.thaiInputCheck).toBe('strict')
+    el.thaiInputCheck = false
+    el.thaiInputCheck = undefined
+    expect(el.thaiInputCheck).toBe('strict')
+    el.remove()
   })
 
   it('rebuilds the editor from its content when the mode changes at run time', () => {

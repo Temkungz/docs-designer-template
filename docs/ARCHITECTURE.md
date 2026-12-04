@@ -28,8 +28,9 @@ The backend only stores JSON; it never runs this code.
 Unlike a design that mirrors one editor per page, we keep **one** contenteditable so typing, selection,
 IME (Thai), undo/redo and copy/paste are all native and Word-like.
 
-1. The editor sits on a "paper strip": a CSS background that repeats `white page (A4 height)` + `grey gap`.
-   Its left/right padding are the page margins; the top padding is the top margin.
+1. The editor is one tall column. Its left/right padding are the page margins and its top padding is the top margin.
+   The white pages are drawn behind the text as absolutely positioned cards (`.ddt-pagecard`, one per page, A4 size, with a shadow),
+   and the grey gap between pages is the host background showing through.
 2. After every change, a plugin measures the laid-out document **without** page spacers (natural positions).
 3. A pure function (`spec/pagination`) walks the measured lines top to bottom and decides, greedily,
    where each page ends: a line that does not fit in the remaining page height moves to the next page.
@@ -38,8 +39,11 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
    right before the first line of the next page. Its height = rest of the current page + bottom margin + gap + top margin,
    so the next line lands exactly at the top of the next page's content area.
 5. Page count = breaks + 1. Page numbers are drawn as overlays.
-6. Printing: `print.css` turns every spacer into a real CSS page break (`break-after: page`), the
-   editor padding becomes `@page` margins, so the printed page boundaries equal the on-screen ones.
+6. Printing: every spacer becomes a real CSS page break (`break-after: page`) and the page margins become an `@page` rule
+   (`size: A4` plus the layout margins, built in `src/core/styles.ts`), so the printed page boundaries equal the on-screen ones.
+   Page numbers are printed through the margin boxes of the same `@page` rule.
+   With the `printOnly` option (default on) the root is marked `data-ddt-print-only` and one `@media print` block (`PRINT_ONLY_CSS`, `:has()` based)
+   hides every element that neither contains nor belongs to the editor, and resets the box styling of the elements that contain it.
 
 The decorations are not part of the document, so `getValue()` is never polluted by layout.
 

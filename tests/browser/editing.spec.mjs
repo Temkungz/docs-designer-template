@@ -63,6 +63,8 @@ await check('undo/redo work across pagination and restore the exact document', a
   await mount(doc)
   const before = JSON.stringify(await page.evaluate(() => window.ed.getValue().content))
   await page.evaluate(() => window.ed.focus())
+  // wait until the editing surface really owns the focus; typing right after focus() can lose the first keys under CPU load
+  await page.waitForFunction(() => !!document.activeElement && !!document.activeElement.closest('.ProseMirror'))
   await page.keyboard.press('Control+End')
   await page.keyboard.type('\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u0e17\u0e35\u0e48\u0e08\u0e30\u0e16\u0e39\u0e01\u0e22\u0e01\u0e40\u0e25\u0e34\u0e01', { delay: 0 })
   await settle()

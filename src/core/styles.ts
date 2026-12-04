@@ -1,5 +1,18 @@
 import type { PageLayout } from '../spec/index.js'
 
+/**
+ * `printOnly` (default on): when the page is printed, only the editor's pages come out. A root marked `data-ddt-print-only` keeps
+ * itself and the elements that contain it; everything else on the host page (header, side panels, the toolbar, other widgets) is
+ * not printed. The elements that contain the editor lose their own padding, border, size limits and clipping, so the pages start at
+ * the top-left corner of the paper and break exactly where they do on screen. Needs `:has()` (Chrome 105, Safari 15.4, Firefox 121);
+ * a browser without it ignores the rules and prints the whole page like before.
+ */
+export const PRINT_ONLY_CSS = `@media print{
+html:has([data-ddt-print-only]),html:has([data-ddt-print-only]) body{margin:0!important;padding:0!important;border:0!important;background:none!important;height:auto!important;min-height:0!important;overflow:visible!important}
+html:has([data-ddt-print-only]) body :not(:has([data-ddt-print-only])):not([data-ddt-print-only]):not([data-ddt-print-only] *){display:none!important}
+html:has([data-ddt-print-only]) body :has([data-ddt-print-only]){display:block!important;position:static!important;float:none!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:none!important;overflow:visible!important;transform:none!important;contain:none!important}
+}`
+
 export const BASE_CSS = `
 .ddt-root{position:relative;box-sizing:border-box;background:#f3f6fb;padding:24px 0;overflow:auto;display:flex}
 .ddt-root *,.ddt-root *::before,.ddt-root *::after{box-sizing:border-box}
@@ -32,6 +45,7 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-cards,.ddt-pagenum{display:none}
 }
+${PRINT_ONLY_CSS}
 `
 
 let injected = false

@@ -19,6 +19,11 @@ export interface DocsDesignerProps {
   /** Default false (like a word processor, numbers are opt-in). Changing it rebuilds the editor from its current content. */
   showPageNumbers?: boolean
   /**
+   * Printing outputs only the A4 pages, not the rest of the host page. Default true; `false` prints the whole page.
+   * Changing it rebuilds the editor from its current content.
+   */
+  printOnly?: boolean
+  /**
    * Thai input sequence check (WTT 2.0): refuses repeated or stacked tone marks and vowels. Default `'strict'`; `'basic'` is milder,
    * `false` turns it off. Changing it rebuilds the editor from its current content.
    */
@@ -65,14 +70,14 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = false, thaiInputCheck = 'strict' } = props
+  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict' } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const editorRef = useRef<DocumentEditor | null>(null)
   // Always the newest props, so callbacks changing identity never rebuilds the editor.
   const propsRef = useRef(props)
   propsRef.current = props
-  // Content to restore when the editor is rebuilt (StrictMode remount, `showPageNumbers` change).
+  // Content to restore when the editor is rebuilt (StrictMode remount, `showPageNumbers` / `printOnly` change).
   const snapshotRef = useRef<DocumentJson | null>(null)
   // The last value this component emitted through onChange (reference). Parents echo it back as `value`.
   const emittedRef = useRef<DocumentJson | null>(null)
@@ -110,6 +115,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       layout: initial.layout,
       editable: initial.editable ?? true,
       showPageNumbers,
+      printOnly,
       thaiInputCheck,
       extensions: initial.extensions,
       onChange: (value) => {
@@ -131,7 +137,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, thaiInputCheck])
+  }, [showPageNumbers, printOnly, thaiInputCheck])
 
   const { value, layout, editable } = props
 
@@ -174,7 +180,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       },
     })
     return () => toolbar.destroy()
-  }, [wantToolbar, showPageNumbers, thaiInputCheck])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiInputCheck])
 
   return createElement(
     Fragment,

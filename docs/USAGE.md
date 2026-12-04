@@ -45,7 +45,7 @@ After the package is published you can also load it from a CDN:
 <script src="https://cdn.jsdelivr.net/npm/docs-designer-template/dist/standalone/docs-designer-template.global.js"></script>
 ```
 
-> In production pin the version, for example `docs-designer-template@0.1.0`, instead of "always the latest".
+> In production pin the version, for example `docs-designer-template@<exact version>`, instead of "always the latest".
 
 ---
 
@@ -423,6 +423,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `mode="edit\|view"` | `mode` | `view` = read only. |
 | `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
 | `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). |
+| `print-only="false"` | `printOnly` (default `true`) | Printing (Ctrl+P) outputs only the A4 pages of this editor, not the rest of your page. `print-only="false"` prints the whole page instead. See "Printing" in section 10. |
 | `ruler` | `ruler` | The margin ruler, top and beside the page (included in the standalone file and in `docs-designer-template/full`; otherwise see below). |
 | `toolbar` | `toolbar` | The formatting toolbar (same availability as `ruler`). Its options go into the property `toolbarOptions` (section 10). |
 | `ruler-unit="cm\|mm\|in\|pt"` | `rulerUnit` | The scale of the ruler. Default `cm`. The numbers count from the margin, like in a word processor. |
@@ -446,7 +447,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `thaiInputCheck`, `extensions`, `toolbar`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. The React component has no ruler prop: the ruler is a separate piece, `createRuler`, that you mount yourself.)
 Ref: `getValue setValue getLayout setLayout getPageCount setEditable focus tiptap editor`
 
@@ -489,6 +490,14 @@ No font file is shipped. The font menu only lists names; fonts that are not inst
 processor; drag the handles (or focus one and use the arrow keys) to change the page margins. `ruler-unit="cm|mm|in|pt"` chooses the scale (default `cm`).
 With plain JavaScript use `createRuler(options)` from `docs-designer-template`.
 
+**Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the A4 pages come out. Your header, side panels, buttons, the toolbar and
+the ruler are left out, even though they are on the same web page. Behind the scenes the library hides everything that is not the editor (or a box that contains it) and removes
+the padding, border, size limit and clipping of the boxes around it, so the pages start at the corner of the paper and break exactly where they break on screen.
+It is on by default. To switch it off and print the whole web page (the pages still break like on screen), set `print-only="false"` on the tag, `printOnly: false` in
+`createDocumentEditor`, or `printOnly={false}` on `<DocsDesigner>`. Then style the rest of the page yourself with `@media print { ... }`.
+If a page has several editors with this switch on, they all print, one after the other, and nothing else does.
+It needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121 or newer); an older browser prints the whole web page.
+
 ---
 
 ## 11. Common problems
@@ -499,6 +508,7 @@ With plain JavaScript use `createRuler(options)` from `docs-designer-template`.
 | Next.js says `window is not defined` | Do not import it in a server component. Use `dynamic(..., { ssr: false })` in a client component as in section 5. |
 | Page breaks differ from another person's machine | Different fonts have different glyph widths, see `docs/FONTS.md` (load the font with `@font-face` in the **normal** page, not in a Shadow DOM; this is why our element uses the light DOM). |
 | Printing or saving to PDF gives different pages | Use `window.print()` on the page that contains the editor. The library ships print CSS (margins = `@page`, page breaks = real page breaks). |
+| Printing also prints my header, side panel or buttons | Update to 0.2.7 or newer: only the pages are printed by default now (see "Printing" in section 10). If you set `print-only="false"` / `printOnly: false`, the whole page is printed on purpose. A browser older than Chrome 105 / Safari 15.4 / Firefox 121 cannot hide the rest of the page. |
 | The caret jumps while typing (React) | Do not call `ref.setValue()` every time `onChange` fires. Let the `value` prop handle it, or do not bind `value` at all. |
 | You use a CSP (Content-Security-Policy) | The library injects `<style>` elements into the page. Allow `style-src 'unsafe-inline'` or use a nonce (there is no nonce option yet in v0). |
 | TypeScript says `toggleBold` does not exist | Add `import '@tiptap/starter-kit'` to your project to load the command types, or cast at that one spot. |

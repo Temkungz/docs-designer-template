@@ -16,6 +16,12 @@ export interface DocumentEditorOptions {
   showPageNumbers?: boolean
   /** The text of a page number. Default `n / N` (for example `2 / 5`). */
   pageNumberFormat?: (page: number, total: number) => string
+  /**
+   * Printing (Ctrl+P, `window.print()`) outputs only the A4 pages of this editor, even when the host page has a header, side panels or
+   * other widgets around it. Default true. Set false to print the whole host page (the pages keep their A4 breaks) and style it
+   * yourself with `@media print`. Needs `:has()` support (Chrome 105+, Safari 15.4+, Firefox 121+); older browsers print the whole page.
+   */
+  printOnly?: boolean
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
   /**

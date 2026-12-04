@@ -30,6 +30,30 @@ const mount = (value?: DocumentJson) => {
   return editor
 }
 
+describe('print only the pages', () => {
+  it('the editor root is marked by default and the print rules hide the rest of the host page only when a marked root exists', async () => {
+    const element = document.createElement('div')
+    document.body.append(element)
+    const editor = createDocumentEditor({ element })
+    mounted.push(editor)
+    expect(element.querySelector('.ddt-root')?.hasAttribute('data-ddt-print-only')).toBe(true)
+    const { BASE_CSS, PRINT_ONLY_CSS } = await import('../../src/core/styles.js')
+    expect(BASE_CSS).toContain(PRINT_ONLY_CSS)
+    // every rule that hides or resets something starts from a page that has a marked root: an editor with printOnly:false must leave the page alone
+    const rules = PRINT_ONLY_CSS.split('\n').filter((l) => l.includes('{') && !l.startsWith('@media'))
+    expect(rules.length).toBe(3)
+    for (const rule of rules) expect(rule.startsWith('html:has([data-ddt-print-only])')).toBe(true)
+  })
+
+  it('printOnly: false leaves the root unmarked', () => {
+    const element = document.createElement('div')
+    document.body.append(element)
+    const editor = createDocumentEditor({ element, printOnly: false })
+    mounted.push(editor)
+    expect(element.querySelector('.ddt-root')?.hasAttribute('data-ddt-print-only')).toBe(false)
+  })
+})
+
 describe('empty text nodes', () => {
   it('are dropped instead of making the editor discard the whole document', () => {
     const doc = mk([p(t('\u0e01\u0e48\u0e2d\u0e19')), p(t(''), t('\u0e01\u0e25\u0e32\u0e07')), p(t('\u0e2b\u0e25\u0e31\u0e07'))])

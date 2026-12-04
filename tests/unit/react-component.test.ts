@@ -113,6 +113,21 @@ describe('DocsDesigner', () => {
   })
 })
 
+describe('DocsDesigner printOnly prop', () => {
+  it('is on by default and rebuilds the editor (keeping the content) when changed', async () => {
+    const ref = createRef<DocsDesignerHandle>()
+    await render(createElement(DocsDesigner, { ref }))
+    expect(container.querySelector('.ddt-root')?.hasAttribute('data-ddt-print-only')).toBe(true)
+    await act(async () => {
+      ref.current?.tiptap?.commands.insertContent('kept')
+    })
+    await render(createElement(DocsDesigner, { ref, printOnly: false }))
+    expect(container.querySelector('.ddt-root')?.hasAttribute('data-ddt-print-only')).toBe(false)
+    expect(JSON.stringify(ref.current?.getValue())).toContain('kept')
+    expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+  })
+})
+
 describe('DocsDesigner toolbar prop', () => {
   it('shows the toolbar above the page, keeps one editor, and follows the editable prop', async () => {
     await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), toolbar: true, className: 'c' })))

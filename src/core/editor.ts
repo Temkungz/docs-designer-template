@@ -39,6 +39,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   let pageCount = 1
   let destroyed = false
   const showPageNumbers = options.showPageNumbers ?? false
+  const printOnly = options.printOnly ?? true
   const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
 
@@ -46,6 +47,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const root = doc.createElement('div')
   root.className = 'ddt-root'
   root.setAttribute('data-ddt-id', id)
+  if (printOnly) root.setAttribute('data-ddt-print-only', '')
   const paper = doc.createElement('div')
   paper.className = 'ddt-paper'
   const host = doc.createElement('div')

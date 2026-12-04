@@ -47,7 +47,8 @@ function parseJsonAttr(name: string, text: string | null): unknown {
  *
  * Light DOM on purpose (no Shadow DOM): print CSS, page breaks and web fonts must reach the editor.
  * Attributes: `value` (JSON string), `layout` (JSON string), `mode` (`edit` | `view`), `editable` (`"false"` = view),
- * `show-page-numbers` (boolean, off by default; shows `n / N` at the foot of every page), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `toolbar` (boolean),
+ * `show-page-numbers` (boolean, off by default; shows `n / N` at the foot of every page),
+ * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the A4 pages), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `toolbar` (boolean),
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
  */
@@ -71,7 +72,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit']
   }
 
   private _editor: DocumentEditor | null = null
@@ -90,6 +91,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _pendingLayout: Partial<PageLayout> | undefined
   private _editable = true
   private _showPageNumbers = false
+  private _printOnly = true
   private _thaiInputCheck: false | ThaiInputMode = 'strict'
   private _wantRuler = false
   private _rulerUnit: RulerUnit = 'cm'
@@ -156,12 +158,30 @@ export class DocsDesignerTemplateElement extends BaseElement {
     }
   }
 
+  /** Print only the A4 pages of this editor, not the rest of the host page. Default true. Changing it rebuilds the editor from its content. */
+  get printOnly(): boolean {
+    return this._printOnly
+  }
+  set printOnly(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._printOnly) return
+    this._printOnly = flag
+    if (this._editor) {
+      this._pendingValue = this._editor.getValue()
+      this._pendingLayout = undefined
+      this._destroyEditor()
+      this._createEditor()
+    }
+  }
+
   /** The Thai input sequence check: `'strict'` (default), `'basic'` or `false` (off). Changing it rebuilds the editor from its content. */
   get thaiInputCheck(): false | ThaiInputMode {
     return this._thaiInputCheck
   }
   set thaiInputCheck(next: false | ThaiInputMode | null | undefined) {
-    const mode: false | ThaiInputMode = next === false || next === null ? false : next === 'basic' ? 'basic' : 'strict'
+    // `false` is the only value that switches the check off; null / undefined fall back to the default ('strict'),
+    // the same as removing the attribute.
+    const mode: false | ThaiInputMode = next === false ? false : next === 'basic' ? 'basic' : 'strict'
     if (mode === this._thaiInputCheck) return
     this._thaiInputCheck = mode
     if (this._editor) {
@@ -277,6 +297,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('mode')
     this._upgradeProperty('editable')
     this._upgradeProperty('showPageNumbers')
+    this._upgradeProperty('printOnly')
     this._upgradeProperty('thaiInputCheck')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('ruler')
@@ -315,6 +336,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'show-page-numbers':
         this.showPageNumbers = next !== null && !isFalse(next)
+        break
+      case 'print-only':
+        this.printOnly = next === null || !isFalse(next)
         break
       case 'thai-input-check':
         this.thaiInputCheck = next === null ? 'strict' : isFalse(next) || next === 'off' ? false : next === 'basic' ? 'basic' : 'strict'
@@ -395,6 +419,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       layout: this._pendingLayout,
       editable: this._editable,
       showPageNumbers: this._showPageNumbers,
+      printOnly: this._printOnly,
       thaiInputCheck: this._thaiInputCheck,
       onChange: (value) => this._emit('change', value),
       onLayoutChange: (layout) => {

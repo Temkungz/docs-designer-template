@@ -70,6 +70,15 @@ describe('toEditorContent / fromEditorContent', () => {
     ])
   })
 
+  it('keeps only the first mark of each type so the editor schema accepts the text', () => {
+    const input = doc({
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'dup', marks: [{ type: 'bold' }, { type: 'italic' }, { type: 'bold' }] }],
+    })
+    const out = toEditorContent(input)
+    expect(out.content?.[0]?.content?.[0]?.marks).toEqual([{ type: 'bold' }, { type: 'italic' }])
+  })
+
   it('treats a node without a string type as unknown', () => {
     const input = doc({ attrs: { weird: true } }, { type: 'paragraph', content: [{ text: 'no type' }] })
     const out = toEditorContent(input)

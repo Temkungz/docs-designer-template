@@ -160,12 +160,6 @@ SOFTWARE.
 (no license file shipped; see package.json)
 ```
 
-## @tiptap/extension-text-align@2.27.3 (MIT)
-
-```
-(no license file shipped; see package.json)
-```
-
 ## @tiptap/extension-text-style@2.27.3 (MIT)
 
 ```

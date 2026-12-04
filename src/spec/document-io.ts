@@ -109,7 +109,13 @@ function convert(node: JsonNode, inInlineContext: boolean, depth: number): JsonN
   const out: JsonNode = { ...cloneShallowWithoutChildren(node) }
 
   if (type === 'text' && Array.isArray(node.marks)) {
-    const marks = node.marks.filter((m) => isPlainObject(m) && typeof m.type === 'string' && KNOWN_MARK_TYPES.has(m.type))
+    // Unknown marks are dropped; a second mark of the same type is dropped too (the editor schema allows one per type).
+    const seen = new Set<string>()
+    const marks = node.marks.filter((m) => {
+      if (!isPlainObject(m) || typeof m.type !== 'string' || !KNOWN_MARK_TYPES.has(m.type) || seen.has(m.type)) return false
+      seen.add(m.type)
+      return true
+    })
     if (marks.length > 0) out.marks = cloneJson(marks)
     else delete out.marks
   }

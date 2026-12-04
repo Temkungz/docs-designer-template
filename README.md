@@ -97,6 +97,7 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 - Font sizes of 150 pt and above (the API allows 400 pt) can put a page break in the wrong place.
 - The invisible character U+200B that marks an in-paragraph page break shows up in the text layer of a printed PDF and in
   `window.getSelection().toString()`. Copy and paste through the editor is clean.
+- Printing outputs only the A4 pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
 - Printed page counts were checked in headless Chromium on Linux only. Check a print of your own documents in your target browsers;
   page breaks also depend on the fonts of the machine, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
 - Tested in Chromium only (not Firefox or Safari), and not with a real Thai input method on a phone.

@@ -3,6 +3,36 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.8 - full audit fixes (not yet published)
+
+- Fixed: a document whose text carries two marks of the same type (for example two `bold` entries on one text node) made `setValue()` throw,
+  and the initial value was loaded in an invalid state. The loader now keeps the first mark of each type, the same way it already drops unknown marks.
+- Fixed: `thaiInputCheck = null` or `undefined` on the element switched the check off, while removing the attribute turned it back to `strict`.
+  Now only `false` switches it off; `null` and `undefined` mean the default (`strict`).
+- Removed the unused dependency `@tiptap/extension-text-align` (the alignment extension is the library's own `ParagraphAlignment`), so
+  installing the package no longer downloads it; `THIRD_PARTY_LICENSES.md` was regenerated without it.
+- Tests: a unit test for each fix; the browser test "undo/redo work across pagination..." waits until the editing surface owns the focus before typing
+  (it failed now and then under CPU load).
+- Docs: `docs/ARCHITECTURE.md` now describes the page cards (`.ddt-pagecard`) and the real printing rule (`@page` in `src/core/styles.ts`) instead of the old
+  "paper strip" and `print.css`; the pin-the-version note in `docs/USAGE.md` no longer names an old version.
+
+## 0.2.7 - printing outputs only the pages (not yet published)
+
+- Fixed: printing a web page that contains the editor printed everything on that page (header, side panels, the Save JSON box, the
+  toolbar and the ruler) mixed with the pages, so a document of one A4 page came out as a page of unrelated boxes. Now only the A4
+  pages print. The editor root is marked `data-ddt-print-only`, and a new `@media print` block hides every element that neither contains nor
+  belongs to the editor. The elements that contain the editor lose their padding, margin, border, size limits, clipping and
+  position when printing, so the pages start at the corner of the paper and break where they do on screen (a framed card
+  around the editor no longer pushes the first page down or clips the later ones).
+- New switch `printOnly` (default `true`): editor option `printOnly`, element attribute `print-only="false"` (property `printOnly`),
+  React prop `printOnly`. Turning it off prints the whole web page like before. Changing it at runtime rebuilds the editor from its
+  content, like `showPageNumbers`. The CSS (`PRINT_ONLY_CSS`) is part of the base styles.
+- With several editors on one page, all those with the switch on are printed, in page order.
+- Needs `:has()` (Chrome 105, Safari 15.4, Firefox 121); an older browser ignores the rules and prints the whole page as before.
+- Tests: `tests/browser/print-only.spec.mjs` prints a page with a header, side panel, framed card and footer panel to PDF and checks the
+  text; unit tests for the option, the attribute and the React prop.
+- Docs: "Printing" in `docs/USAGE.md`, attribute table, React props, troubleshooting row, `docs/ARCHITECTURE.md`, README known limits.
+
 ## 0.2.6 - docs brought up to date, neutral wording (not yet published)
 
 - Docs: `README.md` now lists the toolbar, the `docs-designer-template/full` entry, the layers including `toolbar`, and a "Known limits" section;
