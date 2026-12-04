@@ -1,9 +1,9 @@
 import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerUnit, type DocumentJson, type PageLayout, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
 import { createSideRuler, type SideRuler } from './side-ruler.js'
 import { createRulerImpl, onRulerRegistered, type RulerHookInstance } from './ruler-hook.js'
-import { createToolbarImpl, onToolbarRegistered, type ToolbarHookInstance } from './toolbar-hook.js'
+import { createToolbarImpl, onToolbarRegistered, type ElementToolbarOptions, type ToolbarHookInstance } from './toolbar-hook.js'
 
 export type DocsDesignerMode = 'edit' | 'view'
 
@@ -48,7 +48,7 @@ function parseJsonAttr(name: string, text: string | null): unknown {
  * Light DOM on purpose (no Shadow DOM): print CSS, page breaks and web fonts must reach the editor.
  * Attributes: `value` (JSON string), `layout` (JSON string), `mode` (`edit` | `view`), `editable` (`"false"` = view),
  * `show-page-numbers` (boolean, off by default; shows `n / N` at the foot of every page),
- * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the A4 pages), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `toolbar` (boolean),
+ * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the A4 pages), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `ruler-parts` (`both` (default) | `top` | `side`: which rulers `ruler` shows), `toolbar` (boolean),
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
  */
@@ -72,7 +72,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit', 'ruler-parts']
   }
 
   private _editor: DocumentEditor | null = null
@@ -95,8 +95,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _thaiInputCheck: false | ThaiInputMode = 'strict'
   private _wantRuler = false
   private _rulerUnit: RulerUnit = 'cm'
+  private _rulerParts: RulerParts = 'both'
   private _wantToolbar = false
-  private _toolbarOptions: Record<string, unknown> | null = null
+  private _toolbarOptions: ElementToolbarOptions | null = null
   private _pages = 1
   private _lastPagesEvent = -1
   private _connected = false
@@ -208,6 +209,17 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._syncRuler()
   }
 
+  /** Which rulers `ruler` shows: `'both'` (default), `'top'` (only the one above the page) or `'side'` (only the one beside the page). */
+  get rulerParts(): RulerParts {
+    return this._rulerParts
+  }
+  set rulerParts(next: RulerParts | null | undefined) {
+    const parts = normalizeRulerParts(next)
+    if (parts === this._rulerParts) return
+    this._rulerParts = parts
+    this._syncRuler()
+  }
+
   /** Reflects the boolean attribute `ruler`. Has an effect only when a ruler implementation was registered. */
   get ruler(): boolean {
     return this._wantRuler
@@ -233,10 +245,10 @@ export class DocsDesignerTemplateElement extends BaseElement {
    * `icons`, `labels`, `fontSizes`, `marginPresets` ... See `ToolbarOptions` (exported from `docs-designer-template`). Setting it
    * rebuilds the toolbar.
    */
-  get toolbarOptions(): Record<string, unknown> | null {
+  get toolbarOptions(): ElementToolbarOptions | null {
     return this._toolbarOptions
   }
-  set toolbarOptions(next: Record<string, unknown> | null) {
+  set toolbarOptions(next: ElementToolbarOptions | null) {
     this._toolbarOptions = next && typeof next === 'object' ? next : null
     this._toolbar?.destroy()
     this._toolbar = null
@@ -300,6 +312,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('printOnly')
     this._upgradeProperty('thaiInputCheck')
     this._upgradeProperty('rulerUnit')
+    this._upgradeProperty('rulerParts')
     this._upgradeProperty('ruler')
     this._upgradeProperty('toolbarOptions')
     this._upgradeProperty('toolbar')
@@ -345,6 +358,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'ruler-unit':
         this.rulerUnit = normalizeRulerUnit(next)
+        break
+      case 'ruler-parts':
+        this.rulerParts = normalizeRulerParts(next)
         break
       case 'ruler':
         this._wantRuler = next !== null && !isFalse(next)
@@ -501,23 +517,34 @@ export class DocsDesignerTemplateElement extends BaseElement {
       host.style.display = 'none'
       return
     }
-    if (this._ruler) {
+    const wantTop = this._rulerParts !== 'side'
+    const wantSide = this._rulerParts !== 'top'
+    // The horizontal ruler, above the page.
+    if (!wantTop) {
+      this._ruler?.destroy()
+      this._ruler = null
+      host.style.display = 'none'
+    } else if (this._ruler) {
       this._ruler.setLayout(editor.getLayout())
-      this._sideRuler?.update()
-      return
+    } else {
+      host.style.display = 'flex'
+      this._ruler = factory({
+        element: host,
+        orientation: 'horizontal',
+        unit: this._rulerUnit,
+        layout: editor.getLayout(),
+        onMarginsChange: (marginsMm) => {
+          this._editor?.setLayout({ marginsMm })
+        },
+      })
     }
-    host.style.display = 'flex'
-    this._ruler = factory({
-      element: host,
-      orientation: 'horizontal',
-      unit: this._rulerUnit,
-      layout: editor.getLayout(),
-      onMarginsChange: (marginsMm) => {
-        this._editor?.setLayout({ marginsMm })
-      },
-    })
     // The vertical ruler beside the page that holds the caret (top and bottom margins).
-    if (this._body) {
+    if (!wantSide) {
+      this._sideRuler?.destroy()
+      this._sideRuler = null
+    } else if (this._sideRuler) {
+      this._sideRuler.update()
+    } else if (this._body) {
       this._sideRuler = createSideRuler({
         editor,
         body: this._body,

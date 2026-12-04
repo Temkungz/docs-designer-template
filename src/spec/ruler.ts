@@ -37,6 +37,18 @@ export const MM_PER_POINT = MM_PER_INCH / 72
 export function normalizeRulerUnit(value: unknown): RulerUnit {
   return RULER_UNITS.includes(value as RulerUnit) ? (value as RulerUnit) : 'cm'
 }
+
+/**
+ * Which rulers a host shows: `both` (default) = the horizontal ruler above the page and the vertical ruler beside the
+ * page, `top` = only the horizontal one, `side` = only the vertical one.
+ */
+export type RulerParts = 'both' | 'top' | 'side'
+export const RULER_PARTS: readonly RulerParts[] = ['both', 'top', 'side']
+
+/** Anything that is not a known value becomes `both`. */
+export function normalizeRulerParts(value: unknown): RulerParts {
+  return RULER_PARTS.includes(value as RulerParts) ? (value as RulerParts) : 'both'
+}
 export type RulerAxis = 'horizontal' | 'vertical'
 export type MarginEdge = 'left' | 'right' | 'top' | 'bottom'
 

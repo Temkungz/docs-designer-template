@@ -16,9 +16,13 @@ let root
 function App({ initial }) {
   const [value, setValue] = useState(initial)
   const [editable, setEditable] = useState(true)
+  const [ruler, setRuler] = useState(false)
+  const [rulerParts, setRulerParts] = useState('both')
   log.renders++
   window.__setValue = setValue
   window.__setEditable = setEditable
+  window.__setRuler = setRuler
+  window.__setRulerParts = setRulerParts
   return (
     <div>
       <DocsDesigner
@@ -27,6 +31,8 @@ function App({ initial }) {
         style={{ minHeight: 300 }}
         value={value}
         editable={editable}
+        ruler={ruler}
+        rulerParts={rulerParts}
         onChange={(v) => { log.change++; setValue(v) }}
         onPagesChange={(n) => log.pages.push(n)}
         onLayoutChange={() => log.layout++}
@@ -128,6 +134,48 @@ await check('onPagesChange reports the page count', async () => {
   const out = await page.evaluate(() => ({ pages: window.__log.pages, count: window.__handle.getPageCount() }))
   assert.ok(out.count >= 3)
   assert.equal(out.pages.at(-1), out.count)
+})
+
+await check('ruler prop: top ruler as wide as the page, side ruler as tall as a page, rulerParts and view mode switch them', async () => {
+  const measure = () =>
+    page.evaluate(() => {
+      const top = document.querySelector('.ddt-ruler--horizontal')
+      const rail = document.querySelector('.ddt-paper > .ddt-element-vrail .ddt-ruler--vertical')
+      const paper = document.querySelector('.ddt-paper')
+      return {
+        top: top ? Math.round(top.getBoundingClientRect().width) : null,
+        side: rail ? Math.round(rail.getBoundingClientRect().height) : null,
+        paperWidth: paper ? Math.round(paper.getBoundingClientRect().width) : null,
+      }
+    })
+  assert.deepEqual(await measure(), { top: null, side: null, paperWidth: (await measure()).paperWidth })
+  await page.evaluate(() => window.__setRuler(true))
+  await settle()
+  const both = await measure()
+  assert.ok(Math.abs(both.top - both.paperWidth) <= 2, `top ruler ${both.top} vs paper ${both.paperWidth}`)
+  assert.ok(Math.abs(both.side - 1123) <= 2, `side ruler ${both.side}`)
+  await page.evaluate(() => window.__setRulerParts('top'))
+  await settle()
+  assert.equal((await measure()).side, null)
+  assert.notEqual((await measure()).top, null)
+  await page.evaluate(() => window.__setRulerParts('side'))
+  await settle()
+  assert.equal((await measure()).top, null)
+  assert.notEqual((await measure()).side, null)
+  await page.evaluate(() => window.__setRulerParts('both'))
+  await page.evaluate(() => window.__setEditable(false))
+  await settle()
+  assert.deepEqual(await page.evaluate(() => document.querySelectorAll('.ddt-ruler, .ddt-element-vrail').length), 0)
+  await page.evaluate(() => window.__setEditable(true))
+  await settle()
+  const before = await page.evaluate(() => window.__handle.getLayout().marginsMm.top)
+  await page.focus('.ddt-element-vrail [aria-label="Top margin"]')
+  await page.keyboard.press('ArrowDown')
+  await settle()
+  assert.ok((await page.evaluate(() => window.__handle.getLayout().marginsMm.top)) > before)
+  await page.evaluate(() => window.__setRuler(false))
+  await settle()
+  assert.equal(await page.evaluate(() => document.querySelectorAll('.ddt-ruler, .ddt-element-vrail').length), 0)
 })
 
 await check('unmount removes the editor DOM and the <style data-ddt-print> from <head>', async () => {

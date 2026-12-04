@@ -1,6 +1,6 @@
 // Shared helpers for browser tests: bundles src/ with esbuild, launches headless Chromium.
 import { build } from 'esbuild'
-import { chromium } from 'playwright'
+import { chromium, firefox, webkit } from 'playwright'
 import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -30,7 +30,16 @@ export function chromiumPath() {
   return candidates.find((p) => existsSync(p))
 }
 
+/**
+ * Which engine the browser specs run in: `DDT_BROWSER=chromium` (default), `firefox` or `webkit` (install them with
+ * `npx playwright install firefox webkit`). Chromium stays the reference engine; the others are a smoke run.
+ */
+export const browserName = process.env.DDT_BROWSER || 'chromium'
+
 export async function launch() {
+  if (browserName === 'firefox') return firefox.launch()
+  if (browserName === 'webkit') return webkit.launch()
+  if (browserName !== 'chromium') throw new Error(`Unknown DDT_BROWSER "${browserName}" (use chromium, firefox or webkit)`)
   const executablePath = chromiumPath()
   return chromium.launch({ executablePath, args: ['--no-sandbox'] })
 }

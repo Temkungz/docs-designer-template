@@ -6,7 +6,7 @@ export type { DocsDesignerMode, DocsDesignerEventMap } from './element.js'
 export { registerRuler } from './ruler-hook.js'
 export type { RulerFactory, RulerHookOptions, RulerHookInstance } from './ruler-hook.js'
 export { registerToolbar } from './toolbar-hook.js'
-export type { ToolbarFactory, ToolbarHookOptions, ToolbarHookInstance } from './toolbar-hook.js'
+export type { ToolbarFactory, ToolbarHookOptions, ToolbarHookInstance, ElementToolbarOptions } from './toolbar-hook.js'
 
 // Importing this entry registers <docs-designer-template> (a no-op on the server).
 defineDocsDesignerTemplate()

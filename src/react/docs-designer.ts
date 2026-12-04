@@ -1,9 +1,11 @@
-import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, useRef } from 'react'
+import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
 import type { AnyExtension, Editor } from '@tiptap/core'
 import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, type DocumentJson, type PageLayout, type ThaiInputMode } from '../spec/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
+import { createRuler } from '../ruler/index.js'
+import { createSideRuler, type SideRuler } from '../element/side-ruler.js'
 import { createToolbar, type ToolbarMode, type ToolbarOptions } from '../toolbar/index.js'
 
 export interface DocsDesignerProps {
@@ -35,6 +37,15 @@ export interface DocsDesignerProps {
    * labels (see `ToolbarOptions`; `element`, `editor` and `onModeChange` are set by the component).
    */
   toolbar?: boolean | Omit<ToolbarOptions, 'element' | 'editor' | 'onModeChange'>
+  /**
+   * Show the margin rulers: one above the page and one beside it, both draggable to change the page margins. Default false.
+   * They are shown while the document is editable and hidden in view mode. Turn the pieces on separately with `rulerParts`.
+   */
+  ruler?: boolean
+  /** The scale of the rulers: `'cm'` (default), `'mm'`, `'in'` or `'pt'`. Zero stands at the margin. */
+  rulerUnit?: RulerUnit
+  /** Which rulers `ruler` shows: `'both'` (default), `'top'` (only the one above the page) or `'side'` (only the one beside the page). */
+  rulerParts?: RulerParts
   /** Called when the user presses the view / edit switch of the toolbar. The component also applies the mode to the editor. */
   onModeChange?: (mode: ToolbarMode) => void
   onChange?: (value: DocumentJson) => void
@@ -60,6 +71,17 @@ export interface DocsDesignerHandle {
   readonly editor: DocumentEditor | null
 }
 
+/** The side ruler hides in print; the element does the same with the style of its own host (src/element). */
+const RAIL_PRINT_STYLE = '@media print{.ddt-element-vrail{display:none}}'
+
+function ensureRailPrintStyle(doc: Document): void {
+  if (doc.head.querySelector('style[data-ddt-react-rail]')) return
+  const style = doc.createElement('style')
+  style.setAttribute('data-ddt-react-rail', '')
+  style.textContent = RAIL_PRINT_STYLE
+  doc.head.appendChild(style)
+}
+
 const emptyDocument = (layout?: Partial<PageLayout>): DocumentJson => ({
   version: DOCUMENT_VERSION,
   layout: normalizeLayout(layout),
@@ -73,6 +95,11 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict' } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
+  const rulerHostRef = useRef<HTMLDivElement | null>(null)
+  const rulerRef = useRef<{ setLayout(layout: PageLayout): void; destroy(): void } | null>(null)
+  const sideRulerRef = useRef<SideRuler | null>(null)
+  // The rulers belong to edit mode. The toolbar's view / edit switch changes the mode without touching the `editable` prop, so it is state.
+  const [editableNow, setEditableNow] = useState(props.editable ?? true)
   const editorRef = useRef<DocumentEditor | null>(null)
   // Always the newest props, so callbacks changing identity never rebuilds the editor.
   const propsRef = useRef(props)
@@ -91,7 +118,10 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout({ ...(propsRef.current.value?.layout ?? {}), ...(propsRef.current.layout ?? {}) }),
       setLayout: (patch) => editorRef.current?.setLayout(patch),
       getPageCount: () => editorRef.current?.getPageCount() ?? 1,
-      setEditable: (editable) => editorRef.current?.setEditable(editable),
+      setEditable: (editable) => {
+        editorRef.current?.setEditable(editable)
+        setEditableNow(editable)
+      },
       focus: () => editorRef.current?.focus(),
       get tiptap() {
         return editorRef.current?.tiptap ?? null
@@ -122,8 +152,13 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
         emittedRef.current = value
         propsRef.current.onChange?.(value)
       },
-      onLayoutChange: (layout) => propsRef.current.onLayoutChange?.(layout),
+      onLayoutChange: (layout) => {
+        rulerRef.current?.setLayout(editor.getLayout())
+        sideRulerRef.current?.update()
+        propsRef.current.onLayoutChange?.(layout)
+      },
       onPagesChange: (count) => {
+        sideRulerRef.current?.update()
         if (count === lastPagesRef.current) return
         lastPagesRef.current = count
         propsRef.current.onPagesChange?.(count)
@@ -149,6 +184,8 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     if (deepEqual(value, editor.getValue())) return
     editor.setValue(value)
     if (layout) editor.setLayout(layout)
+    // Another document: the side ruler goes back to page 1.
+    sideRulerRef.current?.reset()
   }, [value])
 
   useEffect(() => {
@@ -160,6 +197,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
 
   useEffect(() => {
     editorRef.current?.setEditable(editable ?? true)
+    setEditableNow(editable ?? true)
   }, [editable])
 
   // The toolbar is rebuilt when it is switched on or off, and whenever the editor itself is rebuilt.
@@ -175,6 +213,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor,
       onModeChange: (mode) => {
         editor.setEditable(mode === 'edit')
+        setEditableNow(mode === 'edit')
         toolbar.update()
         propsRef.current.onModeChange?.(mode)
       },
@@ -182,10 +221,42 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     return () => toolbar.destroy()
   }, [wantToolbar, showPageNumbers, printOnly, thaiInputCheck])
 
+  // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
+  const wantRuler = Boolean(props.ruler) && editableNow
+  const unit = normalizeRulerUnit(props.rulerUnit)
+  const parts = normalizeRulerParts(props.rulerParts)
+  useEffect(() => {
+    const editor = editorRef.current
+    const host = rulerHostRef.current
+    const body = containerRef.current
+    if (!wantRuler || !editor || !host || !body) return undefined
+    const onMarginsChange = (marginsMm: PageLayout['marginsMm']): void => editor.setLayout({ marginsMm })
+    if (parts !== 'side') {
+      rulerRef.current = createRuler({ element: host, orientation: 'horizontal', unit, layout: editor.getLayout(), onMarginsChange })
+    }
+    if (parts !== 'top') {
+      ensureRailPrintStyle(body.ownerDocument)
+      sideRulerRef.current = createSideRuler({ editor, body, factory: createRuler, unit, onMarginsChange })
+    }
+    return () => {
+      sideRulerRef.current?.destroy()
+      sideRulerRef.current = null
+      rulerRef.current?.destroy()
+      rulerRef.current = null
+    }
+  }, [wantRuler, unit, parts, showPageNumbers, printOnly, thaiInputCheck])
+
   return createElement(
     Fragment,
     null,
     wantToolbar ? createElement('div', { ref: toolbarRef, 'data-ddt-react-toolbar': '' }) : null,
+    props.ruler
+      ? createElement('div', {
+          ref: rulerHostRef,
+          'data-ddt-react-ruler': '',
+          style: { display: wantRuler && parts !== 'side' ? 'flex' : 'none', justifyContent: 'center', background: '#f3f6fb' },
+        })
+      : null,
     createElement('div', { ref: containerRef, className, style, 'data-ddt-react': '' }),
   )
 })

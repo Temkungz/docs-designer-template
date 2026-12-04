@@ -427,6 +427,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `ruler` | `ruler` | The margin ruler, top and beside the page (included in the standalone file and in `docs-designer-template/full`; otherwise see below). |
 | `toolbar` | `toolbar` | The formatting toolbar (same availability as `ruler`). Its options go into the property `toolbarOptions` (section 10). |
 | `ruler-unit="cm\|mm\|in\|pt"` | `rulerUnit` | The scale of the ruler. Default `cm`. The numbers count from the margin, like in a word processor. |
+| `ruler-parts="both\|top\|side"` | `rulerParts` | Which part of the ruler is drawn: the one above the paper (`top`), the one beside the page (`side`) or both (default). Can be changed while the ruler is on. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 
 Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
@@ -447,8 +448,8 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
-(`toolbar` is `true` or the toolbar options of section 10. The React component has no ruler prop: the ruler is a separate piece, `createRuler`, that you mount yourself.)
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+(`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; all three are off or default unless you set them.)
 Ref: `getValue setValue getLayout setLayout getPageCount setEditable focus tiptap editor`
 
 ### `createDocumentEditor(options)` (no component)
@@ -481,14 +482,33 @@ el.toolbarOptions = {
 
 With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `lineSpacings`, `marginPresets`, `defaultFontSize`, custom
 buttons through `CustomToolbarItem`, and `webFonts`). In React: `<DocsDesigner toolbar={{ items: [...] }} />` or `toolbar` for the default one, and `onModeChange` for the view / edit switch.
-Without the standalone file you can also build it yourself: `createToolbar({ element, editor, ...options })`.
+Without the standalone file you can also build it yourself: `createToolbar({ element, editor, ...options })`. In TypeScript, `el.toolbarOptions` is typed as these options, so a misspelled key is a compile error.
 
 No font file is shipped. The font menu only lists names; fonts that are not installed on the machine fall back to another font. Open fonts
 (Prompt, Kanit, Roboto ...) are fetched from Google Fonts only when you opt in with `webFonts: true` or `loadGoogleFonts(document, DEFAULT_FONTS)`, see [FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
 
 **Ruler.** A ruler above the paper and a vertical one beside the page you are working on (hidden in view mode and in print). The numbers start at 0 on the margin, like a word
-processor; drag the handles (or focus one and use the arrow keys) to change the page margins. `ruler-unit="cm|mm|in|pt"` chooses the scale (default `cm`).
+processor; drag the handles (or focus one and use the arrow keys) to change the page margins. `ruler-unit="cm|mm|in|pt"` chooses the scale (default `cm`),
+and `ruler-parts="top"` or `ruler-parts="side"` draws only one of the two (default `both`). In React: `<DocsDesigner ruler rulerUnit="in" rulerParts="side" />`.
 With plain JavaScript use `createRuler(options)` from `docs-designer-template`.
+
+**Your own view / edit button.** The toolbar's view / edit switch is only one way to do it. If you leave the toolbar (or its `mode` item) out, any button of yours can switch the mode;
+in the Web Component and in React the ruler and the toolbar buttons follow it by themselves (the ruler disappears in view mode).
+
+```js
+// Web Component
+const el = document.querySelector('docs-designer-template')
+myButton.onclick = () => { el.mode = el.mode === 'view' ? 'edit' : 'view' } // or: el.editable = false
+```
+
+```jsx
+// React
+const [editable, setEditable] = useState(true)
+<button onClick={() => setEditable((v) => !v)}>{editable ? 'View' : 'Edit'}</button>
+<DocsDesigner editable={editable} ruler />
+```
+
+With `createDocumentEditor` call `ed.setEditable(false)` / `ed.setEditable(true)`; `DocsDesigner`'s ref has `setEditable` too.
 
 **Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the A4 pages come out. Your header, side panels, buttons, the toolbar and
 the ruler are left out, even though they are on the same web page. Behind the scenes the library hides everything that is not the editor (or a box that contains it) and removes

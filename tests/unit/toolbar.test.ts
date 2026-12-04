@@ -396,6 +396,17 @@ describe('<docs-designer-template toolbar>', () => {
     el.remove()
   })
 
+  it('types the toolbarOptions property as the toolbar options (a misspelled key is a compile error)', () => {
+    const el = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
+    el.toolbarOptions = { items: ['bold'], fontSizes: [12, 14] }
+    // @ts-expect-error `item` is not a toolbar option (the key is `items`)
+    el.toolbarOptions = { item: ['bold'] }
+    // @ts-expect-error the element supplies `editor` itself
+    el.toolbarOptions = { editor: null }
+    el.toolbarOptions = null
+    expect(el.toolbarOptions).toBeNull()
+  })
+
   it('keeps the toolbar in step with the mode attribute and is removed with the element', async () => {
     registerToolbar(createToolbar)
     const el = document.createElement('docs-designer-template') as DocsDesignerTemplateElement

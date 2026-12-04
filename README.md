@@ -82,8 +82,8 @@ npm install
 npm run lint && npm run typecheck && npm test
 npm run build            # dist/ (ESM, CJS, d.ts) + dist/standalone/docs-designer-template.global.js
 npm run test:pack        # pack, install the tarball in empty projects: ESM/CJS/types/React 18+19/standalone in Chromium
-npm run test:browser     # every tests/browser/*.spec.mjs in headless Chromium
-npm run test:all         # all of the above
+npm run test:browser     # every tests/browser/*.spec.mjs in headless Chromium (DDT_BROWSER=firefox|webkit for another engine)
+npm run test:all         # all of the above (CI runs the same on every push and pull request; `prepublishOnly` runs everything except the browser tests)
 npm run test:next-demo   # pack, install into demo/next-app, `next build`, drive it in Chromium (slow, needs network)
 npm run demo:html        # http://localhost:5173
 ```

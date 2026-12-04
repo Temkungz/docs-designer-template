@@ -12,6 +12,20 @@ export interface ToolbarHookOptions {
   [option: string]: unknown
 }
 
+/**
+ * Type registry for the element's `toolbarOptions` property. The element may not import the toolbar layer, so the toolbar
+ * layer adds its option type here (`src/toolbar/types.ts` augments this global interface with `options`). When the toolbar
+ * types are part of the program, `element.toolbarOptions` is typed as the toolbar options and unknown keys are compile
+ * errors; otherwise it stays an open `Record<string, unknown>`.
+ */
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+  interface DocsDesignerToolbarRegistry {}
+}
+
+/** The type of `element.toolbarOptions` (everything of `ToolbarOptions` except what the element supplies itself). */
+export type ElementToolbarOptions = DocsDesignerToolbarRegistry extends { options: infer O } ? O : Record<string, unknown>
+
 export interface ToolbarHookInstance {
   update(): void
   destroy(): void

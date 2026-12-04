@@ -1,7 +1,7 @@
 // Packs the library, installs the tarball into empty temp projects and checks it the way a real consumer would:
 //   - the tarball contains only allowed files, every `exports` target exists
 //   - ESM import and CJS require of ".", "./element", "./full" and "./react" (React 19, and React 18 for SSR)
-//   - TypeScript resolves types for all three subpaths (moduleResolution NodeNext, Bundler and Node10)
+//   - TypeScript resolves types for all subpaths, and `toolbarOptions` rejects unknown keys (moduleResolution NodeNext, Bundler and Node10)
 //   - the standalone <script> bundle loads in headless Chromium and registers <docs-designer-template>
 // Never imports from src/. Everything lives in a temp dir that is removed at the end.
 import { execFileSync } from 'node:child_process'
@@ -135,6 +135,9 @@ const doc: DocumentJson = el.getValue()
 const editor: DocumentEditor | null = el.editor
 const tag: DocsDesignerTemplateElement = document.createElement('docs-designer-template')
 el.addEventListener('change', (e) => void e)
+el.toolbarOptions = { items: ['bold'], fontSizes: [12, 14] }
+// @ts-expect-error a misspelled key must not compile (toolbarOptions is typed as the toolbar options, 0.2.10)
+el.toolbarOptions = { item: ['bold'] }
 export { opts, font, mk, n, s, make, ctor, node, doc, editor, tag }
 `,
   )

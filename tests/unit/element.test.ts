@@ -331,6 +331,8 @@ describe('ruler of the element', () => {
     setup(el)
     document.body.append(el)
     registerRuler(null)
+    // A live element would react to the next registerRuler() call and add calls of its own.
+    el.remove()
     return calls
   }
 
@@ -338,6 +340,43 @@ describe('ruler of the element', () => {
     const calls = run((el) => el.setAttribute('ruler', ''))
     expect(calls.map((c) => c.unit)).toEqual(['cm', 'cm'])
     expect(calls.map((c) => c.orientation)).toEqual(['horizontal', 'vertical'])
+  })
+
+  it('ruler-parts picks the rulers: top only, side only, or both (default and for an unknown value)', () => {
+    const parts = (value: string | null): (string | undefined)[] =>
+      run((el) => {
+        el.setAttribute('ruler', '')
+        if (value !== null) el.setAttribute('ruler-parts', value)
+      }).map((c) => c.orientation)
+    expect(parts(null)).toEqual(['horizontal', 'vertical'])
+    expect(parts('both')).toEqual(['horizontal', 'vertical'])
+    expect(parts('top')).toEqual(['horizontal'])
+    expect(parts('side')).toEqual(['vertical'])
+    expect(parts('nonsense')).toEqual(['horizontal', 'vertical'])
+  })
+
+  it('switching rulerParts while the ruler is on adds and removes just the part that changed', () => {
+    const alive = new Set<string>()
+    registerRuler((options) => {
+      const key = String(options.orientation)
+      alive.add(key)
+      return { setLayout: () => undefined, destroy: () => void alive.delete(key) }
+    })
+    const el = create() as unknown as { ruler: boolean; rulerParts: string } & HTMLElement
+    el.ruler = true
+    document.body.append(el)
+    expect([...alive].sort()).toEqual(['horizontal', 'vertical'])
+    el.rulerParts = 'top'
+    expect([...alive]).toEqual(['horizontal'])
+    el.rulerParts = 'side'
+    expect([...alive]).toEqual(['vertical'])
+    expect(el.querySelector<HTMLElement>('.ddt-element-ruler')!.style.display).toBe('none')
+    el.rulerParts = 'both'
+    expect([...alive].sort()).toEqual(['horizontal', 'vertical'])
+    expect(el.querySelector<HTMLElement>('.ddt-element-ruler')!.style.display).toBe('flex')
+    el.remove()
+    registerRuler(null)
+    expect(alive.size).toBe(0)
   })
 
   it('takes the scale from the ruler-unit attribute', () => {

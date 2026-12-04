@@ -224,3 +224,10 @@ export interface Toolbar {
   /** Removes the DOM, the listeners and (when last user) the injected `<style>`. Idempotent. */
   destroy(): void
 }
+
+declare global {
+  /** Tells `<docs-designer-template>`'s `toolbarOptions` property which keys are valid (see `ElementToolbarOptions`). */
+  interface DocsDesignerToolbarRegistry {
+    options: Omit<ToolbarOptions, 'element' | 'editor' | 'onModeChange'>
+  }
+}

@@ -3,6 +3,35 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.10 - stricter publish check, typed `toolbarOptions`, CI (not yet published)
+
+- Changed: `prepublishOnly` now also runs `npm run test:pack` (lint, typecheck, unit tests, build, then the packed-tarball check), so a package can no longer
+  be published without it being installed into empty projects first.
+- Changed (types only): the element property `toolbarOptions` is now typed as the toolbar options (`Omit<ToolbarOptions, 'element' | 'editor' | 'onModeChange'>`)
+  instead of `Record<string, unknown>`. A misspelled key (`item` instead of `items`) is now a compile error. The element layer does not import the toolbar layer:
+  the toolbar adds its type through the global interface `DocsDesignerToolbarRegistry`, and the element reads it as `ElementToolbarOptions` (exported from
+  `docs-designer-template/element`). If only `/element` is in your program, the type stays open (`Record<string, unknown>`). Code that passed only valid keys
+  needs no change; code that passed unknown keys must remove them.
+- New: browser tests can run in another engine: `DDT_BROWSER=firefox npm run test:browser` (or `webkit`; first `npx playwright install firefox webkit`).
+  Chromium stays the default and the reference. `tests/browser/ruler/ruler.spec.mjs` still runs in Chromium only.
+- New: `.github/workflows/ci.yml` runs lint, typecheck, unit tests, `test:pack` and the browser tests on every push to `main` and every pull request (Node 20 and 22).
+- New: `.github/workflows/release.yml` publishes to npm with trusted publishing (no token) when a tag like `v1.0.0` is pushed. It refuses any 0.x version and any tag that
+  does not match `package.json`, so nothing can be released before 1.0.0. The package owner must set up the trusted publisher on npmjs.com first (steps are at the top of the file).
+- Tests: a type test for `toolbarOptions` (`@ts-expect-error` on a misspelled key) in the unit tests and in `scripts/pack-test.mjs` (the packed types, all three module resolution modes).
+
+## 0.2.9 - ruler for React, and a choice of top / side ruler (not yet published)
+
+- New: the React component has the props `ruler`, `rulerUnit` (`'cm' | 'mm' | 'in' | 'pt'`) and `rulerParts`. The ruler is hidden in view mode (the
+  `editable` prop or the toolbar's view / edit switch) and comes back in edit mode. Dragging a handle or pressing an arrow key on it changes the margins and calls
+  `onLayoutChange`. Off by default, so nothing changes for existing code.
+- New: choose which part of the ruler is drawn: `rulerParts="both" | "top" | "side"` (default `both`). On the Web Component it is the attribute `ruler-parts`
+  and the property `rulerParts`; changing it while the ruler is on adds or removes only the part that changed.
+- New in `docs-designer-template` (spec): `RulerParts`, `RULER_PARTS` and `normalizeRulerParts()` (an unknown value means `both`).
+- Note: the `/react` entry now includes the ruler code (like it already includes the toolbar), so its bundle is a little larger.
+- Tests: unit tests for the element and for React (StrictMode single instance, switching parts, view mode, margin keys, no leftovers on unmount)
+  and a check in real Chromium (`tests/browser/react.spec.mjs`).
+- Docs: `docs/USAGE.md` lists the new attribute and props, and shows how to build your own view / edit button with `mode` / `editable`.
+
 ## 0.2.8 - full audit fixes (not yet published)
 
 - Fixed: a document whose text carries two marks of the same type (for example two `bold` entries on one text node) made `setValue()` throw,

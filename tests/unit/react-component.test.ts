@@ -158,3 +158,81 @@ describe('DocsDesigner toolbar prop', () => {
     expect(container.querySelector('.ProseMirror')?.getAttribute('contenteditable')).toBe('false')
   })
 })
+
+describe('DocsDesigner ruler prop', () => {
+  const rails = (): number => container.querySelectorAll('.ddt-paper > .ddt-element-vrail').length
+  const tops = (): number => container.querySelectorAll('.ddt-ruler--horizontal').length
+
+  it('shows the top ruler and the side ruler, once, even under StrictMode', async () => {
+    await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), ruler: true })))
+    expect(tops()).toBe(1)
+    expect(rails()).toBe(1)
+    expect(container.querySelector<HTMLElement>('[data-ddt-react-ruler]')!.style.display).toBe('flex')
+    // The ruler sits above the page.
+    expect(container.firstElementChild?.hasAttribute('data-ddt-react-ruler')).toBe(true)
+    expect(document.head.querySelectorAll('style[data-ddt-react-rail]').length).toBe(1)
+  })
+
+  it('shows nothing without the prop, and removes the rulers when it goes false', async () => {
+    await render(createElement(DocsDesigner, { value: doc('hi') }))
+    expect(tops() + rails()).toBe(0)
+    expect(container.querySelector('[data-ddt-react-ruler]')).toBeNull()
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true }))
+    expect(tops() + rails()).toBe(2)
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: false }))
+    expect(tops() + rails()).toBe(0)
+  })
+
+  it('rulerParts picks one of the two, and rulerUnit changes the scale', async () => {
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerParts: 'top' }))
+    expect([tops(), rails()]).toEqual([1, 0])
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerParts: 'side' }))
+    expect([tops(), rails()]).toEqual([0, 1])
+    expect(container.querySelector<HTMLElement>('[data-ddt-react-ruler]')!.style.display).toBe('none')
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerParts: 'both' }))
+    expect([tops(), rails()]).toEqual([1, 1])
+    const label = (): string => container.querySelector('.ddt-ruler--horizontal')?.textContent ?? ''
+    const cm = label()
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerUnit: 'in' }))
+    expect([tops(), rails()]).toEqual([1, 1])
+    expect(label()).not.toBe(cm)
+  })
+
+  it('is hidden in view mode (the editable prop or the toolbar switch) and back in edit mode', async () => {
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, editable: false }))
+    expect(tops() + rails()).toBe(0)
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, editable: true }))
+    expect(tops() + rails()).toBe(2)
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, toolbar: { items: ['mode'] } }))
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="View (read only)"]')!.click())
+    expect(tops() + rails()).toBe(0)
+  })
+
+  it('the ref setEditable(false) hides the ruler and setEditable(true) brings it back', async () => {
+    const ref = createRef<DocsDesignerHandle>()
+    await render(createElement(DocsDesigner, { ref, value: doc('hi'), ruler: true }))
+    expect(tops() + rails()).toBe(2)
+    await act(async () => ref.current?.setEditable(false))
+    expect(tops() + rails()).toBe(0)
+    await act(async () => ref.current?.setEditable(true))
+    expect(tops() + rails()).toBe(2)
+  })
+
+  it('a margin key on the ruler changes the layout and reports onLayoutChange', async () => {
+    const onLayoutChange = vi.fn()
+    const ref = createRef<DocsDesignerHandle>()
+    await render(createElement(DocsDesigner, { ref, value: doc('hi'), ruler: true, onLayoutChange }))
+    const before = ref.current!.getLayout().marginsMm.top
+    await act(async () => {
+      container.querySelector<HTMLElement>('.ddt-element-vrail [aria-label="Top margin"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    expect(ref.current!.getLayout().marginsMm.top).toBeGreaterThan(before)
+    expect(onLayoutChange).toHaveBeenCalled()
+  })
+
+  it('leaves no ruler behind on unmount', async () => {
+    await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), ruler: true })))
+    await act(async () => root.render(createElement('span')))
+    expect(document.querySelectorAll('.ddt-ruler, .ddt-element-vrail').length).toBe(0)
+  })
+})
