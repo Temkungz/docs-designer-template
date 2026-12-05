@@ -1,8 +1,8 @@
 <!doctype html>
 <!--
-  "Bare" demo: ONLY what the library gives you out of the box. No toolbar, no JSON box, no page counter.
-  What you see (paper, page breaks, page numbers, ruler, typing) is the library; everything else in index.html
-  (toolbar, Save JSON panel) is demo code that calls the library's API.
+  "Bare" demo: the smallest possible page, on purpose. It shows ONLY what the library gives you out of the box:
+  paper, page breaks, page numbers, the ruler and typing. No toolbar, no starter text, no JSON box, no page counter.
+  Everything else in index.html (toolbar, Save JSON panel, sample text) is demo code that calls the library's API.
   Run:  npm run demo:html   then open http://localhost:5173/bare.html
 -->
 <html lang="en">
@@ -12,11 +12,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>docs-designer-template - bare</title>
     <style>
-      body { margin: 0; background: #f3f4f6; }
-      /* the host page adds nothing: the library element is just placed in the page and the page scrolls as usual */
+      body { margin: 0; background: #f3f4f6; font-family: system-ui, sans-serif; }
+      /* the note is the only thing this host page adds; the library element is just placed in the page */
+      p.note { margin: 0; padding: 8px 16px; font-size: 13px; color: #444; background: #fff; border-bottom: 1px solid #d5d8de; }
     </style>
   </head>
   <body>
+    <p class="note">
+      This is the smallest page on purpose: one <code>&lt;docs-designer-template ruler&gt;</code> tag and nothing else (no toolbar, no starter text).
+      The full demo is <a href="./index.html">index.html</a>.
+    </p>
     <docs-designer-template ruler></docs-designer-template>
     <script src="./vendor/docs-designer-template.global.js"></script>
   </body>

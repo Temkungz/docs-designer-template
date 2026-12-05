@@ -47,6 +47,11 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
 
 The decorations are not part of the document, so `getValue()` is never polluted by layout.
 
+## Demos
+
+`demo/` holds 4 demo folders (5 pages), each with its own job: `html/index.html` (main demo = feature showcase, also published as the hosted demo), `html/bare.html` (the smallest page, on purpose), `next-app/` (Next.js/React integration example), `php/` and `go-template/` (backend integration examples, started with `npm run demo:php` / `npm run demo:go`).
+Purpose of each, step-by-step run guide and how the hosted copy is made from the main page: `demo/README.md`. The main page is covered by `tests/browser/element-demo.spec.mjs`, the Next.js demo by `npm run test:next-demo`.
+
 ## Public API
 
 See `src/core/types.ts` (`createDocumentEditor`, `DocumentEditor`), `src/ruler` (`createRuler`) and `src/toolbar` (`createToolbar`, `ToolbarOptions`).

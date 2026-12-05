@@ -64,23 +64,28 @@ try {
   assert.match(JSON.stringify(await json()), /Type here\. The page breaks follow A4, like Word\. typed/)
   console.log('ok - typing updates the controlled value and the JSON box')
 
+  // The toolbar and the rulers are the library's own (the `toolbar` and `ruler` props), not buttons written in the demo.
+  assert.ok(await page.isVisible('.ddt-toolbar'), 'the library toolbar is shown')
+  assert.ok(await page.isVisible('.ddt-ruler'), 'the library ruler is shown')
   await page.keyboard.press(platformKey('Shift+Control+ArrowLeft'))
-  await page.click('button:has-text("B")')
+  await page.click('button[aria-label="Bold"]')
   await settle()
   assert.match(JSON.stringify(await json()), /"type":"bold"/)
-  await page.click('button:has-text("Table 3x3")')
-  await settle()
-  assert.equal((JSON.stringify(await json()).match(/"type":"tableRow"/g) ?? []).length, 3)
-  await page.click('button:has-text("narrow")')
+  await page.click('button[aria-label="Page margins"]')
+  await page.click('.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("Narrow")')
   await settle()
   assert.equal((await json()).layout.marginsMm.left, 12.7)
-  console.log('ok - toolbar (bold, table, margins) works through the ref handle')
+  console.log('ok - the library toolbar (bold, margins) works through the React component')
 
-  await page.click('[data-testid=mode]')
+  await page.click('button[aria-label="View (read only)"]')
   assert.equal(await page.getAttribute('.ProseMirror', 'contenteditable'), 'false')
-  await page.click('[data-testid=mode]')
+  await page.click('button[aria-label="Edit"]')
   assert.equal(await page.getAttribute('.ProseMirror', 'contenteditable'), 'true')
-  console.log('ok - mode toggle')
+  console.log('ok - view / edit switch of the toolbar')
+
+  await page.click('button:has-text("Save")')
+  assert.match(await page.textContent('body'), /Saved \d+ characters of JSON/)
+  console.log('ok - Save reads the document through the ref handle')
 
   const doc = { version: 'doc@1', layout: { size: 'A4', marginsMm: { top: 20, right: 20, bottom: 20, left: 20 }, lineHeight: 1.3 }, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'loaded json' }] }] } }
   await page.fill('[data-testid=json]', JSON.stringify(doc))

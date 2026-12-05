@@ -3,6 +3,36 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.18 - the generated Next.js types file is no longer tracked (not yet published)
+
+Repo only, no library code changed (patch).
+
+- `demo/next-app/next-env.d.ts` is now in `demo/next-app/.gitignore` and removed from git, as Next.js recommends: `next dev` and `next build` write different paths into it, which showed up as a
+  change after every run. Next.js recreates the file automatically.
+- Docs: updated the note in `demo/README.md`.
+
+## 0.2.17 - every demo has one clear job, and a one-command start for PHP and Go (not yet published)
+
+Demo and docs only, no library code changed (patch).
+
+- Demo roles: the main demo (`html/index.html`) is the feature showcase; `html/bare.html` is the smallest page on purpose (now says so on the page); `next-app`, `php` and `go-template` are small
+  integration examples for their language and now switch on the library's own `toolbar` and `ruler` (the Next.js demo had a hand-made toolbar and no ruler before, the PHP and Go pages had neither).
+- New npm scripts `demo:php` and `demo:go` (`scripts/demo-backend.mjs`): build the bundle, copy it next to the demo, check that PHP 8+ / Go 1.21+ is installed (with an install hint if not) and start the server
+  (http://localhost:8080 / http://localhost:8081, Ctrl+C to stop).
+- Docs: `demo/README.md` explains what each demo is for and gives step-by-step run instructions (prerequisites, commands, URL, what you should see, how to stop, common problems); `demo/next-app/README.md`,
+  the header comments of the PHP and Go demos, `README.md` and `docs/ARCHITECTURE.md` point to it.
+- Tests: `npm run test:next-demo` checks the library toolbar and ruler in the Next.js demo (Bold, margin preset, view/edit switch), Save and Load JSON.
+- Repo hygiene: `demo/next-app/.gitignore` also ignores `AGENTS.md`, which `next dev` writes.
+
+## 0.2.16 - one main demo, the same locally and hosted (not yet published)
+
+- Demo: `demo/html/index.html` is now the page that is also shown as the hosted demo on claude.ai (it was a plainer page before): side panel "Try it", live JSON box with Load JSON, page counter, version line,
+  light/dark theme and a longer sample document (bold/italic/underline/strike, centered and right aligned text in other fonts, Thai distributed text, the Thai input check hint).
+  The hosted copy is this file with `<script src="./vendor/...">` replaced by the contents of that file, so a local `npm run demo:html` looks and behaves the same.
+  `demo/html/serve.mjs` replaces the placeholder `__VERSION__` in the page with the version from `package.json`.
+- Docs: `demo/README.md` now lists every demo page (including `bare.html`, which was missing), says what each one shows, how to run it and how the hosted copy is made;
+  `README.md` and `docs/ARCHITECTURE.md` point to it. No library code changed.
+
 ## 0.2.15 - exact scale under CSS zoom (not yet published)
 
 - Fix: a host inside CSS `zoom` or `transform: scale()` got page breaks that drifted away from the page tops by a fraction of a pixel per page. The scale was measured as `getBoundingClientRect().width / offsetWidth`,

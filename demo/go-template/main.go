@@ -8,8 +8,9 @@
 //
 // The server never runs the editor: it only keeps a JSON string (here in memory; use your database).
 //
-// Setup: npm run build && mkdir -p demo/go-template/static && cp dist/standalone/docs-designer-template.global.js demo/go-template/static/
-// Run:   cd demo/go-template && go run .      then open http://localhost:8081
+// Run (from the repository root):  npm run demo:go     then open http://localhost:8081
+// That command builds the bundle, copies it to demo/go-template/static/ and runs `go run .` in this folder.
+// You need Go 1.21 or newer installed (go.mod says 1.21; tested with 1.24) (macOS: `brew install go`). Step by step: demo/README.md.
 package main
 
 import (
@@ -26,11 +27,24 @@ const starter = `{"version":"doc@1","layout":{"size":"A4","marginsMm":{"top":25.
 // html/template escapes {{.DocJSON}} correctly inside an HTML attribute, so the JSON string can go there as-is.
 var page = template.Must(template.New("page").Parse(`<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>docs-designer-template - Go example</title></head>
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>docs-designer-template - Go example</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; }
+    .note { margin: 0 0 12px; font-size: 13px; color: #444; }
+    docs-designer-template { border: 1px solid #d5d8de; border-radius: 6px; overflow: clip; }
+  </style>
+</head>
 <body>
+  <p class="note">
+    This example shows the Go side: the stored JSON goes into the <code>value</code> attribute, and Save posts it back to /save.
+    The editor itself runs in the browser; Go only keeps a JSON string. Toolbar and rulers are the library's own (<code>toolbar ruler</code>).
+  </p>
   <button id="save">Save</button> <span id="status"></span>
 
-  <docs-designer-template id="editor" value="{{.DocJSON}}"></docs-designer-template>
+  <docs-designer-template id="editor" toolbar ruler value="{{.DocJSON}}"></docs-designer-template>
 
   <script src="/static/docs-designer-template.global.js"></script>
   <script>

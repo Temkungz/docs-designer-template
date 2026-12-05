@@ -1,33 +1,53 @@
 <!doctype html>
 <!--
-  Plain HTML demo: no bundler, no framework. Just one <script> tag and one custom element.
-  Run it with:   npm run demo:html     (from the repo root), then open http://localhost:5173  (the bare version without toolbar: /bare.html)
-  The script file is copied from dist/standalone/ into ./vendor/ by that command.
+  Main demo: one custom element with the toolbar and the rulers, plus a side panel with the saved JSON.
+  Run it with:   npm run demo:html     (from the repo root), then open http://localhost:5173
+  The script file is copied from dist/standalone/ into ./vendor/ by that command. Only the bare version (no toolbar,
+  no side panel) is bare.html. The hosted demo on claude.ai is THIS file with the <script src> inlined (see demo/README.md).
+  __VERSION__ below is replaced by serve.mjs with the version from package.json.
 -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <link rel="icon" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>docs-designer-template - plain HTML demo</title>
+    <title>Docs Designer Template Demo</title>
     <style>
-      body { margin: 0; font-family: system-ui, sans-serif; background: #f3f4f6; color: #111; }
-      header { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #d5d8de; }
-      h1 { font-size: 16px; margin: 0; }
-      #pages { margin-left: auto; font-weight: 600; font-size: 13px; }
-      main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; padding: 16px; align-items: start; }
-      @media (max-width: 1300px) { main { grid-template-columns: 1fr; } }
+      :root {
+        --bg: #f2f3f6; --surface: #ffffff; --fg: #1d2330; --muted: #5d6677; --border: #d5d9e0; --accent: #2f80ed; --accent-soft: #e3edfd;
+        --font-ui: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) { --bg: #161a21; --surface: #1f242d; --fg: #e8ebf1; --muted: #a2abbb; --border: #343b48; --accent: #6aa8ff; --accent-soft: #263552; color-scheme: dark; }
+      }
+      :root[data-theme="dark"] { --bg: #161a21; --surface: #1f242d; --fg: #e8ebf1; --muted: #a2abbb; --border: #343b48; --accent: #6aa8ff; --accent-soft: #263552; color-scheme: dark; }
+      body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 14px; line-height: 1.5;
+        padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 32px; }
+      header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0 auto 16px; max-width: 1280px; }
+      h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+      .ver { color: var(--muted); }
+      #pages { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+      main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; max-width: 1280px; margin: 0 auto; }
+      /* the A4 page (794 px) plus the vertical ruler and the side panel need about 1170 px; below that the panel goes under the editor */
+      @media (max-width: 1200px) { main { grid-template-columns: minmax(0, 1fr); } }
       /* overflow: clip (not hidden) so the sticky toolbar still follows the scroll */
-      docs-designer-template { border: 1px solid #d5d8de; border-radius: 6px; overflow: clip; }
-      aside { background: #fff; border: 1px solid #d5d8de; border-radius: 6px; padding: 12px; }
-      aside h2 { font-size: 14px; margin: 0 0 6px; }
-      textarea { width: 100%; height: 260px; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; }
-      aside button { margin-top: 8px; height: 30px; padding: 0 12px; }
+      docs-designer-template { border: 1px solid var(--border); border-radius: 8px; overflow: clip; }
+      aside { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+      aside h2 { font-size: 13px; margin: 0 0 8px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+      aside ul { margin: 0 0 16px; padding-left: 18px; }
+      aside li { margin-bottom: 4px; }
+      textarea { display: block; width: 100%; height: 220px; box-sizing: border-box; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
+        background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+      textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      #load { margin-top: 8px; height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--accent-soft); color: var(--fg); font: inherit; cursor: pointer; }
+      #status { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
     </style>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" />
   </head>
   <body>
     <header>
-      <h1>docs-designer-template &mdash; plain HTML</h1>
+      <h1>Docs Designer Template</h1>
+      <span class="ver">version __VERSION__ tech demo</span>
       <span id="pages">Pages: 1</span>
     </header>
 
@@ -37,11 +57,21 @@
       <docs-designer-template id="editor" toolbar ruler></docs-designer-template>
 
       <aside>
-        <h2>Save JSON (live)</h2>
-        <p style="margin: 0 0 6px; font-size: 12px; color: #555">This is exactly what you store in your database.</p>
-        <textarea id="json" spellcheck="false"></textarea>
-        <button id="load">Load JSON</button>
-        <p id="status" style="font-size: 12px; color: #555"></p>
+        <h2>Try it</h2>
+        <ul>
+          <li>Select text, then use bold, italic, underline and strikethrough.</li>
+          <li>Open the font menu: Thai fonts first, then international fonts.</li>
+          <li>The ruler handles and the margin menu change the page margins.</li>
+          <li>The eye and pencil switch between view and edit.</li>
+          <li>The T with a cross clears the formatting of the selection.</li>
+          <li>The rulers start at zero on the page margin, like Word, and show centimetres.</li>
+          <li>Thai typing is checked (WTT 2.0): hold or repeat a tone mark such as &#x0E49; and only one stays.</li>
+          <li>The vertical ruler beside the page stays on the page you are editing and moves to another page when you click there; drag its handles to change the top and bottom margins.</li>
+        </ul>
+        <h2>Saved JSON (live)</h2>
+        <textarea id="json" spellcheck="false" aria-label="Document JSON"></textarea>
+        <button id="load" type="button">Load JSON</button>
+        <p id="status"></p>
       </aside>
     </main>
 
@@ -63,15 +93,30 @@
       const jsonBox = document.getElementById('json')
       const status = document.getElementById('status')
 
-      // Starter content.
+      // Starter content (the Thai text is written as \u escapes so this file stays plain ASCII).
+      const T = (text, marks) => (marks ? { type: 'text', text, marks } : { type: 'text', text })
+      const font = (family, size) => ({ type: 'textStyle', attrs: { fontFamily: family, fontSize: size } })
       el.value = {
         version: 'doc@1',
         layout: { size: 'A4', marginsMm: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 }, lineHeight: 1.3 },
         content: {
           type: 'doc',
           content: [
-            { type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Hello, docs-designer-template' }] },
-            { type: 'paragraph', content: [{ type: 'text', text: 'Type here: the page breaks follow A4, like a word processor. Select some text and try the toolbar.' }] },
+            { type: 'heading', attrs: { level: 1 }, content: [T('Toolbar and rulers')] },
+            { type: 'paragraph', content: [
+              T('Bold', [{ type: 'bold' }]), T(', '), T('italic', [{ type: 'italic' }]), T(', '),
+              T('underline', [{ type: 'underline' }]), T(' and '), T('strikethrough', [{ type: 'strike' }]),
+              T(' all work on a selection. Select a word and click the matching button.') ] },
+            { type: 'paragraph', attrs: { textAlign: 'center' }, content: [
+              T('Centered text in Prompt, 20 pt', [font('"Prompt", sans-serif', 20)]) ] },
+            { type: 'paragraph', attrs: { textAlign: 'right' }, content: [
+              T('Right aligned in Roboto, 14 pt', [font('"Roboto", sans-serif', 14)]) ] },
+            { type: 'paragraph', attrs: { textAlign: 'justify' }, content: [
+              T('ทดสอบการจัดชิดแบบกระจายไทย ' +
+                'ข้อความภาษาไทยจะถูกกระจายให้เต็มความกว้างของหน้ากระดาษ '.repeat(4),
+                [font('"Sarabun", sans-serif', 16)]) ] },
+            { type: 'paragraph', content: [T('Thai input check: type ก then press the tone mark ้ several times, only one appears.')] },
+            { type: 'paragraph', content: [T('Try the font menu, the line spacing and margin menus, undo / redo, and the eye icon for read-only view.')] },
           ],
         },
       }

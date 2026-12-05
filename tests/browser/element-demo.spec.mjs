@@ -32,6 +32,12 @@ await check('starts with the sample document, the JSON box mirrors getValue(), t
   assert.equal(await page.textContent('#pages'), 'Pages: 1')
 })
 
+await check('the header shows the package version (the __VERSION__ placeholder is replaced) and the "Try it" panel is there', async () => {
+  assert.match(await page.textContent('.ver'), /^version \d+\.\d+\.\d+ tech demo$/)
+  assert.equal(await page.evaluate(() => document.body.textContent.includes('__VERSION__')), false)
+  assert.ok(await page.isVisible('aside h2:has-text("Try it")'))
+})
+
 const btn = (label) => `button[aria-label="${label}"]`
 const pick = async (trigger, item) => {
   await page.click(btn(trigger))
@@ -83,12 +89,15 @@ await check('align buttons center the paragraph and show the pressed state', asy
 })
 
 await check('undo and redo', async () => {
-  await page.click(btn('Bold')) // toggles bold off again
-  assert.doesNotMatch(json(await value()), /"type":"bold"/)
+  // The sample document already has one bold word, so count the bold marks instead of looking for any.
+  const bolds = async () => (json(await value()).match(/"type":"bold"/g) ?? []).length
+  const before = await bolds()
+  await page.click(btn('Bold')) // toggles bold off again on the text typed above
+  assert.equal(await bolds(), before - 1)
   await page.click(btn('Undo'))
-  assert.match(json(await value()), /"type":"bold"/)
+  assert.equal(await bolds(), before)
   await page.click(btn('Redo'))
-  assert.doesNotMatch(json(await value()), /"type":"bold"/)
+  assert.equal(await bolds(), before - 1)
 })
 
 await check('font family and font size menus write into the document', async () => {

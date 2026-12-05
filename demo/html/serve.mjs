@@ -19,6 +19,14 @@ export function copyBundle() {
   copyFileSync(from, join(here, 'vendor/docs-designer-template.global.js'))
 }
 
+// The pages may contain the placeholder __VERSION__; it becomes the version from package.json (the hosted demo gets the same replacement).
+export function servedBody(file) {
+  const body = readFileSync(file)
+  if (extname(file) !== '.html') return body
+  const { version } = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'))
+  return body.toString('utf8').replaceAll('__VERSION__', version)
+}
+
 export function startServer(port = 5173, { copy = true } = {}) {
   if (copy) copyBundle()
   const server = createServer((req, res) => {
@@ -29,7 +37,7 @@ export function startServer(port = 5173, { copy = true } = {}) {
       res.writeHead(404).end('not found')
       return
     }
-    res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file))
+    res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(servedBody(file))
   })
   return new Promise((ok) => server.listen(port, () => ok(server)))
 }

@@ -1,6 +1,6 @@
 {
   "name": "docs-designer-template",
-  "version": "0.2.15",
+  "version": "0.2.18",
   "description": "Word-like A4 page layout, pagination and ruler for browser-based document editors. Frontend only, framework agnostic.",
   "keywords": [
     "tiptap",
@@ -103,6 +103,8 @@
     "test:browser": "node scripts/run-browser-tests.mjs",
     "test:all": "npm run lint && npm run typecheck && npm test && npm run build && npm run test:pack && npm run test:browser",
     "demo:html": "npm run build && node demo/html/serve.mjs",
+    "demo:php": "npm run build && node scripts/demo-backend.mjs php",
+    "demo:go": "npm run build && node scripts/demo-backend.mjs go",
     "test:next-demo": "node scripts/test-next-demo.mjs"
   },
   "devDependencies": {

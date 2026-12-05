@@ -9,8 +9,9 @@
  *   3. posts the JSON back to this same file when you press Save.
  * The server never runs the editor: it only stores a JSON string (here in a file; use your database).
  *
- * Setup:  npm run build && mkdir -p demo/php/vendor && cp dist/standalone/docs-designer-template.global.js demo/php/vendor/
- * Run:    php -S localhost:8080 -t demo/php        then open http://localhost:8080
+ * Run (from the repository root):  npm run demo:php     then open http://localhost:8080
+ * That command builds the bundle, copies it to demo/php/vendor/ and starts `php -S localhost:8080 -t demo/php`.
+ * You need PHP 8 or newer installed (macOS: `brew install php`). Step by step: demo/README.md.
  */
 
 $storage = __DIR__ . '/storage/document.json';
@@ -48,13 +49,23 @@ $json = is_file($storage) ? file_get_contents($storage) : $starter;
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="data:,">
   <title>docs-designer-template - PHP example</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; }
+    .note { margin: 0 0 12px; font-size: 13px; color: #444; }
+    docs-designer-template { border: 1px solid #d5d8de; border-radius: 6px; overflow: clip; }
+  </style>
 </head>
 <body>
+  <p class="note">
+    This example shows the PHP side: the stored JSON goes into the <code>value</code> attribute, and Save posts it back to this file.
+    The editor itself runs in the browser; PHP only keeps a JSON string. Toolbar and rulers are the library's own (<code>toolbar ruler</code>).
+  </p>
   <button id="save">Save</button> <span id="status"></span>
 
   <!-- htmlspecialchars makes the JSON safe inside an HTML attribute. -->
-  <docs-designer-template id="editor" value="<?= htmlspecialchars($json, ENT_QUOTES, 'UTF-8') ?>"></docs-designer-template>
+  <docs-designer-template id="editor" toolbar ruler value="<?= htmlspecialchars($json, ENT_QUOTES, 'UTF-8') ?>"></docs-designer-template>
 
   <script src="vendor/docs-designer-template.global.js"></script>
   <script>

@@ -59,7 +59,7 @@ Everything in the toolbar can be changed or replaced (items, fonts, icons, label
 Thai typing: repeated or stacked tone marks and vowels are refused by default (WTT 2.0 input sequence check, switchable): **[docs/THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md)**.
 
 Vue, PHP, Go templates, saving to a backend (it only stores a JSON string): **[docs/USAGE.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/USAGE.md)** (copy-paste snippets; also shipped inside the npm package).
-Runnable demos are in [demo/](https://github.com/Temkungz/docs-designer-template/blob/main/demo) (`npm run demo:html`, `demo/next-app`, `demo/php`, `demo/go-template`).
+Runnable demos are in [demo/](https://github.com/Temkungz/docs-designer-template/blob/main/demo) (`npm run demo:html` for the main page and `/bare.html`, `npm run demo:php`, `npm run demo:go`, and `demo/next-app`); the list of what each one shows is in [demo/README.md](https://github.com/Temkungz/docs-designer-template/blob/main/demo/README.md).
 
 ## Layers
 
@@ -85,7 +85,9 @@ npm run test:pack        # pack, install the tarball in empty projects: ESM/CJS/
 npm run test:browser     # every tests/browser/*.spec.mjs in headless Chromium (DDT_BROWSER=firefox|webkit for another engine)
 npm run test:all         # all of the above (CI runs the same on every push and pull request; `prepublishOnly` runs everything except the browser tests)
 npm run test:next-demo   # pack, install into demo/next-app, `next build`, drive it in Chromium (slow, needs network)
-npm run demo:html        # http://localhost:5173
+npm run demo:html        # http://localhost:5173 (main demo, /bare.html)
+npm run demo:php         # http://localhost:8080 (needs PHP 8+)
+npm run demo:go          # http://localhost:8081 (needs Go 1.21+)
 ```
 
 Rules: tests before "done"; keep the public API small; the Next.js demo consumes only the packed tarball.
