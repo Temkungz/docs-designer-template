@@ -10,6 +10,7 @@ import {
   DEFAULT_LABELS,
   DEFAULT_LINE_SPACINGS,
   DEFAULT_MARGIN_PRESETS,
+  DEFAULT_TEXT_COLORS,
   DEFAULT_TOOLBAR_ITEMS,
   type CustomToolbarItem,
   type MarginPreset,
@@ -46,7 +47,7 @@ function mountToolbarStyles(doc: Document): () => void {
 
 type Entry =
   | { kind: 'heading'; label: string }
-  | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string; disabled?: boolean }
+  | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string; disabled?: boolean; swatch?: string }
   /** A menu entry that, when chosen, fills the panel with fields of its own (`fill`) instead of closing it. */
   | { kind: 'form'; label: string; checked: boolean; fill: (panel: HTMLElement) => void }
 
@@ -133,7 +134,14 @@ function createDropdown(
       const text = doc.createElement('span')
       text.textContent = entry.label
       if (entry.fontFamily) text.style.fontFamily = entry.fontFamily
-      item.append(tick, text)
+      item.append(tick)
+      if (entry.swatch !== undefined) {
+        const swatch = doc.createElement('span')
+        swatch.className = 'ddt-tb-swatch'
+        if (entry.swatch) swatch.style.background = entry.swatch
+        item.append(swatch)
+      }
+      item.append(text)
       item.addEventListener('click', () => {
         close()
         onPick(entry.value)
@@ -209,9 +217,18 @@ interface Control {
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '')
 
 /** The shortcut shown in a tooltip (the editor binds the same keys). */
-function shortcutHint(name: 'bold' | 'italic' | 'underline' | 'undo' | 'redo'): string {
+function shortcutHint(name: 'bold' | 'italic' | 'underline' | 'undo' | 'redo' | 'code' | 'bulletList' | 'orderedList' | 'blockquote'): string {
   const mod = IS_MAC ? '\u2318' : 'Ctrl+'
+  const modShift = IS_MAC ? '\u21e7\u2318' : 'Ctrl+Shift+'
   switch (name) {
+    case 'code':
+      return `${mod}E`
+    case 'bulletList':
+      return `${modShift}8`
+    case 'orderedList':
+      return `${modShift}7`
+    case 'blockquote':
+      return `${modShift}B`
     case 'bold':
       return `${mod}B`
     case 'italic':
@@ -277,6 +294,28 @@ const MARK_COMMANDS: Record<'bold' | 'italic' | 'underline' | 'strike', (chain: 
   strike: (chain) => chain.toggleStrike(),
 }
 
+/** The buttons that switch a block or mark on and off and show a pressed state: toolbar item, command, name for `isActive`. */
+const TOGGLES = {
+  code: { run: (chain: ChainedCommands) => chain.toggleCode(), active: 'code' },
+  bulletList: { run: (chain: ChainedCommands) => chain.toggleBulletList(), active: 'bulletList' },
+  orderedList: { run: (chain: ChainedCommands) => chain.toggleOrderedList(), active: 'orderedList' },
+  blockquote: { run: (chain: ChainedCommands) => chain.toggleBlockquote(), active: 'blockquote' },
+} as const
+
+/** The table menu: entry, label key, command (run on the chain) and whether the caret has to be in a table. */
+const TABLE_ACTIONS = [
+  { value: 'addRowAfter', run: (c: ChainedCommands) => c.addRowAfter() },
+  { value: 'addColumnAfter', run: (c: ChainedCommands) => c.addColumnAfter() },
+  { value: 'deleteRow', run: (c: ChainedCommands) => c.deleteRow() },
+  { value: 'deleteColumn', run: (c: ChainedCommands) => c.deleteColumn() },
+  { value: 'mergeCells', run: (c: ChainedCommands) => c.mergeCells() },
+  { value: 'splitCell', run: (c: ChainedCommands) => c.splitCell() },
+  { value: 'toggleHeaderRow', run: (c: ChainedCommands) => c.toggleHeaderRow() },
+  { value: 'deleteTable', run: (c: ChainedCommands) => c.deleteTable() },
+] as const
+
+const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const
+
 const ALIGNMENTS = {
   alignLeft: 'left',
   alignCenter: 'center',
@@ -298,6 +337,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   const defaultFontSize = options.defaultFontSize ?? DEFAULT_FONT_SIZE_PT
   const lineSpacings = options.lineSpacings ?? DEFAULT_LINE_SPACINGS
   const marginPresets = options.marginPresets ?? DEFAULT_MARGIN_PRESETS
+  const colors = options.colors ?? DEFAULT_TEXT_COLORS
   const items: readonly ToolbarEntry[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
   const tiptap = (): Editor => editor.tiptap
   /** The built-in drawing of an icon, or the host's own markup from the `icons` option. */
@@ -439,6 +479,156 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
             button.disabled = !available
             // A selection that spans paragraphs with different alignments presses no button.
             button.setAttribute('aria-pressed', String(currentAlignment(t) === alignment))
+          },
+        })
+        return
+      }
+      case 'code':
+      case 'bulletList':
+      case 'orderedList':
+      case 'blockquote': {
+        const { run, active } = TOGGLES[item]
+        const button = makeButton(item, labels[item], `${labels[item]} \u00b7 ${shortcutHint(item)}`)
+        button.addEventListener('click', () => {
+          run(tiptap().chain().focus()).run()
+        })
+        root.appendChild(button)
+        controls.push({
+          update: (t, _editable, available) => {
+            button.disabled = !available
+            button.setAttribute('aria-pressed', String(t.isActive(active)))
+          },
+        })
+        return
+      }
+      case 'horizontalRule': {
+        const button = makeButton('horizontalRule', labels.horizontalRule)
+        button.addEventListener('click', () => {
+          tiptap().chain().focus().setHorizontalRule().run()
+        })
+        root.appendChild(button)
+        controls.push({
+          update: (_t, _editable, available) => {
+            button.disabled = !available
+          },
+        })
+        return
+      }
+      case 'indentDecrease':
+      case 'indentIncrease': {
+        const more = item === 'indentIncrease'
+        const button = makeButton(item, labels[item])
+        button.addEventListener('click', () => {
+          const t = tiptap()
+          const chain = t.chain().focus()
+          // In a list the buttons move the item one level (Tab / Shift+Tab); elsewhere they move the paragraph by the indent step.
+          if (t.isActive('listItem')) (more ? chain.sinkListItem('listItem') : chain.liftListItem('listItem')).run()
+          else (more ? chain.increaseIndent() : chain.decreaseIndent()).run()
+        })
+        root.appendChild(button)
+        controls.push({
+          update: (_t, _editable, available) => {
+            button.disabled = !available
+          },
+        })
+        return
+      }
+      case 'textColor': {
+        const button = makeButton('textColor', labels.textColor)
+        const currentColor = (): string | null => {
+          const color = tiptap().getAttributes('textStyle').color as unknown
+          return typeof color === 'string' ? color : null
+        }
+        addDropdownButton(
+          button,
+          labels.textColor,
+          () => {
+            const current = currentColor()?.toLowerCase() ?? null
+            const out: Entry[] = [{ kind: 'item', value: '', label: labels.defaultValue, checked: current === null, swatch: '' }]
+            colors.forEach((color, index) =>
+              out.push({ kind: 'item', value: String(index), label: color.label, checked: current === color.value.toLowerCase(), swatch: color.value }),
+            )
+            return out
+          },
+          (value) => {
+            const chain = tiptap().chain().focus()
+            const color = value === '' ? undefined : colors[Number(value)]
+            if (color) chain.setColor(color.value).run()
+            else chain.unsetColor().run()
+          },
+          true,
+        )
+        // The bar under the "A" shows the colour at the caret.
+        controls.push({
+          update: () => {
+            const color = currentColor()
+            if (color) button.style.setProperty('--ddt-tb-color', color)
+            else button.style.removeProperty('--ddt-tb-color')
+          },
+        })
+        return
+      }
+      case 'heading': {
+        const button = makeButton(null, labels.heading)
+        button.classList.add('ddt-tb-style')
+        const text = doc.createElement('span')
+        text.className = 'ddt-tb-font-label'
+        text.textContent = labels.paragraph
+        button.appendChild(text)
+        /** 0 = normal paragraph, 1-6 = heading level of the block at the caret. */
+        const levelNow = (): number => {
+          const parent = tiptap().state.selection.$from.parent
+          return parent.type.name === 'heading' ? Number(parent.attrs.level) : 0
+        }
+        addDropdownButton(
+          button,
+          labels.heading,
+          () => {
+            const level = levelNow()
+            const out: Entry[] = [{ kind: 'item', value: '0', label: labels.paragraph, checked: level === 0 }]
+            for (const n of HEADING_LEVELS) out.push({ kind: 'item', value: String(n), label: `${labels.headingLevel} ${n}`, checked: level === n })
+            return out
+          },
+          (value) => {
+            const chain = tiptap().chain().focus()
+            const level = Number(value)
+            if (level === 0) chain.setParagraph().run()
+            else chain.setHeading({ level: level as (typeof HEADING_LEVELS)[number] }).run()
+          },
+          true,
+        )
+        controls.push({
+          update: () => {
+            const level = levelNow()
+            text.textContent = level === 0 ? labels.paragraph : `${labels.headingLevel} ${level}`
+          },
+        })
+        return
+      }
+      case 'table': {
+        const button = makeButton('table', labels.table)
+        addDropdownButton(
+          button,
+          labels.table,
+          () => {
+            const t = tiptap()
+            const inTable = t.isActive('table')
+            const out: Entry[] = [{ kind: 'item', value: 'insert', label: labels.insertTable, checked: false, disabled: inTable }]
+            for (const action of TABLE_ACTIONS) {
+              out.push({ kind: 'item', value: action.value, label: labels[action.value], checked: false, disabled: !action.run(t.can().chain().focus()).run() })
+            }
+            return out
+          },
+          (value) => {
+            const chain = tiptap().chain().focus()
+            if (value === 'insert') chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
+            else TABLE_ACTIONS.find((action) => action.value === value)?.run(chain).run()
+          },
+          true,
+        )
+        controls.push({
+          update: (t, _editable, available) => {
+            button.setAttribute('aria-pressed', String(available && t.isActive('table')))
           },
         })
         return
@@ -614,6 +804,36 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
             editor.focus()
           },
         )
+        return
+      }
+      case 'pageNumbers': {
+        const button = makeButton('pageNumbers', labels.pageNumbers)
+        button.addEventListener('click', () => {
+          editor.setShowPageNumbers(!editor.getShowPageNumbers())
+          api.update()
+        })
+        root.appendChild(button)
+        // Not an edit of the document, so it stays usable in view mode and before the person has clicked into the text.
+        controls.push({
+          update: () => {
+            button.setAttribute('aria-pressed', String(editor.getShowPageNumbers()))
+          },
+        })
+        return
+      }
+      case 'spellcheck': {
+        const button = makeButton('spellcheck', labels.spellcheck)
+        button.addEventListener('click', () => {
+          editor.setSpellcheck(!editor.getSpellcheck())
+          api.update()
+        })
+        root.appendChild(button)
+        // Like the page numbers button: not an edit of the document, so it stays usable in view mode.
+        controls.push({
+          update: () => {
+            button.setAttribute('aria-pressed', String(editor.getSpellcheck()))
+          },
+        })
         return
       }
       case 'mode': {

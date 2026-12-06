@@ -1,4 +1,5 @@
 # Continuous integration: every push and pull request runs the same checks as `npm run test:all`.
+# `check` runs everything once on Linux; `browsers` repeats the browser specs on every operating system and browser engine we support.
 name: CI
 
 on:
@@ -34,4 +35,35 @@ jobs:
       # Builds dist/, packs the tarball and checks it the way a consumer would (ESM/CJS, types, standalone bundle).
       - run: npx playwright install --with-deps chromium
       - run: npm run test:pack
+      - run: npm run test:browser
+
+  # The browser specs on Windows, macOS and Linux with Chromium, Firefox and WebKit (the Linux + Chromium run is in `check`).
+  # Playwright's WebKit is not the real Safari, and nothing here covers a phone keyboard or a real Thai input method: those are tried by hand.
+  browsers:
+    name: ${{ matrix.os }} / ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        browser: [chromium, firefox, webkit]
+        exclude:
+          - os: ubuntu-latest
+            browser: chromium
+    env:
+      DDT_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      # The print specs read the PDF text with `pdftotext` (poppler), which Chromium runs need.
+      - if: matrix.browser == 'chromium' && matrix.os == 'macos-latest'
+        run: brew install poppler
+      - if: matrix.browser == 'chromium' && matrix.os == 'windows-latest'
+        run: choco install poppler -y --no-progress
       - run: npm run test:browser

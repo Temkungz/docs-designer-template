@@ -298,8 +298,8 @@ What the component takes care of for you:
 
 - **StrictMode** (React 18/19 mounts twice in development) does not create two editors: the editor is created in an effect and destroyed in the cleanup.
 - **A controlled value does not make the caret jump**: if you pass back the value that `onChange` just gave you, the component compares it with what the editor holds (deep equal) and skips `setValue` when they are the same.
-- `ref` exposes the same API as `DocumentEditor`: `getValue() setValue() getLayout() setLayout() getPageCount() setEditable() focus()` plus `tiptap` / `editor` (both `null` before mount).
-- `showPageNumbers` can be changed while running (the editor is re-created from the current content).
+- `ref` exposes the same API as `DocumentEditor`: `getValue() setValue() getLayout() setLayout() getPageCount() getShowPageNumbers() setShowPageNumbers() getSpellcheck() setSpellcheck() setEditable() focus()` plus `tiptap` / `editor` (both `null` before mount).
+- `showPageNumbers` is the starting value; `ref.current.setShowPageNumbers(true)` and the toolbar's page numbers button change it while running. Changing the prop re-creates the editor from the current content.
 
 > Changing the page margins or line spacing fires `onLayoutChange`, not `onChange`. If you keep `value` in state, update the layout too, as in the example.
 > Or do not bind `value` at all (uncontrolled) and call `ref.current.getValue()` when the user presses save, which is the simplest option.
@@ -422,7 +422,8 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `layout` (JSON string) | `layout` (set: `Partial<PageLayout>`, get: `PageLayout`) | Paper size, margins (mm) and line height. When set, it wins over the layout stored in the document at creation time. |
 | `mode="edit\|view"` | `mode` | `view` = read only. |
 | `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
-| `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). |
+| `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). The toolbar's page numbers button flips it and the attribute follows. |
+| `spell-check` | `spellCheck` | The browser's own spell checking (and auto-correct) in the page, off by default; the toolbar's spell check button flips it and the attribute follows. The checking is done by the browser: its accuracy depends on the browser and its language dictionaries, and Thai words may not be checked. The attribute is not called `spellcheck` because that name is a native HTML attribute. |
 | `print-only="false"` | `printOnly` (default `true`) | Printing (Ctrl+P) outputs only the A4 pages of this editor, not the rest of your page. `print-only="false"` prints the whole page instead. See "Printing" in section 10. |
 | `ruler` | `ruler` | The margin ruler, top and beside the page (included in the standalone file and in `docs-designer-template/full`; otherwise see below). |
 | `toolbar` | `toolbar` | The formatting toolbar (same availability as `ruler`). Its options go into the property `toolbarOptions` (section 10). |
@@ -430,7 +431,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `ruler-parts="both\|top\|side"` | `rulerParts` | Which part of the ruler is drawn: the one above the paper (`top`), the one beside the page (`side`) or both (default). Can be changed while the ruler is on. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 
-Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
+Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
 Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout), `pageschange` (`detail` = the page count), `ready`.
 
@@ -448,9 +449,9 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; all three are off or default unless you set them.)
-Ref: `getValue setValue getLayout setLayout getPageCount setEditable focus tiptap editor`
+Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck setEditable focus tiptap editor`
 
 ### `createDocumentEditor(options)` (no component)
 
@@ -466,8 +467,11 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 
 Both are optional and separate from the editor: use the `toolbar` / `ruler` attributes, or leave them out and build your own controls on the editor API.
 
-**Toolbar.** Default buttons: font, font size, bold, italic, underline, strikethrough, clear formatting, align left / center / right / Thai distribute,
-line spacing, page margins, undo, redo, and a view / edit switch. Everything is an option, nothing is hard-coded:
+**Toolbar.** Default buttons: text style (paragraph, heading 1-6), font, font size, bold, italic, underline, strikethrough, clear formatting, text color, inline code,
+align left / center / right / Thai distribute, bullet list, numbered list, decrease / increase indent, block quote, horizontal line, table (menu), line spacing, page margins, page numbers on / off, spell check on / off,
+undo, redo, and a view / edit switch. The item names are `heading`, `fontFamily`, `fontSize`, `bold`, `italic`, `underline`, `strike`, `clearFormat`, `textColor`, `code`,
+`alignLeft`, `alignCenter`, `alignRight`, `alignDistribute`, `bulletList`, `orderedList`, `indentDecrease`, `indentIncrease`, `blockquote`, `horizontalRule`, `table`,
+`lineSpacing`, `margins`, `pageNumbers`, `spellcheck`, `undo`, `redo`, `mode` and `separator`. Everything is an option, nothing is hard-coded:
 
 ```js
 const el = document.querySelector('docs-designer-template')
@@ -475,12 +479,13 @@ el.toolbarOptions = {
   items: ['bold', 'italic', 'separator', 'alignLeft', 'alignCenter', 'alignRight', 'separator', 'undo', 'redo'], // pick and order the buttons
   fonts: [...DocsDesignerTemplate.DEFAULT_FONTS, { label: 'My Font', family: '"My Font", sans-serif', source: 'custom', group: 'Brand' }],
   fontSizes: [10, 12, 14, 18, 24],
+  colors: [{ label: 'Brand', value: '#123456' }], // the text color menu (default: seven colors, plus "Default" which removes the color)
   labels: { bold: 'Bold' }, // every tooltip and menu text can be translated
   icons: { bold: '<svg viewBox="0 0 24 24">...</svg>' }, // replace any icon with your own `<svg>`
 }
 ```
 
-With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `lineSpacings`, `marginPresets`, `defaultFontSize`, custom
+With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `colors`, `lineSpacings`, `marginPresets`, `defaultFontSize`, custom
 buttons through `CustomToolbarItem`, and `webFonts`). In React: `<DocsDesigner toolbar={{ items: [...] }} />` or `toolbar` for the default one, and `onModeChange` for the view / edit switch.
 Without the standalone file you can also build it yourself: `createToolbar({ element, editor, ...options })`. In TypeScript, `el.toolbarOptions` is typed as these options, so a misspelled key is a compile error.
 

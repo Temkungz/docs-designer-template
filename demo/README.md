@@ -1,12 +1,12 @@
 # Demos
 
-_Last edited: 2026-12-05 22:51 (Asia/Bangkok)_
+_Last edited: 2026-12-07 02:50 (Asia/Bangkok)_
 
 There are 4 demo folders (5 pages) and one hosted copy of the main page. Each one has a different job, so you do not need to read all of them:
 
 | Demo | What it is for | Open it when you want to... |
 | --- | --- | --- |
-| **`html/index.html`** (main demo) | **Show every feature** of the library in one page: toolbar, both rulers, page counter, live JSON box, Thai sample text, light/dark theme | see what the library can do, or copy the way a plain HTML page uses it |
+| **`html/index.html`** (main demo) | **Show every feature** of the library in one page: toolbar with every button (text style, colour, lists, indent, quote, line, table ...), both rulers, page counter, page numbers and spell check with on / off buttons, live JSON box, Thai sample text, light/dark theme | see what the library can do, or copy the way a plain HTML page uses it |
 | **`html/bare.html`** | **The smallest possible page**: one `<docs-designer-template ruler>` tag, no toolbar, no JSON box. On purpose. | see the minimum you need (one script tag + one element) |
 | **`next-app/`** | **Integration example for Next.js / React**: the React component loaded in the app router (client only), with the toolbar and ruler, a Save button that reads the JSON, and a Load JSON box | build a React or Next.js site |
 | **`php/`** | **Integration example for a PHP backend**: the page is rendered by PHP, the saved JSON goes into the element, a Save button posts it back and PHP stores it in a file | use the library from a classic server-rendered site |
@@ -34,7 +34,7 @@ npm run demo:html
 ```
 
 - Open **http://localhost:5173** (main demo) and **http://localhost:5173/bare.html** (bare page).
-- You should see: an A4 page with a toolbar and rulers, a "Try it" panel, a page counter and a JSON box that changes while you type. `bare.html` shows only the paper and a ruler.
+- You should see: two A4 pages with a toolbar and rulers, a sample with a heading, coloured text, lists, a quote, a line, an indented paragraph and a table, a "Try it" panel, a page counter and a JSON box that changes while you type. `bare.html` shows only the paper and a ruler.
 - Stop with **Ctrl+C** in the terminal.
 - Checked by `tests/browser/element-demo.spec.mjs` (main demo). `bare.html` has no test of its own: it is the element with the `ruler` switch only.
 

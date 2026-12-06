@@ -20,6 +20,8 @@ export interface DocsDesignerProps {
   editable?: boolean
   /** Default false (like a word processor, numbers are opt-in). Changing it rebuilds the editor from its current content. */
   showPageNumbers?: boolean
+  /** The browser's own spell checking in the page. Default false. Can be changed while running (no rebuild); the toolbar button flips it too. */
+  spellcheck?: boolean
   /**
    * Printing outputs only the A4 pages, not the rest of the host page. Default true; `false` prints the whole page.
    * Changing it rebuilds the editor from its current content.
@@ -63,6 +65,12 @@ export interface DocsDesignerHandle {
   getLayout(): PageLayout
   setLayout(patch: Partial<PageLayout>): void
   getPageCount(): number
+  getSpellcheck(): boolean
+  /** Turns the browser's own spell checking on or off at run time (the toolbar button does the same). */
+  setSpellcheck(on: boolean): void
+  getShowPageNumbers(): boolean
+  /** Turns the page numbers on or off at run time (the toolbar button does the same). The `showPageNumbers` prop is the starting value. */
+  setShowPageNumbers(show: boolean): void
   setEditable(editable: boolean): void
   focus(): void
   /** The Tiptap editor, or `null` before mount / after unmount. */
@@ -109,6 +117,12 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   // The last value this component emitted through onChange (reference). Parents echo it back as `value`.
   const emittedRef = useRef<DocumentJson | null>(null)
   const lastPagesRef = useRef(-1)
+  // The page numbers setting now (the toolbar button changes it at run time) and the prop it was last taken from.
+  const pageNumbersRef = useRef(showPageNumbers)
+  const pageNumbersPropRef = useRef(showPageNumbers)
+  // The spell checking setting now (the toolbar button changes it at run time); a rebuild of the editor keeps it.
+  const spellcheckRef = useRef(props.spellcheck ?? false)
+  const toolbarApiRef = useRef<{ update(): void } | null>(null)
 
   useImperativeHandle(
     ref,
@@ -118,6 +132,16 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout({ ...(propsRef.current.value?.layout ?? {}), ...(propsRef.current.layout ?? {}) }),
       setLayout: (patch) => editorRef.current?.setLayout(patch),
       getPageCount: () => editorRef.current?.getPageCount() ?? 1,
+      getSpellcheck: () => editorRef.current?.getSpellcheck() ?? spellcheckRef.current,
+      setSpellcheck: (on) => {
+        spellcheckRef.current = on
+        editorRef.current?.setSpellcheck(on)
+      },
+      getShowPageNumbers: () => editorRef.current?.getShowPageNumbers() ?? pageNumbersRef.current,
+      setShowPageNumbers: (show) => {
+        pageNumbersRef.current = show
+        editorRef.current?.setShowPageNumbers(show)
+      },
       setEditable: (editable) => {
         editorRef.current?.setEditable(editable)
         setEditableNow(editable)
@@ -139,12 +163,24 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     if (!container) return undefined
     const initial = propsRef.current
     lastPagesRef.current = -1
+    // A new `showPageNumbers` prop wins; otherwise a rebuild (printOnly changed, StrictMode) keeps what the toolbar button chose.
+    if (pageNumbersPropRef.current !== showPageNumbers) pageNumbersRef.current = showPageNumbers
+    pageNumbersPropRef.current = showPageNumbers
     const editor = createDocumentEditor({
       element: container,
       value: snapshotRef.current ?? initial.value,
       layout: initial.layout,
       editable: initial.editable ?? true,
-      showPageNumbers,
+      showPageNumbers: pageNumbersRef.current,
+      spellcheck: spellcheckRef.current,
+      onSpellcheckChange: (on) => {
+        spellcheckRef.current = on
+        toolbarApiRef.current?.update()
+      },
+      onShowPageNumbersChange: (show) => {
+        pageNumbersRef.current = show
+        toolbarApiRef.current?.update()
+      },
       printOnly,
       thaiInputCheck,
       extensions: initial.extensions,
@@ -195,6 +231,14 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     editor.setLayout(layout)
   }, [layout])
 
+  // The prop is applied at run time (no rebuild).
+  const spellcheckProp = props.spellcheck
+  useEffect(() => {
+    if (spellcheckProp === undefined) return
+    spellcheckRef.current = spellcheckProp
+    editorRef.current?.setSpellcheck(spellcheckProp)
+  }, [spellcheckProp])
+
   useEffect(() => {
     editorRef.current?.setEditable(editable ?? true)
     setEditableNow(editable ?? true)
@@ -218,7 +262,11 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
         propsRef.current.onModeChange?.(mode)
       },
     })
-    return () => toolbar.destroy()
+    toolbarApiRef.current = toolbar
+    return () => {
+      toolbarApiRef.current = null
+      toolbar.destroy()
+    }
   }, [wantToolbar, showPageNumbers, printOnly, thaiInputCheck])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.

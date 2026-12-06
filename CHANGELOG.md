@@ -11,7 +11,44 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
-## 0.2.20 - 2026-12-06
+## 0.3.0 - 2026-12-07
+
+Toolbar buttons for every block and a demo that shows them (minor).
+
+### Added
+
+- Toolbar: ten new built-in controls, all in the default toolbar and all usable in `items`: `heading` (text style menu: Paragraph, Heading 1-6), `textColor` (menu of colours with a bar under the "A" that shows the colour at the caret), `code` (inline code), `bulletList`, `orderedList`, `indentDecrease`, `indentIncrease`, `blockquote`, `horizontalRule` and `table` (menu: insert a 3 x 3 table with a header row, add a row below, add a column to the right, delete row, delete column, merge cells, split cell, header row on / off, delete table; entries that do not apply are greyed out). In a list the indent buttons move the list item one level, elsewhere they change the paragraph's left indent by one step.
+- Toolbar: a page numbers on / off button (`pageNumbers`, label `pageNumbers`, new icon), in the default toolbar after the page margins button, with a pressed state. It stays usable in view mode because it does not edit the document.
+- Toolbar: a spell check on / off button (`spellcheck`, label `spellcheck`, new icon) after the page numbers button, with a pressed state; off at the start. The checking is done by the browser, so how good it is depends on the browser and its language dictionaries, and Thai words may not be checked.
+- Editor: `getSpellcheck()` and `setSpellcheck(on)` on `DocumentEditor`, the web component and the React ref, and the option `onSpellcheckChange`, to switch the browser's spell checking at run time (no rebuild). The web component has the attribute `spell-check` / property `spellCheck`, and `<DocsDesigner>` has the prop `spellcheck`; the button and the attribute follow each other.
+- Editor: `getShowPageNumbers()` and `setShowPageNumbers(show)` on `DocumentEditor` (and on the React ref), and the option `onShowPageNumbersChange`, to switch the page numbers at run time; the screen numbers and the print rule follow, pagination is not affected.
+- Toolbar: the `colors` option (the text colour menu; default `DEFAULT_TEXT_COLORS`, exported together with the `TextColorOption` type), nine new icons (`IconName`: `textColor`, `code`, `bulletList`, `orderedList`, `indentDecrease`, `indentIncrease`, `blockquote`, `horizontalRule`, `table`) and the matching `ToolbarLabels` (new keys for every new control and table menu entry; they can be translated like the others).
+- Demo: the main demo (`demo/html/index.html`) now shows every feature of the editor: the sample document has headings, coloured text, inline code, a bullet list, a numbered list, a block quote, a horizontal line, an indented paragraph and a table (it fills two pages), page numbers are switched on and the "Try it" panel explains the new buttons.
+- Tests: unit tests for every new toolbar control and for the page numbers and spell check buttons (editor, web component attribute sync, React ref); `tests/browser/element-demo.spec.mjs` checks the sample blocks and drives the new buttons (including page numbers and spell check) in a real browser; its "bold / italic" step now waits for the layout and checks that a word is really selected (it sometimes selected nothing).
+- Docs: `docs/journal/M6-toolbar-blocks.md` (milestone note).
+
+### Changed
+
+- `<docs-designer-template>`: changing `showPageNumbers` / `show-page-numbers` no longer rebuilds the editor (the caret, the toolbar and the undo history stay); the attribute follows the toolbar button. In React, a rebuild caused by another prop keeps the page numbers choice made at run time.
+- The default toolbar has more buttons, so on a narrow screen it wraps into more rows; code that passes its own `items` is not affected.
+- Docs: `docs/FEATURES.md` (Button and Demo columns and the Tables section), `docs/USAGE.md` section 10, `demo/README.md` and the pointer in `README.md` describe the new buttons.
+- Tests: the demo spec expects two pages for the sample document (it was one).
+
+## 0.2.21 - 2026-12-07
+
+Tests, CI and docs only, no library code changed (patch).
+
+### Added
+
+- Tests: `tests/browser/mobile.spec.mjs` runs the editor in a phone emulation (Pixel 7 in Chromium, iPhone 13 in WebKit; skipped in Firefox, which has no mobile emulation). It checks that several pages lay out, that the toolbar wraps inside the phone width without cutting off a button, that toolbar buttons are at least 44 px tall for a coarse pointer, that tapping the page and typing works, that the Bold button works by touch, and that the last page can be scrolled into view. The emulation covers screen size and touch only: it has no phone keyboard, no input method and it is not the real Safari.
+- CI: a `browsers` job in `.github/workflows/ci.yml` runs the browser specs on Ubuntu, Windows and macOS with Chromium, Firefox and WebKit (Ubuntu with Chromium stays in the `check` job). Windows and macOS install poppler for the specs that read the PDF text.
+- Docs: `README.md` has a "Browser support" section that lists what is tested automatically and what was tried by hand, and says plainly that Windows and real phones were not tried by hand yet.
+
+### Changed
+
+- Docs: the date of 0.2.20 is now 2026-12-07, the date of its commit in Asia/Bangkok (it was written as 2026-12-06).
+
+## 0.2.20 - 2026-12-07
 
 Docs only, no library code changed (patch).
 

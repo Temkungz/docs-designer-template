@@ -14,6 +14,8 @@ export interface DocumentEditorOptions {
   extensions?: AnyExtension[]
   /** Draw the page number at the foot of every page (bottom right, 10 pt). Default false. */
   showPageNumbers?: boolean
+  /** Called when `setShowPageNumbers` really changes the setting (for example from the toolbar button), not for the initial value. */
+  onShowPageNumbersChange?: (show: boolean) => void
   /** The text of a page number. Default `n / N` (for example `2 / 5`). */
   pageNumberFormat?: (page: number, total: number) => string
   /**
@@ -24,6 +26,8 @@ export interface DocumentEditorOptions {
   printOnly?: boolean
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
+  /** Called when `setSpellcheck` really changes the setting (for example from the toolbar button), not for the initial value. */
+  onSpellcheckChange?: (on: boolean) => void
   /**
    * Thai input sequence check (WTT 2.0): refuses repeated or stacked tone marks and vowels while typing and pasting.
    * Default `'strict'` (on). `'basic'` is milder, `false` switches it off. See docs/THAI-INPUT.md.
@@ -43,6 +47,14 @@ export interface DocumentEditor {
   /** Merges into the layout, re-paginates and fires onLayoutChange. */
   setLayout(patch: Partial<PageLayout>): void
   getPageCount(): number
+  /** Whether the page numbers are drawn (on screen and in print). */
+  getShowPageNumbers(): boolean
+  /** Turns the page numbers on or off at run time. Pagination is not affected; fires `onShowPageNumbersChange`. */
+  setShowPageNumbers(show: boolean): void
+  /** Whether the browser's spell checking is on in the page. */
+  getSpellcheck(): boolean
+  /** Turns the browser's own spell checking (and auto-correct) on or off at run time; fires `onSpellcheckChange`. The editor does not check spelling itself. */
+  setSpellcheck(on: boolean): void
   setEditable(editable: boolean): void
   focus(): void
   /** Escape hatch to the underlying Tiptap editor (commands, state). */

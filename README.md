@@ -16,7 +16,7 @@ anything tied to a database, an API or a backend, and application specific conte
 
 ## Features
 
-What the editor can do, where each feature comes from (this library or Tiptap), which ones have a toolbar button and how to use the others (shortcut, typing rule, command, for example how to add a table button):
+What the editor can do, where each feature comes from (this library or Tiptap), which ones have a toolbar button and how to use the others (shortcut, typing rule, command):
 **[docs/FEATURES.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FEATURES.md)**.
 
 ## Install
@@ -97,6 +97,17 @@ npm run demo:go          # http://localhost:8081 (needs Go 1.21+)
 
 Rules: tests before "done"; keep the public API small; the Next.js demo consumes only the packed tarball.
 
+## Browser support
+
+| Platform | Automated tests | Tried by hand |
+| --- | --- | --- |
+| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium, in CI on all three systems | macOS only: no problems found |
+| Safari on macOS | Playwright WebKit (not the Safari app itself), in CI on all three systems | Safari app with the Thai keyboard: no problems found |
+| Firefox on Linux, macOS, Windows | Playwright Firefox, in CI on all three systems | not yet |
+| Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |
+
+The target is the latest stable version of each browser. Internet Explorer and older browsers are not supported. A real Windows machine and real phones have not been tried by hand yet, so treat them as untested until that is written here.
+
 ## Known limits
 
 - Paper is A4 only (`setLayout({ size: 'Letter' })` is forced back to A4).
@@ -105,7 +116,7 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 - Printing outputs only the A4 pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
 - Printed page counts match the screen in the automated test (headless Chromium) and in one real Print to PDF on macOS. Check a print of your own documents in your target browsers;
   page breaks also depend on the fonts of the machine, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
-- The automated browser tests run in Chromium, Firefox and WebKit (`DDT_BROWSER`). The Safari app and typing Thai with the Thai keyboard on macOS were also tried by hand with no problems found. Not tested: a real Thai input method on a phone or on Windows.
+- The automated browser tests run in Chromium, Firefox and WebKit (`DDT_BROWSER`), see Browser support above. Not tested by hand: a real Thai input method on a phone or on Windows.
 - Text composed by an input method inside the browser is not checked by the Thai input check.
 
 ## Fonts and test data

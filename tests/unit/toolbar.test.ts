@@ -429,6 +429,193 @@ describe('<docs-designer-template toolbar>', () => {
   })
 })
 
+describe('createToolbar: page numbers button', () => {
+  const numbers = (): number => page.querySelectorAll('.ddt-pagenum').length
+
+  it('is in the default toolbar, right after the page margins button', () => {
+    toolbar = createToolbar({ element: host, editor })
+    const labels = [...host.querySelectorAll('button.ddt-tb-btn')].map((b) => b.getAttribute('aria-label'))
+    expect(labels.indexOf('Page numbers')).toBe(labels.indexOf('Page margins') + 1)
+  })
+
+  it('switches the page numbers on and off, shows the pressed state and keeps the document', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    const toggle = button('Page numbers')
+    expect(numbers()).toBe(0)
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    click(toggle)
+    expect(numbers()).toBeGreaterThan(0)
+    expect(page.querySelector('.ddt-pagenum')!.textContent).toMatch(/^1 \/ \d+$/)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(editor.getShowPageNumbers()).toBe(true)
+    click(toggle)
+    expect(numbers()).toBe(0)
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    expect(JSON.stringify(editor.getValue())).toContain('Hello world')
+    await tick()
+  })
+
+  it('starts pressed when the editor was created with page numbers on, and follows setShowPageNumbers from outside', () => {
+    editor.destroy()
+    editor = createDocumentEditor({ element: page, value: paragraphDoc as never, showPageNumbers: true })
+    toolbar = createToolbar({ element: host, editor })
+    expect(button('Page numbers').getAttribute('aria-pressed')).toBe('true')
+    click(button('Page numbers'))
+    expect(numbers()).toBe(0)
+    editor.setShowPageNumbers(true)
+    toolbar.update()
+    expect(button('Page numbers').getAttribute('aria-pressed')).toBe('true')
+    expect(numbers()).toBeGreaterThan(0)
+  })
+
+  it('stays usable in view mode (it does not edit the document) and can be translated', () => {
+    toolbar = createToolbar({ element: host, editor, labels: { pageNumbers: 'Numbers' } })
+    editor.setEditable(false)
+    toolbar.update()
+    expect(button('Numbers').disabled).toBe(false)
+    click(button('Numbers'))
+    expect(numbers()).toBeGreaterThan(0)
+  })
+
+  it('updates the print rule too, so printed pages follow the button', () => {
+    toolbar = createToolbar({ element: host, editor })
+    const rule = (): string => document.head.querySelector('style[data-ddt-print]')?.textContent ?? ''
+    const before = rule()
+    click(button('Page numbers'))
+    expect(rule()).not.toBe(before)
+    click(button('Page numbers'))
+    expect(rule()).toBe(before)
+  })
+
+  it('fires onShowPageNumbersChange only when the setting really changes', () => {
+    const changes: boolean[] = []
+    editor.destroy()
+    editor = createDocumentEditor({ element: page, value: paragraphDoc as never, onShowPageNumbersChange: (show) => changes.push(show) })
+    editor.setShowPageNumbers(false)
+    editor.setShowPageNumbers(true)
+    editor.setShowPageNumbers(true)
+    editor.setShowPageNumbers(false)
+    expect(changes).toEqual([true, false])
+  })
+
+  it('in the web component the button keeps the show-page-numbers attribute and property in step, both ways', () => {
+    registerToolbar(createToolbar)
+    const el = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
+    el.toolbar = true
+    document.body.append(el)
+    const toggle = el.querySelector<HTMLButtonElement>('button[aria-label="Page numbers"]')!
+    expect(el.hasAttribute('show-page-numbers')).toBe(false)
+    click(toggle)
+    expect(el.showPageNumbers).toBe(true)
+    expect(el.hasAttribute('show-page-numbers')).toBe(true)
+    expect(el.querySelectorAll('.ddt-pagenum').length).toBeGreaterThan(0)
+    const inner = el.querySelector('.ProseMirror')
+    el.setAttribute('show-page-numbers', 'false')
+    expect(el.showPageNumbers).toBe(false)
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    el.setShowPageNumbers(true)
+    expect(el.getShowPageNumbers()).toBe(true)
+    expect(el.hasAttribute('show-page-numbers')).toBe(true)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    // The editor is not rebuilt any more: the same page element stays.
+    expect(el.querySelector('.ProseMirror')).toBe(inner)
+    expect(el.querySelector('button[aria-label="Page numbers"]')).toBe(toggle)
+    el.remove()
+    registerToolbar(null)
+  })
+})
+
+describe('createToolbar: spell check button', () => {
+  const area = (): HTMLElement => page.querySelector<HTMLElement>('.ProseMirror')!
+
+  it('is in the default toolbar, right after the page numbers button, and is off by default', () => {
+    toolbar = createToolbar({ element: host, editor })
+    const labels = [...host.querySelectorAll('button.ddt-tb-btn')].map((b) => b.getAttribute('aria-label'))
+    expect(labels.indexOf('Spell check')).toBe(labels.indexOf('Page numbers') + 1)
+    expect(button('Spell check').getAttribute('aria-pressed')).toBe('false')
+    expect(area().getAttribute('spellcheck')).toBe('false')
+    expect(area().getAttribute('autocorrect')).toBe('off')
+  })
+
+  it('switches the browser spell checking of the editable area on and off and shows the pressed state', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    click(button('Spell check'))
+    expect(area().getAttribute('spellcheck')).toBe('true')
+    expect(area().hasAttribute('autocorrect')).toBe(false)
+    expect(button('Spell check').getAttribute('aria-pressed')).toBe('true')
+    expect(editor.getSpellcheck()).toBe(true)
+    click(button('Spell check'))
+    expect(area().getAttribute('spellcheck')).toBe('false')
+    expect(button('Spell check').getAttribute('aria-pressed')).toBe('false')
+    expect(JSON.stringify(editor.getValue())).toContain('Hello world')
+    await tick()
+  })
+
+  it('starts pressed when the editor was created with spellcheck on, follows setSpellcheck from outside and can be translated', () => {
+    editor.destroy()
+    editor = createDocumentEditor({ element: page, value: paragraphDoc as never, spellcheck: true })
+    toolbar = createToolbar({ element: host, editor, labels: { spellcheck: 'Check spelling' } })
+    expect(button('Check spelling').getAttribute('aria-pressed')).toBe('true')
+    expect(area().getAttribute('spellcheck')).toBe('true')
+    editor.setSpellcheck(false)
+    toolbar.update()
+    expect(button('Check spelling').getAttribute('aria-pressed')).toBe('false')
+    expect(area().getAttribute('spellcheck')).toBe('false')
+  })
+
+  it('stays usable in view mode (it does not edit the document)', () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.setEditable(false)
+    toolbar.update()
+    expect(button('Spell check').disabled).toBe(false)
+    click(button('Spell check'))
+    expect(editor.getSpellcheck()).toBe(true)
+  })
+
+  it('fires onSpellcheckChange only when the setting really changes', () => {
+    const changes: boolean[] = []
+    editor.destroy()
+    editor = createDocumentEditor({ element: page, value: paragraphDoc as never, onSpellcheckChange: (on) => changes.push(on) })
+    editor.setSpellcheck(false)
+    editor.setSpellcheck(true)
+    editor.setSpellcheck(true)
+    editor.setSpellcheck(false)
+    expect(changes).toEqual([true, false])
+  })
+
+  it('in the web component the button keeps the spell-check attribute and property in step, both ways, without rebuilding the editor', () => {
+    registerToolbar(createToolbar)
+    const el = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
+    el.toolbar = true
+    document.body.append(el)
+    const toggle = el.querySelector<HTMLButtonElement>('button[aria-label="Spell check"]')!
+    const inner = el.querySelector('.ProseMirror')!
+    expect(el.hasAttribute('spell-check')).toBe(false)
+    expect(inner.getAttribute('spellcheck')).toBe('false')
+    click(toggle)
+    expect(el.spellCheck).toBe(true)
+    expect(el.hasAttribute('spell-check')).toBe(true)
+    expect(inner.getAttribute('spellcheck')).toBe('true')
+    el.setAttribute('spell-check', 'false')
+    expect(el.spellCheck).toBe(false)
+    expect(inner.getAttribute('spellcheck')).toBe('false')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    el.setSpellcheck(true)
+    expect(el.getSpellcheck()).toBe(true)
+    expect(el.hasAttribute('spell-check')).toBe(true)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(el.querySelector('.ProseMirror')).toBe(inner)
+    el.remove()
+    registerToolbar(null)
+    // An element that starts with the attribute begins with spell checking on.
+    const on = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
+    on.setAttribute('spell-check', '')
+    document.body.append(on)
+    expect(on.querySelector('.ProseMirror')!.getAttribute('spellcheck')).toBe('true')
+    on.remove()
+  })
+})
+
 describe('createToolbar: word-processor behaviour', () => {
   const twoSizes = {
     version: 'doc@1',
@@ -555,5 +742,170 @@ describe('createToolbar: margins and line spacing like a word processor', () => 
     input.value = '9'
     input.dispatchEvent(new Event('input', { bubbles: true }))
     expect(editor.getLayout().lineHeight).toBe(3)
+  })
+})
+
+describe('createToolbar: blocks, lists, colour, indent and tables', () => {
+  const blockDoc = {
+    ...paragraphDoc,
+    content: {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'one' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'two' }] },
+      ],
+    },
+  } as const
+  const types = (): string[] => (editor.tiptap.getJSON().content ?? []).map((n) => n.type ?? '')
+
+  // A text selection over everything (Tiptap's own list toggle does not switch a list off under a select-all selection).
+  const selectText = (): void => {
+    editor.tiptap.commands.setTextSelection({ from: 1, to: editor.tiptap.state.doc.content.size - 1 })
+  }
+
+  beforeEach(() => {
+    editor.setValue(blockDoc as never)
+  })
+
+  it('has a button or menu for every one of them in the default toolbar', () => {
+    toolbar = createToolbar({ element: host, editor })
+    for (const label of ['Text style', 'Text color', 'Inline code', 'Bullet list', 'Numbered list', 'Decrease indent', 'Increase indent', 'Block quote', 'Horizontal line', 'Table']) {
+      expect(button(label), label).not.toBeNull()
+    }
+  })
+
+  it('sets and clears a heading from the text style menu and shows the level at the caret', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.tiptap.commands.setTextSelection(2)
+    expect(button('Text style').textContent).toContain('Paragraph')
+    const panel = openMenu('Text style')
+    expect([...panel.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent?.trim())).toEqual([
+      'Paragraph', 'Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'Heading 5', 'Heading 6',
+    ])
+    click(menuItem(panel, 'Heading 3'))
+    await tick()
+    expect(editor.tiptap.getJSON().content?.[0]).toMatchObject({ type: 'heading', attrs: { level: 3 } })
+    expect(button('Text style').textContent).toContain('Heading 3')
+    click(menuItem(openMenu('Text style'), 'Paragraph'))
+    await tick()
+    expect(types()).toEqual(['paragraph', 'paragraph'])
+  })
+
+  it('toggles bullet list, numbered list, block quote and inline code and shows them as pressed', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    selectText()
+    click(button('Bullet list'))
+    await tick()
+    expect(types()).toEqual(['bulletList'])
+    expect(button('Bullet list').getAttribute('aria-pressed')).toBe('true')
+    click(button('Numbered list'))
+    await tick()
+    expect(types()).toEqual(['orderedList'])
+    selectText()
+    click(button('Numbered list'))
+    await tick()
+    expect(types()).toEqual(['paragraph', 'paragraph'])
+    selectText()
+    click(button('Block quote'))
+    await tick()
+    expect(types()).toEqual(['blockquote'])
+    expect(button('Block quote').getAttribute('aria-pressed')).toBe('true')
+    selectText()
+    click(button('Block quote'))
+    await tick()
+    selectText()
+    click(button('Inline code'))
+    await tick()
+    expect(JSON.stringify(editor.tiptap.getJSON())).toContain('"type":"code"')
+    expect(button('Inline code').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('inserts a horizontal line', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.tiptap.commands.setTextSelection(2)
+    click(button('Horizontal line'))
+    await tick()
+    expect(types()).toContain('horizontalRule')
+  })
+
+  it('sets a text colour from the menu, shows it under the A and removes it with Default', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    selectText()
+    click(menuItem(openMenu('Text color'), 'Red'))
+    await tick()
+    expect(editor.tiptap.getAttributes('textStyle').color).toBe('#d93025')
+    expect(button('Text color').style.getPropertyValue('--ddt-tb-color')).toBe('#d93025')
+    click(menuItem(openMenu('Text color'), 'Default'))
+    await tick()
+    expect(editor.tiptap.getAttributes('textStyle').color ?? null).toBeNull()
+    expect(button('Text color').style.getPropertyValue('--ddt-tb-color')).toBe('')
+  })
+
+  it('takes the colours from the colors option', async () => {
+    toolbar = createToolbar({ element: host, editor, colors: [{ label: 'Brand', value: '#123456' }] })
+    selectText()
+    const panel = openMenu('Text color')
+    expect([...panel.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent?.trim())).toEqual(['Default', 'Brand'])
+    click(menuItem(panel, 'Brand'))
+    await tick()
+    expect(editor.tiptap.getAttributes('textStyle').color).toBe('#123456')
+  })
+
+  it('indents a paragraph by the indent step and back, and moves a list item one level', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.tiptap.commands.setTextSelection(2)
+    click(button('Increase indent'))
+    await tick()
+    expect(editor.tiptap.getJSON().content?.[0]?.attrs?.indentLeftMm).toBeGreaterThan(0)
+    click(button('Decrease indent'))
+    await tick()
+    expect(editor.tiptap.getJSON().content?.[0]?.attrs?.indentLeftMm ?? null).toBeNull()
+    // In a list the same buttons sink and lift the item (the first item cannot sink, the second can).
+    selectText()
+    click(button('Bullet list'))
+    editor.tiptap.commands.setTextSelection(editor.tiptap.state.doc.content.size - 2)
+    click(button('Increase indent'))
+    await tick()
+    expect(JSON.stringify(editor.tiptap.getJSON())).toContain('"type":"bulletList","content":[{"type":"listItem","content":[{"type":"paragraph"')
+    expect((JSON.stringify(editor.tiptap.getJSON()).match(/"type":"bulletList"/g) ?? []).length).toBe(2)
+    click(button('Decrease indent'))
+    await tick()
+    expect((JSON.stringify(editor.tiptap.getJSON()).match(/"type":"bulletList"/g) ?? []).length).toBe(1)
+  })
+
+  it('inserts a table and edits it from the table menu; the entries need a table', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.tiptap.commands.setTextSelection(2)
+    let panel = openMenu('Table')
+    expect(menuItem(panel, 'Add row below').disabled).toBe(true)
+    expect(menuItem(panel, 'Delete table').disabled).toBe(true)
+    click(menuItem(panel, 'Insert table (3 × 3)'))
+    await tick()
+    const table = (): { content: { content: unknown[] }[] } => editor.tiptap.getJSON().content!.find((n) => n.type === 'table') as never
+    expect(table().content.length).toBe(3)
+    expect(table().content[0]!.content.length).toBe(3)
+    expect(editor.tiptap.isActive('table')).toBe(true)
+    expect(button('Table').getAttribute('aria-pressed')).toBe('true')
+    panel = openMenu('Table')
+    expect(menuItem(panel, 'Insert table (3 × 3)').disabled).toBe(true)
+    click(menuItem(panel, 'Add row below'))
+    await tick()
+    expect(table().content.length).toBe(4)
+    click(menuItem(openMenu('Table'), 'Add column to the right'))
+    await tick()
+    expect(table().content[0]!.content.length).toBe(4)
+    click(menuItem(openMenu('Table'), 'Delete table'))
+    await tick()
+    expect(types()).not.toContain('table')
+  })
+
+  it('disables the new controls until the person has focused the text, and in view mode', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.setEditable(false)
+    toolbar.update()
+    for (const label of ['Text style', 'Text color', 'Inline code', 'Bullet list', 'Numbered list', 'Decrease indent', 'Increase indent', 'Block quote', 'Horizontal line', 'Table']) {
+      expect(button(label).disabled, label).toBe(true)
+    }
+    await tick()
   })
 })

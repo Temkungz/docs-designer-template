@@ -99,6 +99,42 @@ describe('DocsDesigner', () => {
     expect(onLayoutChange).toHaveBeenCalledTimes(1)
   })
 
+  it('setShowPageNumbers on the ref turns the numbers on and off without rebuilding, and a toolbar rebuild keeps the choice', async () => {
+    const ref = createRef<DocsDesignerHandle>()
+    await render(createElement(DocsDesigner, { ref, toolbar: true }))
+    expect(container.querySelectorAll('.ddt-pagenum').length).toBe(0)
+    const editor = ref.current?.editor
+    await act(async () => ref.current?.setShowPageNumbers(true))
+    expect(ref.current?.getShowPageNumbers()).toBe(true)
+    expect(container.querySelectorAll('.ddt-pagenum').length).toBeGreaterThan(0)
+    expect(container.querySelector('button[aria-label="Page numbers"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(ref.current?.editor).toBe(editor)
+    // printOnly rebuilds the editor: the page numbers chosen at run time survive it.
+    await render(createElement(DocsDesigner, { ref, toolbar: true, printOnly: false }))
+    expect(ref.current?.editor).not.toBe(editor)
+    expect(ref.current?.getShowPageNumbers()).toBe(true)
+    expect(container.querySelectorAll('.ddt-pagenum').length).toBeGreaterThan(0)
+  })
+
+  it('spellcheck: the prop and setSpellcheck on the ref switch the browser spell checking without rebuilding, and a rebuild keeps the choice', async () => {
+    const ref = createRef<DocsDesignerHandle>()
+    await render(createElement(DocsDesigner, { ref, toolbar: true }))
+    const area = (): Element | null => container.querySelector('.ProseMirror')
+    expect(area()?.getAttribute('spellcheck')).toBe('false')
+    const editor = ref.current?.editor
+    await act(async () => ref.current?.setSpellcheck(true))
+    expect(ref.current?.getSpellcheck()).toBe(true)
+    expect(area()?.getAttribute('spellcheck')).toBe('true')
+    expect(container.querySelector('button[aria-label="Spell check"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(ref.current?.editor).toBe(editor)
+    await render(createElement(DocsDesigner, { ref, toolbar: true, printOnly: false }))
+    expect(ref.current?.editor).not.toBe(editor)
+    expect(area()?.getAttribute('spellcheck')).toBe('true')
+    await render(createElement(DocsDesigner, { ref, toolbar: true, printOnly: false, spellcheck: false }))
+    expect(area()?.getAttribute('spellcheck')).toBe('false')
+    expect(container.querySelector('button[aria-label="Spell check"]')?.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('changing showPageNumbers rebuilds the editor but keeps the content', async () => {
     const ref = createRef<DocsDesignerHandle>()
     await render(createElement(DocsDesigner, { ref, showPageNumbers: true }))

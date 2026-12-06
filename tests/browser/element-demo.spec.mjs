@@ -26,10 +26,10 @@ const json = (v) => JSON.stringify(v)
 
 await settle()
 
-await check('starts with the sample document, the JSON box mirrors getValue(), the page counter shows 1', async () => {
+await check('starts with the sample document, the JSON box mirrors getValue(), the page counter shows 2 (the sample fills two pages)', async () => {
   const boxed = await page.evaluate(() => JSON.parse(document.getElementById('json').value))
   assert.deepEqual(boxed, await value())
-  assert.equal(await page.textContent('#pages'), 'Pages: 1')
+  assert.equal(await page.textContent('#pages'), 'Pages: 2')
 })
 
 await check('the header shows the package version (the __VERSION__ placeholder is replaced) and the "Try it" panel is there', async () => {
@@ -70,7 +70,9 @@ await check('bold / italic / underline / strikethrough buttons mark the selected
   await page.click('.ProseMirror p')
   await page.keyboard.press('Control+End')
   await page.keyboard.type(' marks')
+  await settle() // let the page layout finish before the word is selected: Shift+Ctrl+Left right after typing sometimes selected nothing
   await page.keyboard.press('Shift+Control+ArrowLeft')
+  assert.equal(await page.evaluate(() => document.getElementById('editor').editor.tiptap.state.selection.empty), false, 'a word is selected')
   for (const label of ['Bold', 'Italic', 'Underline', 'Strikethrough']) await page.click(btn(label))
   await settle()
   const v = json(await value())
@@ -98,6 +100,106 @@ await check('undo and redo', async () => {
   assert.equal(await bolds(), before)
   await page.click(btn('Redo'))
   assert.equal(await bolds(), before - 1)
+})
+
+await check('the sample shows every kind of block: headings, lists, quote, line, colour, indent, code and a table', async () => {
+  const v = json(await value())
+  for (const type of ['heading', 'bulletList', 'orderedList', 'blockquote', 'horizontalRule', 'table', 'tableHeader', 'code']) assert.match(v, new RegExp(`"type":"${type}"`), type)
+  assert.match(v, /"color":"#d93025"/)
+  assert.match(v, /"indentLeftMm":12\.7/)
+  assert.ok(await page.isVisible('#editor .ProseMirror table'))
+  assert.ok(await page.isVisible('#editor .ddt-pagenum'), 'page numbers are on')
+})
+
+await check('the text style menu, text colour, lists, quote, line and indent buttons change the document', async () => {
+  const count = async (type) => (json(await value()).match(new RegExp(`"type":"${type}"`, 'g')) ?? []).length
+  // Text style: the last paragraph becomes Heading 3 and back.
+  await page.click('.ProseMirror > p:last-of-type')
+  await pick('Text style', 'Heading 3')
+  assert.match(await page.textContent(btn('Text style')), /Heading 3/)
+  const headings = await count('heading')
+  await pick('Text style', 'Paragraph')
+  assert.equal(await count('heading'), headings - 1)
+  // Colour: select the last word, make it purple, then clear it.
+  await page.keyboard.press('Control+End')
+  await page.keyboard.press('Shift+Control+ArrowLeft')
+  await pick('Text color', 'Purple')
+  assert.match(json(await value()), /"color":"#8e24aa"/)
+  await pick('Text color', 'Default')
+  assert.doesNotMatch(json(await value()), /#8e24aa/)
+  // Lists, quote, line, inline code on the last paragraph.
+  const lists = await count('bulletList')
+  await page.click(btn('Bullet list'))
+  assert.equal(await count('bulletList'), lists + 1)
+  assert.equal(await page.getAttribute(btn('Bullet list'), 'aria-pressed'), 'true')
+  await page.click(btn('Bullet list'))
+  assert.equal(await count('bulletList'), lists)
+  const quotes = await count('blockquote')
+  await page.click(btn('Block quote'))
+  assert.equal(await count('blockquote'), quotes + 1)
+  await page.click(btn('Block quote'))
+  const lines = await count('horizontalRule')
+  await page.click(btn('Horizontal line'))
+  assert.equal(await count('horizontalRule'), lines + 1)
+  await page.keyboard.press('Control+z')
+  await page.click(btn('Increase indent'))
+  assert.match(json(await value()), /"indentLeftMm":12\.7/)
+  await page.click(btn('Decrease indent'))
+  await settle()
+  await page.click(btn('Undo'))
+  await page.click(btn('Undo'))
+})
+
+await check('the page numbers button switches the numbers at the foot of the pages off and on again', async () => {
+  const numbers = () => page.$$eval('#editor .ddt-pagenum', (nodes) => nodes.map((n) => n.textContent))
+  assert.equal(await page.getAttribute(btn('Page numbers'), 'aria-pressed'), 'true', 'the demo starts with page numbers on')
+  const start = await numbers()
+  assert.ok(start.length >= 2 && /^1 \/ \d+$/.test(start[0]), JSON.stringify(start))
+  const pagesBefore = await page.textContent('#pages')
+  await page.click(btn('Page numbers'))
+  await settle()
+  assert.deepEqual(await numbers(), [])
+  assert.equal(await page.getAttribute(btn('Page numbers'), 'aria-pressed'), 'false')
+  assert.equal(await page.getAttribute('#editor', 'show-page-numbers'), null)
+  assert.equal(await page.textContent('#pages'), pagesBefore, 'the page count does not change')
+  await page.click(btn('Page numbers'))
+  await settle()
+  assert.deepEqual(await numbers(), start)
+  assert.equal(await page.getAttribute(btn('Page numbers'), 'aria-pressed'), 'true')
+  assert.equal(await page.getAttribute('#editor', 'show-page-numbers'), '')
+})
+
+await check('the spell check button flips the spellcheck attribute of the editable area (the browser does the checking)', async () => {
+  const flag = () => page.getAttribute('#editor .ProseMirror', 'spellcheck')
+  assert.equal(await flag(), 'false', 'off by default')
+  assert.equal(await page.getAttribute(btn('Spell check'), 'aria-pressed'), 'false')
+  await page.click(btn('Spell check'))
+  await settle()
+  assert.equal(await flag(), 'true')
+  assert.equal(await page.getAttribute(btn('Spell check'), 'aria-pressed'), 'true')
+  assert.equal(await page.getAttribute('#editor', 'spell-check'), '')
+  await page.click(btn('Spell check'))
+  await settle()
+  assert.equal(await flag(), 'false')
+  assert.equal(await page.getAttribute(btn('Spell check'), 'aria-pressed'), 'false')
+  assert.equal(await page.getAttribute('#editor', 'spell-check'), null)
+})
+
+await check('the table menu inserts a table and edits the one in the sample', async () => {
+  const tables = async () => (json(await value()).match(/"type":"table"/g) ?? []).length
+  const rows = async () => (json(await value()).match(/"type":"tableRow"/g) ?? []).length
+  const before = await tables()
+  await page.click('.ProseMirror > p:last-of-type')
+  await pick('Table', 'Insert table')
+  assert.equal(await tables(), before + 1)
+  await page.click(btn('Table'))
+  assert.ok(await page.isDisabled('.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("Insert table")'), 'no table inside a table')
+  await page.keyboard.press('Escape')
+  const r = await rows()
+  await pick('Table', 'Add row below')
+  assert.equal(await rows(), r + 1)
+  await pick('Table', 'Delete table')
+  assert.equal(await tables(), before)
 })
 
 await check('font family and font size menus write into the document', async () => {

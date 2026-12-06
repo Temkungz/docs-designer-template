@@ -17,10 +17,21 @@ export type IconName =
   | 'alignCenter'
   | 'alignRight'
   | 'alignDistribute'
+  | 'textColor'
+  | 'code'
+  | 'bulletList'
+  | 'orderedList'
+  | 'indentDecrease'
+  | 'indentIncrease'
+  | 'blockquote'
+  | 'horizontalRule'
+  | 'table'
   | 'undo'
   | 'redo'
   | 'lineSpacing'
   | 'margins'
+  | 'pageNumbers'
+  | 'spellcheck'
   | 'view'
   | 'edit'
   | 'chevronDown'
@@ -49,12 +60,29 @@ const BODY: Record<IconName, string> = {
     '<rect x="5.25" y="4.6" width="6.5" height="1.7" rx=".35"/><path d="M18.9 5.45 14.2 3.7v3.5z"/>' +
     '<rect x="11" y="9" width="7" height="1.7" rx=".35"/><rect x="5.25" y="13.4" width="13.5" height="1.7" rx=".35"/>' +
     '<path d="M5.1 18.25 9.8 16.5V20z"/><rect x="11.5" y="17.4" width="6.5" height="1.7" rx=".35"/>',
+  // A solid "A" with a bar under it; the bar takes the colour from --ddt-tb-color (set by the toolbar to the colour at the caret).
+  textColor:
+    '<path fill-rule="evenodd" d="M10.9 4h2.2l5.4 12.5h-2.4l-1.1-2.7H9l-1.1 2.7H5.5zM9.9 11.9h4.2L12 6.8z"/><rect x="4" y="18.6" width="16" height="2.6" rx=".6" fill="var(--ddt-tb-color, currentColor)"/>',
+  code: `<path d="M8.5 7 3.5 12l5 5M15.5 7l5 5-5 5" ${STROKE} stroke-width="2.2"/>`,
+  bulletList: '<circle cx="4.6" cy="6" r="1.7"/><circle cx="4.6" cy="12" r="1.7"/><circle cx="4.6" cy="18" r="1.7"/><path d="M9 5h12v2H9zm0 6h12v2H9zm0 6h12v2H9z"/>',
+  orderedList:
+    '<g font-family="Arial, Helvetica, sans-serif" font-size="7" font-weight="700"><text x="2" y="8">1</text><text x="2" y="14">2</text><text x="2" y="20">3</text></g><path d="M9 5h12v2H9zm0 6h12v2H9zm0 6h12v2H9z"/>',
+  indentDecrease: '<path d="M3 3h18v2H3zm9 4h9v2h-9zm0 4h9v2h-9zM3 19h18v2H3z"/><path d="M8 8.2 3 12l5 3.8z"/>',
+  indentIncrease: '<path d="M3 3h18v2H3zm9 4h9v2h-9zm0 4h9v2h-9zM3 19h18v2H3z"/><path d="M3 8.2 8 12l-5 3.8z"/>',
+  blockquote: '<rect x="3" y="4" width="2.4" height="16" rx=".6"/><path d="M8 5h13v2H8zm0 4h10v2H8zm0 4h13v2H8zm0 4h8v2H8z"/>',
+  horizontalRule: '<path d="M3 11h18v2H3z"/><path d="M5 5h14v2H5zm0 12h14v2H5z" opacity=".4"/>',
+  table:
+    '<rect x="3.5" y="4.5" width="17" height="15" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.4 5.4h15.2v3.2H4.4z"/><path d="M3.5 13.5h17M9.2 8.5v11M14.8 8.5v11" fill="none" stroke="currentColor" stroke-width="1.5"/>',
   undo: `<path d="M2.8 10 9.3 4.3v11.4z"/><path d="M8 10h7a4.6 4.6 0 0 1 0 9.2H9" ${STROKE} stroke-width="2.2" stroke-linecap="butt"/>`,
   redo: `<path d="M21.2 10 14.7 4.3v11.4z"/><path d="M16 10H9a4.6 4.6 0 0 0 0 9.2h6" ${STROKE} stroke-width="2.2" stroke-linecap="butt"/>`,
   // Blue up / down arrows next to three dark text lines.
   lineSpacing: `<g fill="${ACCENT}"><path d="M6 2.5 9.8 7.5H2.2z"/><path d="M5 7h2v10H5z"/><path d="M6 21.5 2.2 16.5h7.6z"/></g><path d="M12 5h9v2h-9zm0 6h9v2h-9zm0 6h9v2h-9z"/>`,
   // A dark page with blue guide lines drawn inside it.
   margins: `<rect x="4.5" y="2.5" width="15" height="19" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.7 3.4v17.2M15.3 3.4v17.2M5.4 7h13.2M5.4 17h13.2" fill="none" stroke="${ACCENT}" stroke-width="1.4"/>`,
+  // A page with two lines of text and a number at its foot.
+  pageNumbers: `<rect x="4.5" y="2.5" width="15" height="19" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7h8M8 10.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><text x="12" y="18.6" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="6.5" font-weight="700" fill="${ACCENT}">1</text>`,
+  // The letters "abc" over a check mark.
+  spellcheck: `<text x="12" y="10" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="700">abc</text><path d="M5.2 16.4l4 4L18.8 12" fill="none" stroke="${ACCENT}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
   view: `<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" ${STROKE} stroke-width="1.9"/><circle cx="12" cy="12" r="3" ${STROKE} stroke-width="1.9"/>`,
   edit: `<path d="M4 20l1-4.2L16.3 4.5a1.6 1.6 0 0 1 2.3 0l.9.9a1.6 1.6 0 0 1 0 2.3L8.2 19z" ${STROKE} stroke-width="1.9"/><path d="M14.5 6.3l3.2 3.2" ${STROKE} stroke-width="1.9"/>`,
   chevronDown: '<path d="M6.6 9 12 14.4 17.4 9l1.3 1.3L12 17 5.3 10.3z"/>',

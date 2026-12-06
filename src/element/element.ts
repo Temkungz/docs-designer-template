@@ -48,6 +48,7 @@ function parseJsonAttr(name: string, text: string | null): unknown {
  * Light DOM on purpose (no Shadow DOM): print CSS, page breaks and web fonts must reach the editor.
  * Attributes: `value` (JSON string), `layout` (JSON string), `mode` (`edit` | `view`), `editable` (`"false"` = view),
  * `show-page-numbers` (boolean, off by default; shows `n / N` at the foot of every page),
+ * `spell-check` (boolean, off by default; the browser's own spell checking and auto-correct in the page),
  * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the A4 pages), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `ruler-parts` (`both` (default) | `top` | `side`: which rulers `ruler` shows), `toolbar` (boolean),
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
@@ -72,7 +73,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit', 'ruler-parts']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit', 'ruler-parts']
   }
 
   private _editor: DocumentEditor | null = null
@@ -91,6 +92,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _pendingLayout: Partial<PageLayout> | undefined
   private _editable = true
   private _showPageNumbers = false
+  private _spellcheck = false
   private _printOnly = true
   private _thaiInputCheck: false | ThaiInputMode = 'strict'
   private _wantRuler = false
@@ -143,20 +145,25 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._setEditable(Boolean(next))
   }
 
+  /** The browser's own spell checking in the page (attribute `spell-check`, off by default; the name avoids the native `spellcheck` attribute). */
+  get spellCheck(): boolean {
+    return this._spellcheck
+  }
+  set spellCheck(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._spellcheck) return
+    this._syncSpellcheck(flag)
+    this._editor?.setSpellcheck(flag)
+  }
+
   get showPageNumbers(): boolean {
     return this._showPageNumbers
   }
   set showPageNumbers(next: boolean) {
     const flag = Boolean(next)
     if (flag === this._showPageNumbers) return
-    this._showPageNumbers = flag
-    // Page numbers are decided when the editor is created, so rebuild it from its current content.
-    if (this._editor) {
-      this._pendingValue = this._editor.getValue()
-      this._pendingLayout = undefined
-      this._destroyEditor()
-      this._createEditor()
-    }
+    this._syncPageNumbers(flag)
+    this._editor?.setShowPageNumbers(flag)
   }
 
   /** Print only the A4 pages of this editor, not the rest of the host page. Default true. Changing it rebuilds the editor from its content. */
@@ -297,6 +304,22 @@ export class DocsDesignerTemplateElement extends BaseElement {
     return this._editor ? this._editor.getPageCount() : this._pages
   }
 
+  getSpellcheck(): boolean {
+    return this._spellcheck
+  }
+
+  setSpellcheck(on: boolean): void {
+    this.spellCheck = on
+  }
+
+  getShowPageNumbers(): boolean {
+    return this._showPageNumbers
+  }
+
+  setShowPageNumbers(show: boolean): void {
+    this.showPageNumbers = show
+  }
+
   override focus(): void {
     this._editor?.focus()
   }
@@ -309,6 +332,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('mode')
     this._upgradeProperty('editable')
     this._upgradeProperty('showPageNumbers')
+    this._upgradeProperty('spellCheck')
     this._upgradeProperty('printOnly')
     this._upgradeProperty('thaiInputCheck')
     this._upgradeProperty('rulerUnit')
@@ -350,6 +374,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
       case 'show-page-numbers':
         this.showPageNumbers = next !== null && !isFalse(next)
         break
+      case 'spell-check':
+        this.spellCheck = next !== null && !isFalse(next)
+        break
       case 'print-only':
         this.printOnly = next === null || !isFalse(next)
         break
@@ -382,6 +409,30 @@ export class DocsDesignerTemplateElement extends BaseElement {
       delete (this as unknown as Record<string, unknown>)[prop]
       ;(this as unknown as Record<string, unknown>)[prop] = own
     }
+  }
+
+  /** Takes over the page numbers setting (from the property, the attribute or the toolbar button) and keeps the attribute and the toolbar in step. */
+  private _syncPageNumbers(flag: boolean): void {
+    this._showPageNumbers = flag
+    const attr = this.getAttribute('show-page-numbers')
+    const attrOn = attr !== null && !isFalse(attr)
+    if (attrOn !== flag) {
+      if (flag) this.setAttribute('show-page-numbers', '')
+      else this.removeAttribute('show-page-numbers')
+    }
+    this._toolbar?.update()
+  }
+
+  /** Like `_syncPageNumbers`: takes over the spell checking setting and keeps the attribute and the toolbar in step. */
+  private _syncSpellcheck(flag: boolean): void {
+    this._spellcheck = flag
+    const attr = this.getAttribute('spell-check')
+    const attrOn = attr !== null && !isFalse(attr)
+    if (attrOn !== flag) {
+      if (flag) this.setAttribute('spell-check', '')
+      else this.removeAttribute('spell-check')
+    }
+    this._toolbar?.update()
   }
 
   private _setEditable(next: boolean, reflect = true): void {
@@ -435,12 +486,19 @@ export class DocsDesignerTemplateElement extends BaseElement {
       layout: this._pendingLayout,
       editable: this._editable,
       showPageNumbers: this._showPageNumbers,
+      spellcheck: this._spellcheck,
+      onSpellcheckChange: (on) => {
+        if (this._editor === editor) this._syncSpellcheck(on)
+      },
       printOnly: this._printOnly,
       thaiInputCheck: this._thaiInputCheck,
       onChange: (value) => this._emit('change', value),
       onLayoutChange: (layout) => {
         this._syncRuler()
         this._emit('layoutchange', layout)
+      },
+      onShowPageNumbersChange: (show) => {
+        if (this._editor === editor) this._syncPageNumbers(show)
       },
       onPagesChange: (count) => {
         this._pages = count

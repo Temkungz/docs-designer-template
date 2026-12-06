@@ -21,6 +21,11 @@ let instanceCounter = 0
 const PAGE_NUMBER_BOTTOM_MM = 10
 const PAGE_NUMBER_LINE_PX = 16
 
+/** The attributes of the editable area that switch the browser's own spell checking (and auto-correct) on or off. */
+function spellcheckAttributes(on: boolean): Record<string, string> {
+  return on ? { spellcheck: 'true' } : { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }
+}
+
 function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }): PageLayout {
   return normalizeLayout({
     ...base,
@@ -38,7 +43,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   let layout = mergeLayout(normalizeLayout(initial.layout), options.layout ?? {})
   let pageCount = 1
   let destroyed = false
-  const showPageNumbers = options.showPageNumbers ?? false
+  let showPageNumbers = options.showPageNumbers ?? false
+  let spellcheck = options.spellcheck ?? false
   const printOnly = options.printOnly ?? true
   const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
@@ -129,9 +135,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     content: contentToEditor(initial.content),
     editable: options.editable ?? true,
     editorProps: {
-      attributes: options.spellcheck
-        ? { spellcheck: 'true' }
-        : { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' },
+      attributes: spellcheckAttributes(spellcheck),
     },
     onUpdate: () => {
       if (!destroyed) options.onChange?.(getValue())
@@ -178,6 +182,24 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       options.onLayoutChange?.({ ...layout, marginsMm: { ...layout.marginsMm } })
     },
     getPageCount: () => pageCount,
+    getShowPageNumbers: () => showPageNumbers,
+    setShowPageNumbers(show) {
+      const next = Boolean(show)
+      if (next === showPageNumbers) return
+      showPageNumbers = next
+      // The numbers are overlays and a print rule: no re-pagination is needed.
+      applyLayout()
+      options.onShowPageNumbersChange?.(next)
+    },
+    getSpellcheck: () => spellcheck,
+    setSpellcheck(on) {
+      const next = Boolean(on)
+      if (next === spellcheck) return
+      spellcheck = next
+      // ProseMirror writes the new attributes to the editable area; the browser starts or stops its checker by itself.
+      tiptap.setOptions({ editorProps: { ...tiptap.options.editorProps, attributes: spellcheckAttributes(next) } })
+      options.onSpellcheckChange?.(next)
+    },
     setEditable(editable) {
       tiptap.setEditable(editable)
     },

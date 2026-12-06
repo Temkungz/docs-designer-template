@@ -54,7 +54,7 @@
     <main>
       <!-- This is the whole integration: one element. `toolbar` and `ruler` are optional switches.
            Set .value (a property) or the value="" attribute (a JSON string). -->
-      <docs-designer-template id="editor" toolbar ruler></docs-designer-template>
+      <docs-designer-template id="editor" toolbar ruler show-page-numbers></docs-designer-template>
 
       <aside>
         <h2>Try it</h2>
@@ -66,6 +66,12 @@
           <li>The T with a cross clears the formatting of the selection.</li>
           <li>The rulers start at zero on the page margin, like Word, and show centimetres.</li>
           <li>Thai typing is checked (WTT 2.0): hold or repeat a tone mark such as &#x0E49; and only one stays.</li>
+          <li>The first menu sets the text style: a normal paragraph or Heading 1 to 6.</li>
+          <li>The A with a coloured bar sets the text colour; the code button marks inline code.</li>
+          <li>Use the bullet and numbered list buttons, the two indent buttons, the block quote and the horizontal line button.</li>
+          <li>The table button inserts a 3 &times; 3 table; inside a table the same menu adds and removes rows and columns and merges cells.</li>
+          <li>The page with a number switches the page numbers at the foot of every page on and off (the <code>show-page-numbers</code> attribute follows the button).</li>
+          <li>The "abc" with a check mark switches spell checking on and off (off at the start). The browser does the checking, so the result depends on the browser and its dictionaries, and Thai words may not be checked.</li>
           <li>The vertical ruler beside the page stays on the page you are editing and moves to another page when you click there; drag its handles to change the top and bottom margins.</li>
         </ul>
         <h2>Saved JSON (live)</h2>
@@ -96,6 +102,11 @@
       // Starter content (the Thai text is written as \u escapes so this file stays plain ASCII).
       const T = (text, marks) => (marks ? { type: 'text', text, marks } : { type: 'text', text })
       const font = (family, size) => ({ type: 'textStyle', attrs: { fontFamily: family, fontSize: size } })
+      const color = (value) => ({ type: 'textStyle', attrs: { color: value } })
+      const P = (...content) => ({ type: 'paragraph', content })
+      const item = (text) => ({ type: 'listItem', content: [P(T(text))] })
+      const cell = (type, text) => ({ type, content: [P(T(text))] })
+      const row = (type, ...texts) => ({ type: 'tableRow', content: texts.map((text) => cell(type, text)) })
       el.value = {
         version: 'doc@1',
         layout: { size: 'A4', marginsMm: { top: 25.4, right: 25.4, bottom: 25.4, left: 25.4 }, lineHeight: 1.3 },
@@ -115,6 +126,21 @@
               T('ทดสอบการจัดชิดแบบกระจายไทย ' +
                 'ข้อความภาษาไทยจะถูกกระจายให้เต็มความกว้างของหน้ากระดาษ '.repeat(4),
                 [font('"Sarabun", sans-serif', 16)]) ] },
+            { type: 'heading', attrs: { level: 2 }, content: [T('Headings, lists, quotes and colour')] },
+            P(T('Text colour: '), T('red', [color('#d93025')]), T(', '), T('green', [color('#188038')]), T(' and '), T('blue', [color('#1a73e8')]),
+              T('. Inline code looks like '), T('createToolbar()', [{ type: 'code' }]), T('.')),
+            { type: 'bulletList', content: [item('Bullet list: press the button, or type "- " at the start of a line'), item('Tab (or the indent buttons) moves an item one level in'), item('Shift+Tab moves it back out')] },
+            { type: 'orderedList', content: [item('Numbered list'), item('Typing "1. " starts one'), item('Press Enter twice to leave the list')] },
+            { type: 'blockquote', content: [P(T('Block quote: the quote button, or type "> " at the start of a line.'))] },
+            { type: 'horizontalRule' },
+            { type: 'paragraph', attrs: { indentLeftMm: 12.7 }, content: [T('This paragraph is indented by 12.7 mm. The two indent buttons move a paragraph by that step; the first-line and left indent handles sit on the ruler.')] },
+            { type: 'heading', attrs: { level: 2 }, content: [T('Table')] },
+            { type: 'table', content: [
+              row('tableHeader', 'Feature', 'Button', 'Shortcut'),
+              row('tableCell', 'Heading 1-6', 'Text style menu', 'Ctrl/Cmd+Alt+1..6'),
+              row('tableCell', 'Table', 'Table menu', 'Tab moves to the next cell'),
+            ] },
+            { type: 'paragraph', content: [T('Click in a table, then open the table menu to add or delete rows and columns, merge cells or delete the table.')] },
             { type: 'paragraph', content: [T('Thai input check: type ก then press the tone mark ้ several times, only one appears.')] },
             { type: 'paragraph', content: [T('Try the font menu, the line spacing and margin menus, undo / redo, and the eye icon for read-only view.')] },
           ],

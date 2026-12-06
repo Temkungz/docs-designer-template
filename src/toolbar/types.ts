@@ -7,6 +7,7 @@ export type ToolbarMode = 'edit' | 'view'
 
 /** One control of the toolbar. `'separator'` draws a thin vertical line. */
 export type ToolbarItem =
+  | 'heading'
   | 'fontFamily'
   | 'fontSize'
   | 'bold'
@@ -14,12 +15,23 @@ export type ToolbarItem =
   | 'underline'
   | 'strike'
   | 'clearFormat'
+  | 'textColor'
+  | 'code'
   | 'alignLeft'
   | 'alignCenter'
   | 'alignRight'
   | 'alignDistribute'
+  | 'bulletList'
+  | 'orderedList'
+  | 'indentDecrease'
+  | 'indentIncrease'
+  | 'blockquote'
+  | 'horizontalRule'
+  | 'table'
   | 'lineSpacing'
   | 'margins'
+  | 'pageNumbers'
+  | 'spellcheck'
   | 'undo'
   | 'redo'
   | 'mode'
@@ -50,6 +62,8 @@ export type ToolbarEntry = ToolbarItem | CustomToolbarItem
 
 /** The default order of the controls. */
 export const DEFAULT_TOOLBAR_ITEMS: readonly ToolbarItem[] = [
+  'heading',
+  'separator',
   'fontFamily',
   'fontSize',
   'separator',
@@ -59,13 +73,27 @@ export const DEFAULT_TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   'strike',
   'clearFormat',
   'separator',
+  'textColor',
+  'code',
+  'separator',
   'alignLeft',
   'alignCenter',
   'alignRight',
   'alignDistribute',
   'separator',
+  'bulletList',
+  'orderedList',
+  'indentDecrease',
+  'indentIncrease',
+  'separator',
+  'blockquote',
+  'horizontalRule',
+  'table',
+  'separator',
   'lineSpacing',
   'margins',
+  'pageNumbers',
+  'spellcheck',
   'separator',
   'undo',
   'redo',
@@ -86,10 +114,38 @@ export interface ToolbarLabels {
   alignCenter: string
   alignRight: string
   alignDistribute: string
+  /** Name of the paragraph / heading menu (tooltip and accessible name). */
+  heading: string
+  /** The menu entry and the read-out for a normal paragraph. */
+  paragraph: string
+  /** Menu entries of the heading menu read "Heading 1" ... "Heading 6": this is the word before the number. */
+  headingLevel: string
+  textColor: string
+  code: string
+  bulletList: string
+  orderedList: string
+  indentDecrease: string
+  indentIncrease: string
+  blockquote: string
+  horizontalRule: string
+  table: string
+  insertTable: string
+  addRowAfter: string
+  addColumnAfter: string
+  deleteRow: string
+  deleteColumn: string
+  mergeCells: string
+  splitCell: string
+  toggleHeaderRow: string
+  deleteTable: string
   undo: string
   redo: string
   lineSpacing: string
   margins: string
+  /** Switch for the page numbers at the foot of every page. */
+  pageNumbers: string
+  /** Switch for the browser's own spell checking in the page. */
+  spellcheck: string
   fontSize: string
   fontFamily: string
   /** The menu entry that removes the font again. */
@@ -121,10 +177,33 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   alignCenter: 'Center',
   alignRight: 'Align right',
   alignDistribute: 'Distribute (Thai justify)',
+  heading: 'Text style',
+  paragraph: 'Paragraph',
+  headingLevel: 'Heading',
+  textColor: 'Text color',
+  code: 'Inline code',
+  bulletList: 'Bullet list',
+  orderedList: 'Numbered list',
+  indentDecrease: 'Decrease indent',
+  indentIncrease: 'Increase indent',
+  blockquote: 'Block quote',
+  horizontalRule: 'Horizontal line',
+  table: 'Table',
+  insertTable: 'Insert table (3 \u00d7 3)',
+  addRowAfter: 'Add row below',
+  addColumnAfter: 'Add column to the right',
+  deleteRow: 'Delete row',
+  deleteColumn: 'Delete column',
+  mergeCells: 'Merge cells',
+  splitCell: 'Split cell',
+  toggleHeaderRow: 'Header row on / off',
+  deleteTable: 'Delete table',
   undo: 'Undo',
   redo: 'Redo',
   lineSpacing: 'Line spacing',
   margins: 'Page margins',
+  pageNumbers: 'Page numbers',
+  spellcheck: 'Spell check',
   fontSize: 'Font size',
   fontFamily: 'Font',
   defaultValue: 'Default',
@@ -158,6 +237,23 @@ export const DEFAULT_MARGIN_PRESETS: readonly MarginPreset[] = [
   { label: 'Moderate', marginsMm: PAGE_MARGIN_PRESETS.moderate },
   { label: 'Wide', marginsMm: PAGE_MARGIN_PRESETS.wide },
   { label: 'Office 2003', marginsMm: PAGE_MARGIN_PRESETS.office2003 },
+]
+
+/** A choice in the text colour menu. `value` is any plain CSS colour (`#d93025`, `rgb(...)`, `red`). */
+export interface TextColorOption {
+  label: string
+  value: string
+}
+
+/** The text colours of the menu. The first entry of the menu, "Default", removes the colour again. */
+export const DEFAULT_TEXT_COLORS: readonly TextColorOption[] = [
+  { label: 'Black', value: '#000000' },
+  { label: 'Dark gray', value: '#595959' },
+  { label: 'Red', value: '#d93025' },
+  { label: 'Orange', value: '#e8710a' },
+  { label: 'Green', value: '#188038' },
+  { label: 'Blue', value: '#1a73e8' },
+  { label: 'Purple', value: '#8e24aa' },
 ]
 
 export const DEFAULT_LINE_SPACINGS: readonly number[] = [1, 1.15, 1.5, 2]
@@ -196,6 +292,8 @@ export interface ToolbarOptions {
   fontSizes?: readonly number[]
   /** The size (pt) of text without a size of its own, shown as such in the control; picking it removes the size. Default 16. */
   defaultFontSize?: number
+  /** Colours of the text colour menu. Default: `DEFAULT_TEXT_COLORS`. */
+  colors?: readonly TextColorOption[]
   lineSpacings?: readonly number[]
   marginPresets?: readonly MarginPreset[]
   labels?: Partial<ToolbarLabels>
