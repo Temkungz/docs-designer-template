@@ -49,11 +49,11 @@ function widgetFor(b: ResolvedBreak): Decoration {
       }
       if (b.kind === 'line') {
         // Inline wrapper: keeps the paragraph ONE block so the line before the break is still justified.
-        // The zero-width space gives a break opportunity; the 100%-wide inline-block takes its own line.
+        // The 100%-wide inline-block is an atomic inline, so the browser may break the line before it by itself; it then takes its own line.
+        // No invisible character is needed (and none leaks into selections, copy or the PDF text layer).
         const wrap = doc.createElement('span')
         wrap.className = 'ddt-pb-line'
         wrap.setAttribute('contenteditable', 'false')
-        wrap.appendChild(doc.createTextNode('\u200b'))
         const fill = doc.createElement('span')
         fill.className = 'ddt-pagebreak ddt-pb-fill'
         fill.setAttribute('data-ddt-page', String(b.page))

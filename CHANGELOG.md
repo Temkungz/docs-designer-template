@@ -3,6 +3,16 @@
 Package version (semver) is separate from the document JSON `version`.
 While below 1.0.0 the public API may change in minor releases.
 
+## 0.2.19 - no invisible character at in-paragraph page breaks (not yet published)
+
+Bug fix (patch).
+
+- Fix: the widget that marks a page break in the middle of a paragraph (`.ddt-pb-line`) no longer contains a zero-width space (U+200B). The character was only there to give the browser a place to break the line;
+  the 100 %-wide inline-block next to it is already an atomic inline, so the browser breaks before it by itself. It leaked into `window.getSelection().toString()` (used by browser find, screen readers and
+  other tools) and into the text layer of a printed PDF (copy/search in a PDF viewer showed U+200B). Copying through the editor was already clean and still is. Page counts on screen and in print are unchanged.
+- Tests: the two `knownDefect` checks in `qa/clipboard-print.spec.mjs` (DOM selection string, PDF text layer) are now normal checks, so a zero-width character coming back fails the run.
+- Docs: removed the matching entry from the known limits in `README.md`.
+
 ## 0.2.18 - the generated Next.js types file is no longer tracked (not yet published)
 
 Repo only, no library code changed (patch).

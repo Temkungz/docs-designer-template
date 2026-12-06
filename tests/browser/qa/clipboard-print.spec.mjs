@@ -138,7 +138,7 @@ await check('cut across a page break removes exactly the selection, clipboard cl
   assert.equal(await page.evaluate(() => JSON.stringify(window.ed.getValue().content)), original)
 })
 
-await knownDefect('native DOM selection string (window.getSelection().toString(), used by browser find/accessibility/other consumers) contains no zero-width spacer characters', async () => {
+await check('native DOM selection string (window.getSelection().toString(), used by browser find/accessibility/other consumers) contains no zero-width spacer characters', async () => {
   await mount(latinDoc(14, 14))
   const b = (await breaks()).filter((x) => x.kind === 'line')[0]
   await focusEditor()
@@ -390,7 +390,7 @@ await knownDefect('print: table row taller than a page prints on the same number
   await printParity('tall row')
 })
 
-await knownDefect('print: the PDF text layer (copy/search in a PDF viewer) contains no U+200B from in-paragraph page-break spacers', async () => {
+await chromiumCheck('print: the PDF text layer (copy/search in a PDF viewer) contains no U+200B from in-paragraph page-break spacers', async () => {
   await mount(latinDoc(30, 14))
   await printParity('latin zwsp', { zwsp: true })
 })
