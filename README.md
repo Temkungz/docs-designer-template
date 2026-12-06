@@ -14,6 +14,11 @@ In: paper/page layout, pagination, ruler, Word-like typing and document formatti
 Out (belongs to the host application, never to this library): template variables and data binding,
 anything tied to a database, an API or a backend, and application specific content or business rules.
 
+## Features
+
+What the editor can do, where each feature comes from (this library or Tiptap), which ones have a toolbar button and how to use the others (shortcut, typing rule, command, for example how to add a table button):
+**[docs/FEATURES.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FEATURES.md)**.
+
 ## Install
 
 ```bash
@@ -98,9 +103,9 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 - A table row taller than one page cannot be split; its text overflows into the gap between pages.
 - Font sizes of 150 pt and above (the API allows 400 pt) can put a page break in the wrong place.
 - Printing outputs only the A4 pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
-- Printed page counts were checked in headless Chromium on Linux only. Check a print of your own documents in your target browsers;
+- Printed page counts match the screen in the automated test (headless Chromium) and in one real Print to PDF on macOS. Check a print of your own documents in your target browsers;
   page breaks also depend on the fonts of the machine, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
-- Tested in Chromium only (not Firefox or Safari), and not with a real Thai input method on a phone.
+- The automated browser tests run in Chromium, Firefox and WebKit (`DDT_BROWSER`). The Safari app and typing Thai with the Thai keyboard on macOS were also tried by hand with no problems found. Not tested: a real Thai input method on a phone or on Windows.
 - Text composed by an input method inside the browser is not checked by the Thai input check.
 
 ## Fonts and test data

@@ -26,7 +26,7 @@ try {
   const files = packed.files.map((f) => f.path)
 
   // ---- 1. tarball content ------------------------------------------------------------------------------------
-  const allowed = /^(dist\/[\w./-]+\.(js|cjs|d\.ts|d\.cts|map)|package\.json|README\.md|CHANGELOG\.md|LICENSE|THIRD_PARTY_LICENSES\.md|docs\/USAGE\.md|docs\/FONTS\.md|docs\/THAI-INPUT\.md)$/
+  const allowed = /^(dist\/[\w./-]+\.(js|cjs|d\.ts|d\.cts|map)|package\.json|README\.md|CHANGELOG\.md|LICENSE|THIRD_PARTY_LICENSES\.md|docs\/USAGE\.md|docs\/FEATURES\.md|docs\/FONTS\.md|docs\/THAI-INPUT\.md)$/
   const leaked = files.filter((p) => !allowed.test(p))
   assert(!leaked.length, 'Unexpected files in tarball: ' + leaked.join(', '))
   for (const required of ['dist/index.js', 'dist/index.cjs', 'dist/element.js', 'dist/element.cjs', 'dist/full.js', 'dist/full.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/standalone/docs-designer-template.global.js', 'README.md', 'CHANGELOG.md', 'LICENSE']) {

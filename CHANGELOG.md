@@ -1,191 +1,300 @@
 # Changelog
 
-Package version (semver) is separate from the document JSON `version`.
-While below 1.0.0 the public API may change in minor releases.
+All notable changes to this project are written here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version numbers follow [Semantic Versioning](https://semver.org/).
+Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
-## 0.2.19 - no invisible character at in-paragraph page breaks (not yet published)
+- Versions 0.0.0 to 0.2.x were development builds. None of them was published to npm; the first release on npm is 1.0.0. While the major number is 0, the public API may change in minor releases.
+- The date of a version is the date of the git commit that contains it (Asia/Bangkok, UTC+7). Git tags and compare links start with 1.0.0.
+- Each entry groups its changes under Added, Changed, Fixed and Removed. Changes to tests and docs are listed under Changed with the prefix "Tests:" or "Docs:".
 
-Bug fix (patch).
+## Unreleased
 
-- Fix: the widget that marks a page break in the middle of a paragraph (`.ddt-pb-line`) no longer contains a zero-width space (U+200B). The character was only there to give the browser a place to break the line;
+Nothing yet.
+
+## 0.2.20 - 2026-12-06
+
+Docs only, no library code changed (patch).
+
+### Added
+
+- `docs/FEATURES.md`: a table of every feature of the editor (page and document, text, paragraphs and blocks, rulers), where it comes from (this library or Tiptap), whether the built-in toolbar has a button for it, how to reach it without a button
+  (shortcut, typing rule, command), whether the main demo shows it and what is tested. It also shows how to add a table button of your own, and lists what is not included. The file is part of the npm package.
+
+### Changed
+
+- Docs: this changelog now follows Keep a Changelog: every version has a date, the changes are grouped under Added / Changed / Fixed / Removed, and there is an Unreleased section. No change was dropped: entries were regrouped and the old "Fix:" / "New:" labels became the section headings. One sentence of 0.2.11 that pointed to a document outside the repository was reworded.
+- Docs: `README.md` known limits were out of date. The browser tests do run in Firefox and WebKit (not only Chromium), and a real print to PDF was compared with the page count on macOS. The README now links to `docs/FEATURES.md`.
+- Tests: `scripts/pack-test.mjs` allows `docs/FEATURES.md` in the packed tarball.
+
+## 0.2.19 - 2026-12-06
+
+### Fixed
+
+- The widget that marks a page break in the middle of a paragraph (`.ddt-pb-line`) no longer contains a zero-width space (U+200B). The character was only there to give the browser a place to break the line;
   the 100 %-wide inline-block next to it is already an atomic inline, so the browser breaks before it by itself. It leaked into `window.getSelection().toString()` (used by browser find, screen readers and
   other tools) and into the text layer of a printed PDF (copy/search in a PDF viewer showed U+200B). Copying through the editor was already clean and still is. Page counts on screen and in print are unchanged.
+
+### Changed
+
 - Tests: the two `knownDefect` checks in `qa/clipboard-print.spec.mjs` (DOM selection string, PDF text layer) are now normal checks, so a zero-width character coming back fails the run.
 - Docs: removed the matching entry from the known limits in `README.md`.
 
-## 0.2.18 - the generated Next.js types file is no longer tracked (not yet published)
+## 0.2.18 - 2026-12-06
 
 Repo only, no library code changed (patch).
+
+### Changed
 
 - `demo/next-app/next-env.d.ts` is now in `demo/next-app/.gitignore` and removed from git, as Next.js recommends: `next dev` and `next build` write different paths into it, which showed up as a
   change after every run. Next.js recreates the file automatically.
 - Docs: updated the note in `demo/README.md`.
 
-## 0.2.17 - every demo has one clear job, and a one-command start for PHP and Go (not yet published)
+## 0.2.17 - 2026-12-06
 
 Demo and docs only, no library code changed (patch).
 
+### Added
+
+- npm scripts `demo:php` and `demo:go` (`scripts/demo-backend.mjs`): build the bundle, copy it next to the demo, check that PHP 8+ / Go 1.21+ is installed (with an install hint if not) and start the server
+  (http://localhost:8080 / http://localhost:8081, Ctrl+C to stop).
+- Tests: `npm run test:next-demo` checks the library toolbar and ruler in the Next.js demo (Bold, margin preset, view/edit switch), Save and Load JSON.
+
+### Changed
+
 - Demo roles: the main demo (`html/index.html`) is the feature showcase; `html/bare.html` is the smallest page on purpose (now says so on the page); `next-app`, `php` and `go-template` are small
   integration examples for their language and now switch on the library's own `toolbar` and `ruler` (the Next.js demo had a hand-made toolbar and no ruler before, the PHP and Go pages had neither).
-- New npm scripts `demo:php` and `demo:go` (`scripts/demo-backend.mjs`): build the bundle, copy it next to the demo, check that PHP 8+ / Go 1.21+ is installed (with an install hint if not) and start the server
-  (http://localhost:8080 / http://localhost:8081, Ctrl+C to stop).
 - Docs: `demo/README.md` explains what each demo is for and gives step-by-step run instructions (prerequisites, commands, URL, what you should see, how to stop, common problems); `demo/next-app/README.md`,
   the header comments of the PHP and Go demos, `README.md` and `docs/ARCHITECTURE.md` point to it.
-- Tests: `npm run test:next-demo` checks the library toolbar and ruler in the Next.js demo (Bold, margin preset, view/edit switch), Save and Load JSON.
 - Repo hygiene: `demo/next-app/.gitignore` also ignores `AGENTS.md`, which `next dev` writes.
 
-## 0.2.16 - one main demo, the same locally and hosted (not yet published)
+## 0.2.16 - 2026-12-06
+
+### Changed
 
 - Demo: `demo/html/index.html` is now the page that is also shown as the hosted demo on claude.ai (it was a plainer page before): side panel "Try it", live JSON box with Load JSON, page counter, version line,
-  light/dark theme and a longer sample document (bold/italic/underline/strike, centered and right aligned text in other fonts, Thai distributed text, the Thai input check hint).
+  light/dark theme and a longer sample document (bold/italic/underline/strikethrough, centered and right aligned text in other fonts, Thai distributed text, the Thai input check hint).
   The hosted copy is this file with `<script src="./vendor/...">` replaced by the contents of that file, so a local `npm run demo:html` looks and behaves the same.
   `demo/html/serve.mjs` replaces the placeholder `__VERSION__` in the page with the version from `package.json`.
 - Docs: `demo/README.md` now lists every demo page (including `bare.html`, which was missing), says what each one shows, how to run it and how the hosted copy is made;
   `README.md` and `docs/ARCHITECTURE.md` point to it. No library code changed.
 
-## 0.2.15 - exact scale under CSS zoom (not yet published)
+## 0.2.15 - 2026-12-04
 
-- Fix: a host inside CSS `zoom` or `transform: scale()` got page breaks that drifted away from the page tops by a fraction of a pixel per page. The scale was measured as `getBoundingClientRect().width / offsetWidth`,
+### Fixed
+
+- A host inside CSS `zoom` or `transform: scale()` got page breaks that drifted away from the page tops by a fraction of a pixel per page. The scale was measured as `getBoundingClientRect().width / offsetWidth`,
   and `offsetWidth` is rounded to whole pixels (793.69 became 794; WebKit even gave 793 at zoom 0.75). That made the scale up to 0.09 % off, which added up to 1.5 px after 4 pages in Chromium and WebKit (4 px in WebKit at zoom 0.75, which failed the
   check in `qa/undo-layout`). The scale now uses the computed width, which keeps the fraction, and falls back to the old value when the two do not agree within 0.5 %.
   Measured in Chromium before/after (zoom 0.75, break 4): -1.52 px / -0.07 px.
+
+### Changed
+
 - Tests: the zoom check in `qa/undo-layout` now allows 0.5 px instead of 1.6 px, so a drift like the old one fails.
 
-## 0.2.14 - no re-pagination in print media (not yet published)
+## 0.2.14 - 2026-12-04
 
-- Fix: the editor no longer measures the document again while the page is in print media. In print media the paper is as wide as the viewport (not as the page) and the page-break spacers are collapsed,
+### Fixed
+
+- The editor no longer measures the document again while the page is in print media. In print media the paper is as wide as the viewport (not as the page) and the page-break spacers are collapsed,
   so a measurement then moved the breaks to the wrong places and the printed PDF could get one page more than the screen. Whether a real print dialog also triggers it was not tested (it needs a resize or font event while the print layout is active); in the test (`page.emulateMedia('print')` then `page.pdf()`) it showed up as a flake in `print.spec` (1 failure in 11 and 1 in 40 runs; with a 100 ms wait it failed in 40 of 40 runs before the fix and 0 of 40 after).
   The layout made on screen is kept, and a new measurement is made when the media changes back. The first layout of an editor that is created while the media is already print is still made.
+
+### Changed
+
 - Tests: `print.spec` now waits 100 ms after switching to print media, so the failure is reproduced on every run instead of one in twenty.
 
-## 0.2.13 - Firefox: one ArrowRight press at a page break (not yet published)
+## 0.2.13 - 2026-12-04
 
-- Fix (Firefox only): at the end of the last line before a page break that sits inside a paragraph, ArrowRight needed two presses. Firefox first parks the caret on an element-level position
+### Fixed
+
+- Firefox only: at the end of the last line before a page break that sits inside a paragraph, ArrowRight needed two presses. Firefox first parks the caret on an element-level position
   next to the non-editable break widget, which is the same document position as before, so the first press seemed to do nothing. `handleHorizontalKey` in `src/core/caret-nav.ts` now steps over
   the next character (a whole grapheme cluster, so a Thai consonant with its marks counts as one) when the caret is parked exactly there. Shift+ArrowRight extends the selection the same way.
   Chromium and WebKit never park the caret there, so the browser's own behavior is untouched for them. ArrowLeft and the vertical keys are not changed.
+
+### Changed
+
 - Tests: the check "ArrowRight/ArrowLeft across every in-paragraph break moves exactly one position per press" runs as a normal check in Firefox again (it was a known defect in 0.2.12).
 - Tests: a new check, "Shift+ArrowRight across every in-paragraph break extends the selection by exactly one position per press" (it found that the first version of this fix only covered the first Shift press).
 - Not changed on purpose: PageDown / PageUp on macOS only scroll the page and leave the caret where it is. That is how macOS browsers behave natively, so the library leaves it alone
   and the PageDown check stays skipped on macOS.
 
-## 0.2.12 - Firefox test fixes (not yet published)
+## 0.2.12 - 2026-12-04
 
-- Tests only, no change to the library code. The five checks that failed in Firefox on macOS (11 of 14 specs passed) are now explained:
+Tests only, no change to the library code.
+
+### Changed
+
+- Tests: the five checks that failed in Firefox on macOS (11 of 14 specs passed) are now explained:
   - Four of them (the 2000-line paste and the Word-like HTML paste in `qa/paste-delete`, the paste check and the "check can be switched off" check in `thai-input`) were a test problem.
     Firefox ignores the `clipboardData` option of the `ClipboardEvent` constructor and gives the event an empty one, so the test paste did nothing.
     The tests now attach the data with `Object.defineProperty`, which works in every engine. The two other synthetic pastes in `qa/clipboard-print` got the same fix.
   - The fifth was real Firefox behavior and not a test problem (fixed in 0.2.13): ArrowRight needed one extra press at the end of the last line before an in-paragraph page break.
 
-## 0.2.11 - scale tests (not yet published)
+## 0.2.11 - 2026-12-04
 
-- Tests only, no change to the library code: a new browser spec `tests/browser/qa/scale.spec.mjs` with two checks that the plan had listed but nothing measured.
+Tests only, no change to the library code.
+
+### Added
+
+- Tests: a new browser spec `tests/browser/qa/scale.spec.mjs` with two checks that had been planned but nothing measured.
   - Dragging the left margin handle of the ruler across a document of 20 pages or more (24 steps right, 12 back, real mouse): the slowest step must stay under 3 s,
     the layout must end with a changed margin, every page break must still land on a page top and no text may run past a page bottom.
   - Creating and destroying the editor 100 times: no DOM nodes and no style tags may be left behind and the JavaScript heap (after garbage collection)
     may grow by less than 8 MB. Skipped in Firefox and WebKit because it reads the heap through the Chrome DevTools protocol.
   - Checked that the memory test really fails when `destroy()` is skipped (1328 nodes left instead of 128).
+
+### Changed
+
 - Tests: the browser specs now run on macOS. They wrote the Windows / Linux shortcuts (`Control+z`, `Control+End`, `Control+ArrowLeft`, `Control+a` ...), which do nothing on a Mac,
   so 13 checks failed there and `test:next-demo` typed into the middle of a paragraph. `platformKey()` in `tests/browser/_shared/harness.mjs` now translates them (`Meta+z`,
   `Meta+ArrowDown`, `Alt+ArrowLeft` ...) on macOS only; Linux and Windows are unchanged. Measured on macOS afterwards: Chromium 16 of 17 specs (was 9),
-  `test:next-demo` passes, WebKit 12 of 14, Firefox 11 of 14 (see the plan for what still fails there).
+  `test:next-demo` passes, WebKit 12 of 14, Firefox 11 of 14 (the remaining failures were fixed in 0.2.12 and 0.2.13).
 - Tests: the check "PageDown / PageUp walk a block-break document" is skipped on macOS, where the browser's own PageDown only scrolls and does not move the caret.
-- Tests: `tests/browser/print.spec.mjs` read its fixtures with `new URL(...).pathname`, which breaks when a parent folder has a space in its name ("My Job" became "My%20Job");
-  it now uses `fileURLToPath`.
 - Tests: the specs that need `page.pdf` or the Chrome DevTools protocol (`print`, `print-only`, `element-shadow-spike`, two checks in `qa/clipboard-print`, the IME check in `qa/navigation`)
   are now skipped, not failed, when `DDT_BROWSER` is `firefox` or `webkit`.
 
-## 0.2.10 - stricter publish check, typed `toolbarOptions`, CI (not yet published)
+### Fixed
 
-- Changed: `prepublishOnly` now also runs `npm run test:pack` (lint, typecheck, unit tests, build, then the packed-tarball check), so a package can no longer
+- Tests: `tests/browser/print.spec.mjs` read its fixtures with `new URL(...).pathname`, which breaks when a parent folder has a space in its name ("My Job" became "My%20Job");
+  it now uses `fileURLToPath`.
+
+## 0.2.10 - 2026-12-04
+
+### Added
+
+- Browser tests can run in another engine: `DDT_BROWSER=firefox npm run test:browser` (or `webkit`; first `npx playwright install firefox webkit`).
+  Chromium stays the default and the reference. `tests/browser/ruler/ruler.spec.mjs` still runs in Chromium only.
+- `.github/workflows/ci.yml` runs lint, typecheck, unit tests, `test:pack` and the browser tests on every push to `main` and every pull request (Node 20 and 22).
+- `.github/workflows/release.yml` publishes to npm with trusted publishing (no token) when a tag like `v1.0.0` is pushed. It refuses any 0.x version and any tag that
+  does not match `package.json`, so nothing can be released before 1.0.0. The package owner must set up the trusted publisher on npmjs.com first (steps are at the top of the file).
+- Tests: a type test for `toolbarOptions` (`@ts-expect-error` on a misspelled key) in the unit tests and in `scripts/pack-test.mjs` (the packed types, all three module resolution modes).
+
+### Changed
+
+- `prepublishOnly` now also runs `npm run test:pack` (lint, typecheck, unit tests, build, then the packed-tarball check), so a package can no longer
   be published without it being installed into empty projects first.
-- Changed (types only): the element property `toolbarOptions` is now typed as the toolbar options (`Omit<ToolbarOptions, 'element' | 'editor' | 'onModeChange'>`)
+- Types only: the element property `toolbarOptions` is now typed as the toolbar options (`Omit<ToolbarOptions, 'element' | 'editor' | 'onModeChange'>`)
   instead of `Record<string, unknown>`. A misspelled key (`item` instead of `items`) is now a compile error. The element layer does not import the toolbar layer:
   the toolbar adds its type through the global interface `DocsDesignerToolbarRegistry`, and the element reads it as `ElementToolbarOptions` (exported from
   `docs-designer-template/element`). If only `/element` is in your program, the type stays open (`Record<string, unknown>`). Code that passed only valid keys
   needs no change; code that passed unknown keys must remove them.
-- New: browser tests can run in another engine: `DDT_BROWSER=firefox npm run test:browser` (or `webkit`; first `npx playwright install firefox webkit`).
-  Chromium stays the default and the reference. `tests/browser/ruler/ruler.spec.mjs` still runs in Chromium only.
-- New: `.github/workflows/ci.yml` runs lint, typecheck, unit tests, `test:pack` and the browser tests on every push to `main` and every pull request (Node 20 and 22).
-- New: `.github/workflows/release.yml` publishes to npm with trusted publishing (no token) when a tag like `v1.0.0` is pushed. It refuses any 0.x version and any tag that
-  does not match `package.json`, so nothing can be released before 1.0.0. The package owner must set up the trusted publisher on npmjs.com first (steps are at the top of the file).
-- Tests: a type test for `toolbarOptions` (`@ts-expect-error` on a misspelled key) in the unit tests and in `scripts/pack-test.mjs` (the packed types, all three module resolution modes).
 
-## 0.2.9 - ruler for React, and a choice of top / side ruler (not yet published)
+## 0.2.9 - 2026-12-04
 
-- New: the React component has the props `ruler`, `rulerUnit` (`'cm' | 'mm' | 'in' | 'pt'`) and `rulerParts`. The ruler is hidden in view mode (the
+### Added
+
+- The React component has the props `ruler`, `rulerUnit` (`'cm' | 'mm' | 'in' | 'pt'`) and `rulerParts`. The ruler is hidden in view mode (the
   `editable` prop or the toolbar's view / edit switch) and comes back in edit mode. Dragging a handle or pressing an arrow key on it changes the margins and calls
   `onLayoutChange`. Off by default, so nothing changes for existing code.
-- New: choose which part of the ruler is drawn: `rulerParts="both" | "top" | "side"` (default `both`). On the Web Component it is the attribute `ruler-parts`
+- Choose which part of the ruler is drawn: `rulerParts="both" | "top" | "side"` (default `both`). On the Web Component it is the attribute `ruler-parts`
   and the property `rulerParts`; changing it while the ruler is on adds or removes only the part that changed.
-- New in `docs-designer-template` (spec): `RulerParts`, `RULER_PARTS` and `normalizeRulerParts()` (an unknown value means `both`).
-- Note: the `/react` entry now includes the ruler code (like it already includes the toolbar), so its bundle is a little larger.
+- In `docs-designer-template` (spec): `RulerParts`, `RULER_PARTS` and `normalizeRulerParts()` (an unknown value means `both`).
 - Tests: unit tests for the element and for React (StrictMode single instance, switching parts, view mode, margin keys, no leftovers on unmount)
   and a check in real Chromium (`tests/browser/react.spec.mjs`).
+
+### Changed
+
+- The `/react` entry now includes the ruler code (like it already includes the toolbar), so its bundle is a little larger.
 - Docs: `docs/USAGE.md` lists the new attribute and props, and shows how to build your own view / edit button with `mode` / `editable`.
 
-## 0.2.8 - full audit fixes (not yet published)
+## 0.2.8 - 2026-12-04
 
-- Fixed: a document whose text carries two marks of the same type (for example two `bold` entries on one text node) made `setValue()` throw,
+### Fixed
+
+- A document whose text carries two marks of the same type (for example two `bold` entries on one text node) made `setValue()` throw,
   and the initial value was loaded in an invalid state. The loader now keeps the first mark of each type, the same way it already drops unknown marks.
-- Fixed: `thaiInputCheck = null` or `undefined` on the element switched the check off, while removing the attribute turned it back to `strict`.
+- `thaiInputCheck = null` or `undefined` on the element switched the check off, while removing the attribute turned it back to `strict`.
   Now only `false` switches it off; `null` and `undefined` mean the default (`strict`).
-- Removed the unused dependency `@tiptap/extension-text-align` (the alignment extension is the library's own `ParagraphAlignment`), so
+
+### Removed
+
+- The unused dependency `@tiptap/extension-text-align` (the alignment extension is the library's own `ParagraphAlignment`), so
   installing the package no longer downloads it; `THIRD_PARTY_LICENSES.md` was regenerated without it.
+
+### Changed
+
 - Tests: a unit test for each fix; the browser test "undo/redo work across pagination..." waits until the editing surface owns the focus before typing
   (it failed now and then under CPU load).
 - Docs: `docs/ARCHITECTURE.md` now describes the page cards (`.ddt-pagecard`) and the real printing rule (`@page` in `src/core/styles.ts`) instead of the old
   "paper strip" and `print.css`; the pin-the-version note in `docs/USAGE.md` no longer names an old version.
 
-## 0.2.7 - printing outputs only the pages (not yet published)
+## 0.2.7 - 2026-12-04
 
-- Fixed: printing a web page that contains the editor printed everything on that page (header, side panels, the Save JSON box, the
+### Added
+
+- The switch `printOnly` (default `true`): editor option `printOnly`, element attribute `print-only="false"` (property `printOnly`),
+  React prop `printOnly`. Turning it off prints the whole web page like before. Changing it at runtime rebuilds the editor from its
+  content, like `showPageNumbers`. The CSS (`PRINT_ONLY_CSS`) is part of the base styles.
+- With several editors on one page, all those with the switch on are printed, in page order.
+- Tests: `tests/browser/print-only.spec.mjs` prints a page with a header, side panel, framed card and footer panel to PDF and checks the
+  text; unit tests for the option, the attribute and the React prop.
+- Docs: "Printing" in `docs/USAGE.md`, attribute table, React props, troubleshooting row, `docs/ARCHITECTURE.md`, README known limits.
+
+### Fixed
+
+- Printing a web page that contains the editor printed everything on that page (header, side panels, the Save JSON box, the
   toolbar and the ruler) mixed with the pages, so a document of one A4 page came out as a page of unrelated boxes. Now only the A4
   pages print. The editor root is marked `data-ddt-print-only`, and a new `@media print` block hides every element that neither contains nor
   belongs to the editor. The elements that contain the editor lose their padding, margin, border, size limits, clipping and
   position when printing, so the pages start at the corner of the paper and break where they do on screen (a framed card
   around the editor no longer pushes the first page down or clips the later ones).
-- New switch `printOnly` (default `true`): editor option `printOnly`, element attribute `print-only="false"` (property `printOnly`),
-  React prop `printOnly`. Turning it off prints the whole web page like before. Changing it at runtime rebuilds the editor from its
-  content, like `showPageNumbers`. The CSS (`PRINT_ONLY_CSS`) is part of the base styles.
-- With several editors on one page, all those with the switch on are printed, in page order.
 - Needs `:has()` (Chrome 105, Safari 15.4, Firefox 121); an older browser ignores the rules and prints the whole page as before.
-- Tests: `tests/browser/print-only.spec.mjs` prints a page with a header, side panel, framed card and footer panel to PDF and checks the
-  text; unit tests for the option, the attribute and the React prop.
-- Docs: "Printing" in `docs/USAGE.md`, attribute table, React props, troubleshooting row, `docs/ARCHITECTURE.md`, README known limits.
 
-## 0.2.6 - docs brought up to date, neutral wording (not yet published)
+## 0.2.6 - 2026-12-04
+
+Docs and wording only (patch).
+
+### Changed
 
 - Docs: `README.md` now lists the toolbar, the `docs-designer-template/full` entry, the layers including `toolbar`, and a "Known limits" section;
   `docs/USAGE.md` has a toolbar and ruler section, the `toolbar` attribute, the `full` entry, the React `toolbar` / `onModeChange` props and the
   correct page number default (off); the Vue example uses `full`; `docs/ARCHITECTURE.md` and `docs/FONTS.md` cover the toolbar and the opt-in Google Fonts loading.
 - The README no longer claims every file is ASCII-only (the Thai input tests and `docs/THAI-INPUT.md` contain Thai example characters).
-- A comment in the published types pointed to a `docs-designer-template/toolbar` entry that does not exist; it now names the real export.
 - The changelog of 0.2.2 / 0.2.3 and one test group name no longer refer to another editor.
 
-## 0.2.5 - the web component registers itself in bundlers (not yet published)
+### Fixed
 
-- Fixed: with Vite, webpack, Rollup or esbuild, `import 'docs-designer-template/element'` (the path advised for Vue, Svelte, Angular and Astro)
+- A comment in the published types pointed to a `docs-designer-template/toolbar` entry that does not exist; it now names the real export.
+
+## 0.2.5 - 2026-12-04
+
+### Fixed
+
+- With Vite, webpack, Rollup or esbuild, `import 'docs-designer-template/element'` (the path advised for Vue, Svelte, Angular and Astro)
   bundled nothing, so the `<docs-designer-template>` tag was never defined and no editor appeared. The registration lives in a shared
   chunk that `sideEffects` in `package.json` did not list, so bundlers dropped it. `sideEffects` now covers `dist/element.*`, `dist/full.*`,
   `dist/chunk-*` and the standalone file. Importing only the core (`createDocumentEditor`) still does not pull the web component in.
   Named imports (`import { DocsDesignerTemplateElement } ...`), the standalone script and the React component were not affected.
-- `npm run test:pack` now bundles a bare `import 'docs-designer-template/element'` and `'.../full'` with esbuild from the installed tarball and
+
+### Changed
+
+- Tests: `npm run test:pack` now bundles a bare `import 'docs-designer-template/element'` and `'.../full'` with esbuild from the installed tarball and
   checks that the tag registration is in the bundle, and that a core-only import is not.
+
+### Removed
+
 - `demo/next-app/package-lock.json` is removed from the repository: it pinned the checksum of one packed tarball, so `npm install` in the demo failed
   (EINTEGRITY) after every rebuild of the library. The file is already in that folder's `.gitignore`.
 
-## 0.2.4 - Delete before Thai marks at a page break, no screenshots in the repo (not yet published)
+## 0.2.4 - 2026-12-03
 
-- Fixed: pressing Delete with the caret right before Thai tone marks or vowels that end exactly at an in-paragraph page break removed
+### Fixed
+
+- Pressing Delete with the caret right before Thai tone marks or vowels that end exactly at an in-paragraph page break removed
   nothing and only moved the caret (for example in a word like "\u0e04\u0e39\u0e48" ending a page). Delete now removes those marks, like
   anywhere else in the text. Delete in every other place is left to the browser.
+
+### Removed
+
 - The browser specs no longer write screenshots: the five images under `tests/browser/ruler/__screens__/` are deleted, and the specs
   and `.gitignore` do not mention a screenshot folder any more.
 
-## 0.2.3 - Thai input check, the earlier ruler look, cleaner toolbar icons (not yet published)
+## 0.2.3 - 2026-12-03
 
-Thai input sequence check (new, on by default)
+### Added
+
+Thai input sequence check (on by default)
 - Typing and pasting now follow the WTT 2.0 input sequence rules: a second tone mark (or above / below vowel) on the same consonant, a
   mark with no consonant to sit on, and similar pairs are refused instead of piling up into a tall column. The same on every
   operating system and keyboard.
@@ -201,9 +310,6 @@ Thai input sequence check (new, on by default)
 - Not checked: text a keyboard composes inside the browser before handing it over (some mobile keyboards).
 
 Ruler
-- Back to the 0.2.1 look: blue bar handles, 24 px thick top and side rulers, the 0.2.1 colours and ticks. The 0.2.2 look (green
-  triangles, 32 px side ruler with a grey corner block, hairline mm scale) is gone; the value label while dragging, the 0.5 mm snap
-  and the side ruler that stays on the page being worked on (0.2.2) stay.
 - The number 0 now stands at the margin, as in Word. The margin zone counts up towards the paper edge (2 1 | 0 1 2 3 ...) and the
   ticks move with the margin. `buildRulerTicks(length, unit, originMm = 0)` takes the origin; the default 0 gives the old numbering.
 - Units: `cm` (default, a tick every mm, a number every cm), `mm` (same ticks, numbers in mm), `in` and the new `pt` (a tick every 6 pt,
@@ -211,38 +317,34 @@ Ruler
   and now follows this attribute (default `cm`). New exports `RULER_UNITS`, `normalizeRulerUnit`, `MM_PER_POINT`.
 - The margin read-out reads `25.4 mm` on the mm scale and `25.4 mm (72.0 pt)` on the pt scale. An unknown unit becomes `cm`.
 
+### Changed
+
+Ruler
+- Back to the 0.2.1 look: blue bar handles, 24 px thick top and side rulers, the 0.2.1 colours and ticks. The 0.2.2 look (green
+  triangles, 32 px side ruler with a grey corner block, hairline mm scale) is gone; the value label while dragging, the 0.5 mm snap
+  and the side ruler that stays on the page being worked on (0.2.2) stay.
+
 Toolbar
 - The bold icon is redrawn with strokes of one even weight and two bowls of almost the same size.
 - The font size control shows only the number in pt (and its arrow). The "Aa" icon is gone, so `fontSize` is no longer an icon name
   (`IconName`, `ICON_NAMES`, the `icons` option); the toolbar item `fontSize` and its label are unchanged.
 
-## 0.2.2 - word-processor parity pass: rulers, toolbar, pages (not yet published)
+## 0.2.2 - 2026-12-03
 
 Rulers, toolbar and pages were checked one by one against how a desktop word processor behaves. Application-specific features
 (template variables, signatures, repeating rows, database-bound features) are out of scope for this library.
 
-Side ruler
-- The vertical ruler beside the paper no longer follows the scroll position. It stays next to the page being worked on: the page you
-  last clicked (the position of the click decides, not where the caret lands), or the caret's page after typing or arrow keys.
-  Page 1 after a document is loaded; the page is remembered when the ruler is switched off and on, and it never points past the
-  last page. (0.2.1 also moved it to the page in view while scrolling.)
-- It is 32 px wide (the top ruler stays 24 px) and the top ruler has a grey corner block above it (`--ddt-ruler-thickness-v`).
+### Added
 
 Rulers (`createRuler` and the element)
 - New unit `mm`, used by the element: a hairline across the whole ruler every 5 mm, darker and numbered in mm every 10 mm.
   `createRuler` still defaults to `cm`; pass `unit: 'mm'` for the same scale.
-- Margin handles are small green triangles (10 px) instead of blue bars; hovering a handle shows its value (as dragging and
-  keyboard focus already did); the value reads `25.4 mm (1.00")` on the mm scale.
-- Dragging snaps to 0.5 mm (was 1 mm). Colours of the ruler, margin zones and border were tuned to those of a word processor.
+- Hovering a margin handle shows its value (as dragging and keyboard focus already did); the value reads `25.4 mm (1.00")` on the mm scale.
 
 Toolbar
-- Bold, italic, underline, strikethrough, clear formatting, alignment, font and font size stay disabled until the person has put the
-  caret in the text or selected something (undo, redo, line spacing, margins and the mode switch work from the start).
 - Partly bold / italic / underlined / struck text shows the button as "mixed" (`aria-pressed="mixed"`); a selection with different
   alignments presses no alignment button.
-- Font size: text without a size counts as 16 pt, the control always shows a number ("Mixed sizes" when the selection holds several);
-  choosing 16 pt removes the size again instead of storing it, so the separate "Default" entry is gone. The menu offers
-  10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36 pt. New options `defaultFontSize` (default 16), exports `DEFAULT_FONT_SIZES`, `DEFAULT_FONT_SIZE_PT`.
+- New option `defaultFontSize` (default 16) and exports `DEFAULT_FONT_SIZES`, `DEFAULT_FONT_SIZE_PT`. The menu offers 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36 pt.
 - Margins menu: Normal, Narrow, Moderate, Wide and Office 2003 with their own top-bottom / left-right values, plus "Custom..." with
   four number fields (5-60 mm). `MarginPreset` takes `marginsMm` (a value for each side) besides `mm`. Line spacing menu: 1, 1.15, 1.5, 2
   and "Custom..." (0.8-3).
@@ -251,27 +353,56 @@ Toolbar
   `spellcheck: true` is set.
 
 Pages
+- New editor option `pageNumberFormat(page, total)` changes the text of the page number. Page numbers are printed too (Chromium: bottom
+  right corner of the page margin; browsers without page margin boxes print without numbers).
+
+### Changed
+
+Side ruler
+- The vertical ruler beside the paper no longer follows the scroll position. It stays next to the page being worked on: the page you
+  last clicked (the position of the click decides, not where the caret lands), or the caret's page after typing or arrow keys.
+  Page 1 after a document is loaded; the page is remembered when the ruler is switched off and on, and it never points past the
+  last page. (0.2.1 also moved it to the page in view while scrolling.)
+- It is 32 px wide (the top ruler stays 24 px) and the top ruler has a grey corner block above it (`--ddt-ruler-thickness-v`).
+
+Rulers
+- Margin handles are small green triangles (10 px) instead of blue bars.
+- Dragging snaps to 0.5 mm (was 1 mm). Colours of the ruler, margin zones and border were tuned to those of a word processor.
+
+Toolbar
+- Bold, italic, underline, strikethrough, clear formatting, alignment, font and font size stay disabled until the person has put the
+  caret in the text or selected something (undo, redo, line spacing, margins and the mode switch work from the start).
+- Font size: text without a size counts as 16 pt, the control always shows a number ("Mixed sizes" when the selection holds several);
+  choosing 16 pt removes the size again instead of storing it, so the separate "Default" entry is gone.
+
+Pages
 - Gap between pages is 1 cm (was 24 px); every page is a white sheet with a soft shadow on a light blue-grey workspace (`#f3f6fb`).
 - Text stops 3 mm above the bottom margin (like a word processor), so the last line of a page may move to the next page earlier than before.
 - Page numbers are off by default (`showPageNumbers` / the `show-page-numbers` attribute turn them on), sit at the bottom right in
-  10 pt and read `n / N`. New editor option `pageNumberFormat(page, total)` changes the text. They are printed too (Chromium: bottom
-  right corner of the page margin; browsers without page margin boxes print without numbers).
+  10 pt and read `n / N`.
 
-## 0.2.1 - Clear formatting button and the side ruler (not yet published)
+## 0.2.1 - 2026-12-03
 
-- New toolbar item `clearFormat` (label "Clear formatting", icon `clearFormat`): removes bold, italic, underline, strikethrough,
+### Added
+
+- Toolbar item `clearFormat` (label "Clear formatting", icon `clearFormat`): removes bold, italic, underline, strikethrough,
   font family, font size and colour from the selection. It is part of the default toolbar, right after strikethrough, and can be
   moved, removed or relabelled like any other item. The icon is a solid T with a bold cross.
 - The ruler of `<docs-designer-template ruler>` now has the vertical part too: a ruler as tall as one page stands left of the paper
   and scrolls with it. It sits beside the page in focus (the page of the caret after a click or typing, the page that fills most
   of the window after scrolling; page 1 when a document is loaded; the scrolling part was removed in 0.2.2) and its top and bottom handles change the page margins.
   It is hidden in view mode and in print, like the horizontal ruler.
+
+### Changed
+
 - Demo: uses the standard `clearFormat` button (the custom button of 0.2.0 is gone) and still adds one font group of its own.
 - Versioning rule from now on: every agreed change bumps the version (semver) and gets an entry here.
 
-## 0.2.0 - built-in toolbar (not yet published)
+## 0.2.0 - 2026-12-03
 
-- New `toolbar` layer (`src/toolbar/`): bold, italic, underline, strikethrough, align left / center / right / Thai distribute,
+### Added
+
+- A `toolbar` layer (`src/toolbar/`): bold, italic, underline, strikethrough, align left / center / right / Thai distribute,
   undo / redo, line spacing, page margin presets, font size, font family, and a view / edit switch. All icons are hand-drawn SVG
   (solid word-processor style; the Thai distribute icon has edges, uneven lines and two arrows).
 - Everything can be extended: `fonts` (add, remove or replace fonts; groups of your own via `group`, `fontGroupLabels`,
@@ -283,16 +414,26 @@ Pages
   fetched from Google Fonts when the page opts in (`webFonts: true` or `loadGoogleFonts`).
 - `<docs-designer-template toolbar>` attribute and `toolbar` / `onModeChange` props on the React component. The toolbar and
   ruler stay visible while the pages scroll.
-- New entry `docs-designer-template/full` (element with toolbar and ruler registered). The standalone browser bundle now includes the toolbar.
+- Entry `docs-designer-template/full` (element with toolbar and ruler registered). The standalone browser bundle now includes the toolbar.
+
+### Changed
+
 - Non-breaking: without the `toolbar` attribute nothing changes.
 
-## 0.1.0 - first feature-complete build (not yet published)
+## 0.1.0 - 2026-12-03
+
+First feature-complete build.
+
+### Added
 
 - License: MIT (see `docs/LICENSE-EXPLAINED.md`). Third-party notices in `THIRD_PARTY_LICENSES.md`.
 - M1: Word-like extensions (alignment, font size, tab stops, indents), document JSON `doc@1` with pass-through of unknown nodes.
 - M2: A4 pagination in one editor (widow/orphan, keep-with-next, tables by row, lists), print parity with the screen.
 - M3: horizontal/vertical ruler with draggable margins (mouse, touch, keyboard).
 - M4: `<docs-designer-template>` Web Component, React adapter, single-file browser bundle, demos (HTML, Next.js, PHP, Go).
+
+### Fixed
+
 - M5: independent review fixes: empty text nodes no longer wipe a document, `setValue` is not undoable and a rejected
   document leaves the current one untouched, pagination re-runs when a hidden editor becomes visible, a ruler registered
   after the element still appears, `layout` before `value` attribute keeps document margins, pasted HTML can no longer smuggle
@@ -300,7 +441,11 @@ Pages
   work across in-paragraph page breaks, pagination is correct under CSS `zoom` / `transform: scale`.
   Known limits: see `docs/journal/M5-review-and-hardening.md`.
 
-## 0.0.0 - M0 skeleton
+## 0.0.0 - 2026-12-03
+
+M0 skeleton.
+
+### Added
 
 - TypeScript project: tsup (ESM + CJS + `.d.ts`), Vitest, ESLint with layer-boundary and no-cycle rules.
 - `spec/units`: `mmToPx`, `pxToMm`, `PAGE_SIZES_MM`, `PX_PER_MM`.
