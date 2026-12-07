@@ -525,51 +525,17 @@ describe('createToolbar: page numbers button', () => {
   })
 })
 
-describe('createToolbar: spell check button', () => {
+describe('createToolbar: spell checking', () => {
   const area = (): HTMLElement => page.querySelector<HTMLElement>('.ProseMirror')!
 
-  it('is in the default toolbar, right after the page numbers button, and is off by default', () => {
+  it('has no button in the default toolbar (removed in 0.5.0) and is off by default', () => {
     toolbar = createToolbar({ element: host, editor })
-    const labels = [...host.querySelectorAll('button.ddt-tb-btn')].map((b) => b.getAttribute('aria-label'))
-    expect(labels.indexOf('Spell check')).toBe(labels.indexOf('Page numbers') + 1)
-    expect(button('Spell check').getAttribute('aria-pressed')).toBe('false')
+    expect(host.querySelector('button[aria-label="Spell check"]')).toBeNull()
     expect(area().getAttribute('spellcheck')).toBe('false')
     expect(area().getAttribute('autocorrect')).toBe('off')
-  })
-
-  it('switches the browser spell checking of the editable area on and off and shows the pressed state', async () => {
-    toolbar = createToolbar({ element: host, editor })
-    click(button('Spell check'))
+    editor.setSpellcheck(true)
     expect(area().getAttribute('spellcheck')).toBe('true')
     expect(area().hasAttribute('autocorrect')).toBe(false)
-    expect(button('Spell check').getAttribute('aria-pressed')).toBe('true')
-    expect(editor.getSpellcheck()).toBe(true)
-    click(button('Spell check'))
-    expect(area().getAttribute('spellcheck')).toBe('false')
-    expect(button('Spell check').getAttribute('aria-pressed')).toBe('false')
-    expect(JSON.stringify(editor.getValue())).toContain('Hello world')
-    await tick()
-  })
-
-  it('starts pressed when the editor was created with spellcheck on, follows setSpellcheck from outside and can be translated', () => {
-    editor.destroy()
-    editor = createDocumentEditor({ element: page, value: paragraphDoc as never, spellcheck: true })
-    toolbar = createToolbar({ element: host, editor, labels: { spellcheck: 'Check spelling' } })
-    expect(button('Check spelling').getAttribute('aria-pressed')).toBe('true')
-    expect(area().getAttribute('spellcheck')).toBe('true')
-    editor.setSpellcheck(false)
-    toolbar.update()
-    expect(button('Check spelling').getAttribute('aria-pressed')).toBe('false')
-    expect(area().getAttribute('spellcheck')).toBe('false')
-  })
-
-  it('stays usable in view mode (it does not edit the document)', () => {
-    toolbar = createToolbar({ element: host, editor })
-    editor.setEditable(false)
-    toolbar.update()
-    expect(button('Spell check').disabled).toBe(false)
-    click(button('Spell check'))
-    expect(editor.getSpellcheck()).toBe(true)
   })
 
   it('fires onSpellcheckChange only when the setting really changes', () => {
@@ -583,30 +549,21 @@ describe('createToolbar: spell check button', () => {
     expect(changes).toEqual([true, false])
   })
 
-  it('in the web component the button keeps the spell-check attribute and property in step, both ways, without rebuilding the editor', () => {
-    registerToolbar(createToolbar)
+  it('in the web component the spell-check attribute and property stay in step, without rebuilding the editor', () => {
     const el = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
-    el.toolbar = true
     document.body.append(el)
-    const toggle = el.querySelector<HTMLButtonElement>('button[aria-label="Spell check"]')!
     const inner = el.querySelector('.ProseMirror')!
     expect(el.hasAttribute('spell-check')).toBe(false)
     expect(inner.getAttribute('spellcheck')).toBe('false')
-    click(toggle)
+    el.setSpellcheck(true)
     expect(el.spellCheck).toBe(true)
     expect(el.hasAttribute('spell-check')).toBe(true)
     expect(inner.getAttribute('spellcheck')).toBe('true')
     el.setAttribute('spell-check', 'false')
-    expect(el.spellCheck).toBe(false)
+    expect(el.getSpellcheck()).toBe(false)
     expect(inner.getAttribute('spellcheck')).toBe('false')
-    expect(toggle.getAttribute('aria-pressed')).toBe('false')
-    el.setSpellcheck(true)
-    expect(el.getSpellcheck()).toBe(true)
-    expect(el.hasAttribute('spell-check')).toBe(true)
-    expect(toggle.getAttribute('aria-pressed')).toBe('true')
     expect(el.querySelector('.ProseMirror')).toBe(inner)
     el.remove()
-    registerToolbar(null)
     // An element that starts with the attribute begins with spell checking on.
     const on = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
     on.setAttribute('spell-check', '')

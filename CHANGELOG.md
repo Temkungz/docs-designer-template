@@ -11,6 +11,39 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.6.0 - 2026-12-07
+
+Hover tooltips on the ruler, with texts the host can replace (minor).
+
+### Added
+
+- Ruler: resting the pointer on a margin handle or indent marker shows its name, like Word's ScreenTips (`Left margin`, `First line indent`, `Hanging indent`, `Left indent` ...). It is hidden while dragging and while the keyboard focus ring shows the value. The element is `.ddt-ruler__hint` and uses `--ddt-ruler-tip-bg` / `--ddt-ruler-tip-text`.
+- Element and React: the `rulerOptions` property / prop `{ labels, indentLabels }` (type `RulerTextOptions`) replaces the texts of both rulers, tooltips and accessible names alike. `createRuler` already had `labels` and `indentLabels`; they now set the tooltip too.
+- Demo: a "Try it" line about the tooltips.
+
+### Changed
+
+- Tests: unit tests for the tooltip texts on `createRuler`, the element and React, and browser checks that hover every handle and marker and the demo.
+- Docs: `docs/USAGE.md` and `docs/FEATURES.md` describe the tooltips and `rulerOptions`.
+
+## 0.5.0 - 2026-12-07
+
+The spell check button is removed until spell checking works for Thai documents (minor; breaking for code that used the button).
+
+### Removed
+
+- Toolbar: the spell check on / off button, the item name `spellcheck` and the label key `labels.spellcheck`. A `toolbar` items list that still names `spellcheck` shows nothing for it; TypeScript reports it as an error. The editor setting stays: the `spellcheck` option and prop, the `spell-check` attribute and `getSpellcheck()` / `setSpellcheck()`, off by default.
+- Demo: the "Try it" line about the button.
+
+### Changed
+
+- Tests: the spell checking tests now cover the setting without a button.
+- Docs: `README.md` lists the spell checking problem under known limits, `docs/FEATURES.md` and `docs/USAGE.md` no longer describe a button.
+
+### Known defects
+
+- With spell checking on, Chrome underlines no misspelled word in a paragraph that contains Thai text, English words included. This is the browser's own behaviour (it happens in a plain editable box too). To be looked at after 1.0.0.
+
 ## 0.4.0 - 2026-12-07
 
 Paragraph indent on the ruler, and keyboard shortcuts written and tested for every system (minor).

@@ -3,7 +3,7 @@ import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerU
 import { deepEqual } from './deep-equal.js'
 import { createSideRuler, type SideRuler } from './side-ruler.js'
 import { createIndentRuler } from './indent-ruler.js'
-import { createRulerImpl, onRulerRegistered, type RulerHookInstance } from './ruler-hook.js'
+import { createRulerImpl, onRulerRegistered, type RulerHookInstance, type RulerTextOptions } from './ruler-hook.js'
 import { createToolbarImpl, onToolbarRegistered, type ElementToolbarOptions, type ToolbarHookInstance } from './toolbar-hook.js'
 
 export type DocsDesignerMode = 'edit' | 'view'
@@ -100,6 +100,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _rulerUnit: RulerUnit = 'cm'
   private _rulerParts: RulerParts = 'both'
   private _rulerIndent = true
+  private _rulerOptions: RulerTextOptions | null = null
   private _wantToolbar = false
   private _toolbarOptions: ElementToolbarOptions | null = null
   private _pages = 1
@@ -246,6 +247,22 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._syncRuler()
   }
 
+  /**
+   * Your own texts for the rulers (JavaScript property only): `labels` (margin handles) and `indentLabels` (indent markers).
+   * They are the hover tooltips and the accessible names. Setting it draws the rulers again.
+   */
+  get rulerOptions(): RulerTextOptions | null {
+    return this._rulerOptions
+  }
+  set rulerOptions(next: RulerTextOptions | null) {
+    this._rulerOptions = next && typeof next === 'object' ? next : null
+    this._sideRuler?.destroy()
+    this._sideRuler = null
+    this._ruler?.destroy()
+    this._ruler = null
+    this._syncRuler()
+  }
+
   /** Reflects the boolean attribute `ruler`. Has an effect only when a ruler implementation was registered. */
   get ruler(): boolean {
     return this._wantRuler
@@ -367,6 +384,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
     this._upgradeProperty('rulerIndent')
+    this._upgradeProperty('rulerOptions')
     this._upgradeProperty('ruler')
     this._upgradeProperty('toolbarOptions')
     this._upgradeProperty('toolbar')
@@ -624,6 +642,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
         orientation: 'horizontal',
         unit: this._rulerUnit,
         indent: this._rulerIndent,
+        labels: this._rulerOptions?.labels,
+        indentLabels: this._rulerOptions?.indentLabels,
         layout: editor.getLayout(),
         onMarginsChange: (marginsMm) => {
           this._editor?.setLayout({ marginsMm })
@@ -642,6 +662,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
         body: this._body,
         factory,
         unit: this._rulerUnit,
+        labels: this._rulerOptions?.labels,
         initialPage: this._sidePage,
         onPageChange: (page) => {
           this._sidePage = page

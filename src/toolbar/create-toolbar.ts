@@ -799,21 +799,6 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         })
         return
       }
-      case 'spellcheck': {
-        const button = makeButton('spellcheck', labels.spellcheck)
-        button.addEventListener('click', () => {
-          editor.setSpellcheck(!editor.getSpellcheck())
-          api.update()
-        })
-        root.appendChild(button)
-        // Like the page numbers button: not an edit of the document, so it stays usable in view mode.
-        controls.push({
-          update: () => {
-            button.setAttribute('aria-pressed', String(editor.getSpellcheck()))
-          },
-        })
-        return
-      }
       case 'mode': {
         const group = doc.createElement('div')
         group.className = 'ddt-tb-group'

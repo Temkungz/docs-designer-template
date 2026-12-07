@@ -6,6 +6,7 @@ import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerU
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
 import { createRuler } from '../ruler/index.js'
 import { createIndentRuler } from '../element/indent-ruler.js'
+import type { RulerTextOptions } from '../element/ruler-hook.js'
 import { createSideRuler, type SideRuler } from '../element/side-ruler.js'
 import { createToolbar, type ToolbarMode, type ToolbarOptions } from '../toolbar/index.js'
 
@@ -21,7 +22,7 @@ export interface DocsDesignerProps {
   editable?: boolean
   /** Default false (like a word processor, numbers are opt-in). Changing it rebuilds the editor from its current content. */
   showPageNumbers?: boolean
-  /** The browser's own spell checking in the page. Default false. Can be changed while running (no rebuild); the toolbar button flips it too. */
+  /** The browser's own spell checking in the page. Default false. Can be changed while running (no rebuild). */
   spellcheck?: boolean
   /**
    * Printing outputs only the A4 pages, not the rest of the host page. Default true; `false` prints the whole page.
@@ -51,6 +52,8 @@ export interface DocsDesignerProps {
   rulerParts?: RulerParts
   /** Whether the ruler above the page has Word's three paragraph indent markers (first line, hanging, left indent). Default true. */
   rulerIndent?: boolean
+  /** Your own texts for the rulers (hover tooltips and accessible names): `labels` for the margin handles, `indentLabels` for the indent markers. */
+  rulerOptions?: RulerTextOptions
   /** Called when the user presses the view / edit switch of the toolbar. The component also applies the mode to the editor. */
   onModeChange?: (mode: ToolbarMode) => void
   onChange?: (value: DocumentJson) => void
@@ -73,7 +76,7 @@ export interface DocsDesignerHandle {
   /** Sets that indent on every paragraph and heading in the selection (the ruler's indent markers do the same). */
   setParagraphIndent(indent: ParagraphIndentMm): void
   getSpellcheck(): boolean
-  /** Turns the browser's own spell checking on or off at run time (the toolbar button does the same). */
+  /** Turns the browser's own spell checking on or off at run time. */
   setSpellcheck(on: boolean): void
   getShowPageNumbers(): boolean
   /** Turns the page numbers on or off at run time (the toolbar button does the same). The `showPageNumbers` prop is the starting value. */
@@ -127,7 +130,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   // The page numbers setting now (the toolbar button changes it at run time) and the prop it was last taken from.
   const pageNumbersRef = useRef(showPageNumbers)
   const pageNumbersPropRef = useRef(showPageNumbers)
-  // The spell checking setting now (the toolbar button changes it at run time); a rebuild of the editor keeps it.
+  // The spell checking setting now (`setSpellcheck` changes it at run time); a rebuild of the editor keeps it.
   const spellcheckRef = useRef(props.spellcheck ?? false)
   const toolbarApiRef = useRef<{ update(): void } | null>(null)
 
@@ -283,18 +286,21 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   const unit = normalizeRulerUnit(props.rulerUnit)
   const parts = normalizeRulerParts(props.rulerParts)
   const indentMarkers = props.rulerIndent ?? true
+  // By content: an options object written inline is new on every render and must not rebuild the rulers (that would end a drag).
+  const rulerTexts = JSON.stringify(props.rulerOptions ?? {})
   useEffect(() => {
     const editor = editorRef.current
     const host = rulerHostRef.current
     const body = containerRef.current
     if (!wantRuler || !editor || !host || !body) return undefined
     const onMarginsChange = (marginsMm: PageLayout['marginsMm']): void => editor.setLayout({ marginsMm })
+    const { labels, indentLabels } = JSON.parse(rulerTexts) as RulerTextOptions
     if (parts !== 'side') {
-      rulerRef.current = createIndentRuler(editor, createRuler, { element: host, orientation: 'horizontal', unit, indent: indentMarkers, layout: editor.getLayout(), onMarginsChange })
+      rulerRef.current = createIndentRuler(editor, createRuler, { element: host, orientation: 'horizontal', unit, indent: indentMarkers, labels, indentLabels, layout: editor.getLayout(), onMarginsChange })
     }
     if (parts !== 'top') {
       ensureRailPrintStyle(body.ownerDocument)
-      sideRulerRef.current = createSideRuler({ editor, body, factory: createRuler, unit, onMarginsChange })
+      sideRulerRef.current = createSideRuler({ editor, body, factory: createRuler, unit, labels, onMarginsChange })
     }
     return () => {
       sideRulerRef.current?.destroy()
@@ -302,7 +308,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, showPageNumbers, printOnly, thaiInputCheck])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiInputCheck])
 
   return createElement(
     Fragment,

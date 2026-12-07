@@ -1,10 +1,18 @@
-import type { PageLayout, PageMarginsMm, ParagraphIndentMm } from '../spec/index.js'
+import type { IndentMarker, MarginEdge, PageLayout, PageMarginsMm, ParagraphIndentMm } from '../spec/index.js'
+
+/** The texts of the rulers a host may replace: hover tooltip and accessible name. Anything left out stays English. */
+export interface RulerTextOptions {
+  /** The four margin handles. */
+  labels?: Partial<Record<MarginEdge, string>>
+  /** The three indent markers of the top ruler. */
+  indentLabels?: Partial<Record<IndentMarker, string>>
+}
 
 /**
  * Options the element hands to a registered ruler implementation. They are a subset of the options of
  * `createRuler` (src/ruler), so `registerRuler(createRuler)` type-checks without any adapter.
  */
-export interface RulerHookOptions {
+export interface RulerHookOptions extends RulerTextOptions {
   element: HTMLElement
   orientation?: 'horizontal' | 'vertical' | 'both'
   layout: PageLayout

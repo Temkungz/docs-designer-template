@@ -125,14 +125,12 @@ describe('DocsDesigner', () => {
     await act(async () => ref.current?.setSpellcheck(true))
     expect(ref.current?.getSpellcheck()).toBe(true)
     expect(area()?.getAttribute('spellcheck')).toBe('true')
-    expect(container.querySelector('button[aria-label="Spell check"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(ref.current?.editor).toBe(editor)
     await render(createElement(DocsDesigner, { ref, toolbar: true, printOnly: false }))
     expect(ref.current?.editor).not.toBe(editor)
     expect(area()?.getAttribute('spellcheck')).toBe('true')
     await render(createElement(DocsDesigner, { ref, toolbar: true, printOnly: false, spellcheck: false }))
     expect(area()?.getAttribute('spellcheck')).toBe('false')
-    expect(container.querySelector('button[aria-label="Spell check"]')?.getAttribute('aria-pressed')).toBe('false')
   })
 
   it('changing showPageNumbers rebuilds the editor but keeps the content', async () => {
@@ -227,6 +225,19 @@ describe('DocsDesigner ruler prop', () => {
     expect(container.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
     await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerIndent: true }))
     expect(container.querySelectorAll('.ddt-ruler__indent')).toHaveLength(3)
+  })
+
+  it('rulerOptions replaces the ruler texts, and an equal object written inline does not rebuild the ruler', async () => {
+    const view = (left: string) => createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerOptions: { labels: { top: 'ขอบบน' }, indentLabels: { left } } })
+    const marker = (): HTMLElement => container.querySelector<HTMLElement>('[data-marker="left"]')!
+    await render(view('เยื้องซ้าย'))
+    expect(marker().getAttribute('aria-label')).toBe('เยื้องซ้าย')
+    expect(container.querySelector('.ddt-element-vrail [data-edge="top"] .ddt-ruler__hint')?.textContent).toBe('ขอบบน')
+    const first = marker()
+    await render(view('เยื้องซ้าย'))
+    expect(marker()).toBe(first)
+    await render(view('Indent'))
+    expect(marker().getAttribute('aria-label')).toBe('Indent')
   })
 
   it('rulerParts picks one of the two, and rulerUnit changes the scale', async () => {

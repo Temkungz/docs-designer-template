@@ -39,6 +39,24 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
+describe('rulerOptions on the element', () => {
+  it('replaces the texts of both rulers, also when set again later', () => {
+    registerRuler(createRuler)
+    if (!customElements.get('ddt-ruler-texts')) customElements.define('ddt-ruler-texts', class extends DocsDesignerTemplateElement {})
+    const el = document.createElement('ddt-ruler-texts') as DocsDesignerTemplateElement
+    el.rulerOptions = { labels: { left: 'ขอบซ้าย', top: 'ขอบบน' }, indentLabels: { left: 'เยื้องซ้าย' } }
+    el.setAttribute('ruler', '')
+    document.body.append(el)
+    const hint = (selector: string): string | null | undefined => el.querySelector(`${selector} .ddt-ruler__hint`)?.textContent
+    expect(hint('.ddt-ruler--horizontal [data-edge="left"]')).toBe('ขอบซ้าย')
+    expect(hint('[data-marker="left"]')).toBe('เยื้องซ้าย')
+    expect(hint('.ddt-element-vrail [data-edge="top"]')).toBe('ขอบบน')
+    el.rulerOptions = null
+    expect(hint('.ddt-ruler--horizontal [data-edge="left"]')).toBe('Left margin')
+    expect(hint('.ddt-element-vrail [data-edge="top"]')).toBe('Top margin')
+  })
+})
+
 describe('DocumentEditor.getParagraphIndent / setParagraphIndent', () => {
   it('reads the indent of the block the caret is in, as numbers', () => {
     const page = document.createElement('div')

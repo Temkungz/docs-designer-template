@@ -179,6 +179,37 @@ await check('a margin handle can still be dragged while the markers stand on it 
   assert.equal(await page.evaluate(() => document.querySelectorAll('.ddt-ruler--horizontal [data-marker]').length), 3)
 })
 
+await check('resting the pointer on a handle or marker shows its name, and dragging hides it', async () => {
+  await load()
+  await page.click(para(1))
+  const shown = () => page.locator('.ddt-ruler__hint').evaluateAll((all) => all.filter((n) => n.checkVisibility({ opacityProperty: true })).map((n) => n.textContent))
+  const rest = async (x, y) => {
+    await page.mouse.move(x, y)
+    await page.waitForTimeout(650)
+  }
+  for (const [name, label] of [['firstLine', 'First line indent'], ['hanging', 'Hanging indent'], ['left', 'Left indent']]) {
+    const at = await centre(marker(name))
+    await rest(at.x, at.y)
+    assert.deepEqual(await shown(), [label])
+  }
+  for (const [edge, label, dx] of [['left', 'Left margin', -5.5], ['right', 'Right margin', 0], ['top', 'Top margin', 0], ['bottom', 'Bottom margin', 0]]) {
+    const handle = page.locator(`[data-edge="${edge}"]`)
+    await handle.scrollIntoViewIfNeeded()
+    const at = await centre(handle)
+    await rest(at.x + dx, at.y)
+    assert.deepEqual(await shown(), [label])
+  }
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const at = await centre(marker('left'))
+  await rest(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 30, at.y, { steps: 4 })
+  await page.waitForTimeout(650)
+  assert.deepEqual(await shown(), [], 'no name tooltip while dragging')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+})
+
 await check('ruler-indent="false" removes the markers and the ruler still works', async () => {
   await page.evaluate(() => document.getElementById('e').setAttribute('ruler-indent', 'false'))
   await settle()

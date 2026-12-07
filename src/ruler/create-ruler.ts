@@ -97,6 +97,14 @@ function el(doc: Document, className: string, tag = 'div'): HTMLElement {
   return node
 }
 
+/** The name shown while the pointer rests on a handle or marker. Screen readers get the same text from `aria-label`. */
+function addHint(doc: Document, parent: HTMLElement, text: string): void {
+  const hint = el(doc, 'ddt-ruler__hint')
+  hint.setAttribute('aria-hidden', 'true')
+  hint.textContent = text
+  parent.appendChild(hint)
+}
+
 export function createRuler(options: RulerOptions): Ruler {
   const host = options.element
   const doc = host.ownerDocument
@@ -141,6 +149,7 @@ export function createRuler(options: RulerOptions): Ruler {
       const tip = el(doc, 'ddt-ruler__tip')
       tip.setAttribute('aria-hidden', 'true')
       handle.appendChild(tip)
+      addHint(doc, handle, labels[edge])
       handle.addEventListener('pointerdown', onPointerDown)
       handle.addEventListener('keydown', onKeyDown)
       handle.addEventListener('lostpointercapture', onLostCapture)
@@ -160,6 +169,7 @@ export function createRuler(options: RulerOptions): Ruler {
         const tip = el(doc, 'ddt-ruler__tip')
         tip.setAttribute('aria-hidden', 'true')
         node.appendChild(tip)
+        addHint(doc, node, indentLabels[marker])
         node.addEventListener('pointerdown', onIndentPointerDown)
         node.addEventListener('keydown', onIndentKeyDown)
         node.addEventListener('lostpointercapture', onIndentLostCapture)

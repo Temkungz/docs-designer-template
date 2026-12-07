@@ -26,7 +26,7 @@ export interface DocumentEditorOptions {
   printOnly?: boolean
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
-  /** Called when `setSpellcheck` really changes the setting (for example from the toolbar button), not for the initial value. */
+  /** Called when `setSpellcheck` really changes the setting, not for the initial value. */
   onSpellcheckChange?: (on: boolean) => void
   /**
    * Thai input sequence check (WTT 2.0): refuses repeated or stacked tone marks and vowels while typing and pasting.

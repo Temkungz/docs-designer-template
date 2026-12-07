@@ -66,6 +66,15 @@ describe('ruler indent markers', () => {
     expect(marker('left').getAttribute('aria-valuenow')).toBe('20')
   })
 
+  it('gives every margin handle and marker a hover tooltip with its name, replaceable by the host', () => {
+    const hints = (): (string | null)[] => [...host.querySelectorAll('.ddt-ruler__hint')].map((n) => n.textContent)
+    ruler = createRuler({ element: host, layout, indent: true })
+    expect(hints()).toEqual(['Left margin', 'Right margin', 'First line indent', 'Hanging indent', 'Left indent'])
+    ruler.destroy()
+    ruler = createRuler({ element: host, layout, indent: true, labels: { left: 'ขอบซ้าย' }, indentLabels: { hanging: 'เยื้องแขวน' } })
+    expect(hints()).toEqual(['ขอบซ้าย', 'Right margin', 'First line indent', 'เยื้องแขวน', 'Left indent'])
+  })
+
   it('uses the labels it is given, and follows a margin change and the zoom', () => {
     ruler = createRuler({ element: host, layout, indent: true, zoom: 2, indentLabels: { left: 'Einzug links' } })
     ruler.setIndent({ leftMm: 10, firstLineMm: 0 })

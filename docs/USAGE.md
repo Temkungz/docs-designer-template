@@ -423,12 +423,13 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `mode="edit\|view"` | `mode` | `view` = read only. |
 | `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
 | `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). The toolbar's page numbers button flips it and the attribute follows. |
-| `spell-check` | `spellCheck` | The browser's own spell checking (and auto-correct) in the page, off by default; the toolbar's spell check button flips it and the attribute follows. The checking is done by the browser: its accuracy depends on the browser and its language dictionaries, and Thai words may not be checked. The attribute is not called `spellcheck` because that name is a native HTML attribute. |
+| `spell-check` | `spellCheck` | The browser's own spell checking (and auto-correct) in the page, off by default; `setSpellcheck()` changes it and the attribute follows. There is no toolbar button. The checking is done by the browser: its accuracy depends on the browser and its language dictionaries, and Chrome checks no word of a paragraph that contains Thai text. The attribute is not called `spellcheck` because that name is a native HTML attribute. |
 | `print-only="false"` | `printOnly` (default `true`) | Printing (Ctrl+P) outputs only the A4 pages of this editor, not the rest of your page. `print-only="false"` prints the whole page instead. See "Printing" in section 10. |
 | `ruler` | `ruler` | The margin ruler, top and beside the page (included in the standalone file and in `docs-designer-template/full`; otherwise see below). |
 | `toolbar` | `toolbar` | The formatting toolbar (same availability as `ruler`). Its options go into the property `toolbarOptions` (section 10). |
 | `ruler-unit="cm\|mm\|in\|pt"` | `rulerUnit` | The scale of the ruler. Default `cm`. The numbers count from the margin, like in a word processor. |
 | `ruler-parts="both\|top\|side"` | `rulerParts` | Which part of the ruler is drawn: the one above the paper (`top`), the one beside the page (`side`) or both (default). Can be changed while the ruler is on. |
+| (none) | `rulerOptions` | Your own texts for the ruler tooltips and accessible names: `{ labels, indentLabels }` (section 10). |
 | `ruler-indent="false"` | `rulerIndent` (default `true`) | The three paragraph indent markers (first line, hanging, left indent) on the ruler above the page. On by default; `ruler-indent="false"` leaves them out. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 
@@ -450,7 +451,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
@@ -469,10 +470,10 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 Both are optional and separate from the editor: use the `toolbar` / `ruler` attributes, or leave them out and build your own controls on the editor API.
 
 **Toolbar.** Default buttons: text style (paragraph, heading 1-6), font, font size, bold, italic, underline, strikethrough, clear formatting, text color, inline code,
-align left / center / right / Thai distribute, bullet list, numbered list, decrease / increase indent, block quote, horizontal line, table (menu), line spacing, page margins, page numbers on / off, spell check on / off,
+align left / center / right / Thai distribute, bullet list, numbered list, decrease / increase indent, block quote, horizontal line, table (menu), line spacing, page margins, page numbers on / off,
 undo, redo, and a view / edit switch. The item names are `heading`, `fontFamily`, `fontSize`, `bold`, `italic`, `underline`, `strike`, `clearFormat`, `textColor`, `code`,
 `alignLeft`, `alignCenter`, `alignRight`, `alignDistribute`, `bulletList`, `orderedList`, `indentDecrease`, `indentIncrease`, `blockquote`, `horizontalRule`, `table`,
-`lineSpacing`, `margins`, `pageNumbers`, `spellcheck`, `undo`, `redo`, `mode` and `separator`. Everything is an option, nothing is hard-coded:
+`lineSpacing`, `margins`, `pageNumbers`, `undo`, `redo`, `mode` and `separator`. Everything is an option, nothing is hard-coded:
 
 ```js
 const el = document.querySelector('docs-designer-template')
@@ -497,6 +498,17 @@ No font file is shipped. The font menu only lists names; fonts that are not inst
 processor; drag the handles (or focus one and use the arrow keys) to change the page margins. `ruler-unit="cm|mm|in|pt"` chooses the scale (default `cm`),
 and `ruler-parts="top"` or `ruler-parts="side"` draws only one of the two (default `both`). In React: `<DocsDesigner ruler rulerUnit="in" rulerParts="side" />`.
 With plain JavaScript use `createRuler(options)` from `docs-designer-template`.
+
+**Ruler tooltips.** Rest the pointer on a margin handle or an indent marker and its name appears, like in Word. The same text is the accessible name for screen readers. Replace any of them (the rest stay English):
+
+```js
+element.rulerOptions = {                       // React: <DocsDesigner ruler rulerOptions={...} />
+  labels: { left: 'ขอบซ้าย', right: 'ขอบขวา', top: 'ขอบบน', bottom: 'ขอบล่าง' },      // margin handles
+  indentLabels: { firstLine: 'เยื้องบรรทัดแรก', hanging: 'เยื้องแขวน', left: 'เยื้องซ้าย' }, // indent markers
+}
+```
+
+`createRuler` takes `labels` and `indentLabels` directly. The colours are `--ddt-ruler-tip-bg` and `--ddt-ruler-tip-text`; the tooltip is the element `.ddt-ruler__hint` if you want to restyle or hide it.
 
 **Indent markers.** The ruler above the page has Word's three paragraph indent markers: the top triangle moves only the first line, the middle triangle moves the other lines (drag it to make a hanging indent: the first line stays where it is) and the box under them moves every line. They stand at the indent of the paragraph the caret is in (of the first paragraph, when several are selected) and follow the caret. Drag a marker, or focus it (Tab) and press the arrow keys (1 mm; Shift: 5 mm; while dragging, Alt snaps to 0.1 mm instead of 0.5 mm). Escape cancels a drag. The paragraph changes when you let go, as one undo step; a selection of several paragraphs gets the same indent on all of them. The two indent buttons of the toolbar change the same numbers, so the markers follow them.
 They are on by default; `ruler-indent="false"` (React: `rulerIndent={false}`) leaves them out. Read or set the indent in code with `getParagraphIndent()` and `setParagraphIndent({ leftMm, firstLineMm })` (negative `firstLineMm` = hanging indent). With `createRuler` on its own they are off; switch them on with `indent: true`, tell the ruler what to show with `ruler.setIndent({ leftMm, firstLineMm })` (`null` hides them) and listen with `onIndentChange(indent, final)` (many calls with `final === false` while dragging, one with `final === true` at the end; keyboard steps are final at once). The vertical ruler has no markers. While the indent is 0 the markers stand on the left margin handle: grab the margin handle just beside them (about 3 px each side), or focus it and use the arrow keys.

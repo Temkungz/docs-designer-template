@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-07 05:00 (Asia/Bangkok) - matches version 0.4.0_
+_Last edited: 2026-12-07 13:46 (Asia/Bangkok) - matches version 0.6.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -23,7 +23,7 @@ How to read the tables:
 | View mode and edit mode | ours | eye / pencil switch | `setEditable()`, `mode` / `editable` attribute | yes | unit + browser |
 | Document JSON `doc@1`, unknown nodes kept unchanged | ours | - | `getValue()` / `setValue()`, `value` | yes (live JSON box) | unit |
 | Thai input sequence check (WTT 2.0) | ours | - | `thaiInputCheck` option (`strict` default, `basic`, `false`) | yes | unit + browser |
-| Spell checking in the page (off by default; on / off at run time). The checking is done by the browser, not by this library: how good it is depends on the browser and its language dictionaries, and Thai words may not be checked | ours (the switch) / browser (the checking) | yes ("abc" with a check mark; follows the `spell-check` attribute both ways) | `spellcheck: true` option, `spell-check` attribute, `setSpellcheck()` | yes (button, off at the start) | unit + browser (the attribute of the editable area) |
+| Spell checking in the page (off by default; on / off at run time, from code only). The checking is done by the browser, not by this library. Known problem, planned after 1.0.0: Chrome checks no word of a paragraph that contains Thai text | ours (the switch) / browser (the checking) | no (removed in 0.5.0) | `spellcheck: true` option, `spell-check` attribute, `setSpellcheck()` | no | unit (the attribute of the editable area) |
 
 ## Text
 
@@ -56,6 +56,7 @@ How to read the tables:
 | Feature | Source | Button | Without a button | Demo | Tests |
 | --- | --- | --- | --- | --- | --- |
 | Horizontal and vertical ruler, drag the margin handles (mouse, touch, keyboard), units cm / mm / in / pt | ours | - | `ruler`, `ruler-unit`, `ruler-parts` attributes, `createRuler()` | yes | unit + browser |
+| Hover tooltips with the name of every margin handle and indent marker; every text can be replaced | ours | - | on with `ruler`; `rulerOptions` property / prop, `createRuler({ labels, indentLabels })` | yes (rest the pointer on a handle) | unit + browser |
 | Paragraph indent markers on the top ruler, like Word: first line (top triangle), hanging (middle triangle), left indent (box). Click in a paragraph and the markers show its indent; drag one (or focus it and use the arrow keys, Shift = 5 mm), and the paragraph changes in one undo step | ours | - | on by default with `ruler`; `ruler-indent="false"` / `rulerIndent={false}` leaves them out; `createRuler({ indent: true, onIndentChange })` and `setIndent()` on a ruler of your own | yes | unit + browser |
 
 ## Keyboard shortcuts

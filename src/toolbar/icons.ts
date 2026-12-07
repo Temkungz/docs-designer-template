@@ -31,7 +31,6 @@ export type IconName =
   | 'lineSpacing'
   | 'margins'
   | 'pageNumbers'
-  | 'spellcheck'
   | 'view'
   | 'edit'
   | 'chevronDown'
@@ -81,8 +80,6 @@ const BODY: Record<IconName, string> = {
   margins: `<rect x="4.5" y="2.5" width="15" height="19" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.7 3.4v17.2M15.3 3.4v17.2M5.4 7h13.2M5.4 17h13.2" fill="none" stroke="${ACCENT}" stroke-width="1.4"/>`,
   // A page with two lines of text and a number at its foot.
   pageNumbers: `<rect x="4.5" y="2.5" width="15" height="19" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7h8M8 10.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><text x="12" y="18.6" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="6.5" font-weight="700" fill="${ACCENT}">1</text>`,
-  // The letters "abc" over a check mark.
-  spellcheck: `<text x="12" y="10" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="9.5" font-weight="700">abc</text><path d="M5.2 16.4l4 4L18.8 12" fill="none" stroke="${ACCENT}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
   view: `<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" ${STROKE} stroke-width="1.9"/><circle cx="12" cy="12" r="3" ${STROKE} stroke-width="1.9"/>`,
   edit: `<path d="M4 20l1-4.2L16.3 4.5a1.6 1.6 0 0 1 2.3 0l.9.9a1.6 1.6 0 0 1 0 2.3L8.2 19z" ${STROKE} stroke-width="1.9"/><path d="M14.5 6.3l3.2 3.2" ${STROKE} stroke-width="1.9"/>`,
   chevronDown: '<path d="M6.6 9 12 14.4 17.4 9l1.3 1.3L12 17 5.3 10.3z"/>',

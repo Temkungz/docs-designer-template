@@ -31,7 +31,6 @@ export type ToolbarItem =
   | 'lineSpacing'
   | 'margins'
   | 'pageNumbers'
-  | 'spellcheck'
   | 'undo'
   | 'redo'
   | 'mode'
@@ -93,7 +92,6 @@ export const DEFAULT_TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   'lineSpacing',
   'margins',
   'pageNumbers',
-  'spellcheck',
   'separator',
   'undo',
   'redo',
@@ -144,8 +142,6 @@ export interface ToolbarLabels {
   margins: string
   /** Switch for the page numbers at the foot of every page. */
   pageNumbers: string
-  /** Switch for the browser's own spell checking in the page. */
-  spellcheck: string
   fontSize: string
   fontFamily: string
   /** The menu entry that removes the font again. */
@@ -203,7 +199,6 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   lineSpacing: 'Line spacing',
   margins: 'Page margins',
   pageNumbers: 'Page numbers',
-  spellcheck: 'Spell check',
   fontSize: 'Font size',
   fontFamily: 'Font',
   defaultValue: 'Default',

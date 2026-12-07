@@ -1,12 +1,12 @@
 # Demos
 
-_Last edited: 2026-12-07 02:50 (Asia/Bangkok)_
+_Last edited: 2026-12-07 13:46 (Asia/Bangkok)_
 
 There are 4 demo folders (5 pages) and one hosted copy of the main page. Each one has a different job, so you do not need to read all of them:
 
 | Demo | What it is for | Open it when you want to... |
 | --- | --- | --- |
-| **`html/index.html`** (main demo) | **Show every feature** of the library in one page: toolbar with every button (text style, colour, lists, indent, quote, line, table ...), both rulers (the top one has Word's three paragraph indent markers), page counter, page numbers and spell check with on / off buttons, a keyboard shortcut table that detects the visitor's system (Cmd on a Mac, Ctrl on Windows and Linux), live JSON box, Thai sample text, light/dark theme | see what the library can do, or copy the way a plain HTML page uses it |
+| **`html/index.html`** (main demo) | **Show every feature** of the library in one page: toolbar with every button (text style, colour, lists, indent, quote, line, table ...), both rulers (the top one has Word's three paragraph indent markers; hovering a marker or margin handle shows its name), page counter, page numbers with an on / off button, a keyboard shortcut table that detects the visitor's system (Cmd on a Mac, Ctrl on Windows and Linux), live JSON box, Thai sample text, light/dark theme | see what the library can do, or copy the way a plain HTML page uses it |
 | **`html/bare.html`** | **The smallest possible page**: one `<docs-designer-template ruler>` tag, no toolbar, no JSON box. On purpose. | see the minimum you need (one script tag + one element) |
 | **`next-app/`** | **Integration example for Next.js / React**: the React component loaded in the app router (client only), with the toolbar and ruler, a Save button that reads the JSON, and a Load JSON box | build a React or Next.js site |
 | **`php/`** | **Integration example for a PHP backend**: the page is rendered by PHP, the saved JSON goes into the element, a Save button posts it back and PHP stores it in a file | use the library from a classic server-rendered site |

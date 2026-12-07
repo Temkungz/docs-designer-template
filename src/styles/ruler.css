@@ -12,7 +12,7 @@
  *   --ddt-ruler-handle         margin handle                                            (#3b82f6)
  *   --ddt-ruler-handle-active  handle while hovered / dragged                           (#1d4ed8)
  *   --ddt-ruler-focus          keyboard focus ring                                      (#f59e0b)
- *   --ddt-ruler-tip-bg / --ddt-ruler-tip-text   value tooltip while dragging / focused
+ *   --ddt-ruler-tip-bg / --ddt-ruler-tip-text   value tooltip while dragging / focused, name tooltip on hover
  *   --ddt-ruler-indent         paragraph indent markers (only when the indent option is on)   (#4a5160)
  *   --ddt-ruler-indent-active  indent marker while hovered / dragged                         (#1d4ed8)
  */
@@ -300,4 +300,55 @@
 .ddt-ruler__indent[data-dragging] .ddt-ruler__tip,
 .ddt-ruler__indent:focus-visible .ddt-ruler__tip {
   display: block;
+}
+
+/*
+ * Hover tooltip with the name of a margin handle or indent marker. It waits a moment, like a ScreenTip, and stays away while
+ * something is dragged or focused with the keyboard (the value tooltip stands in the same place then).
+ */
+.ddt-ruler__hint {
+  display: none;
+  position: absolute;
+  z-index: 2;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: var(--ddt-ruler-tip-bg, #1f2430);
+  color: var(--ddt-ruler-tip-text, #ffffff);
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ddt-ruler--horizontal .ddt-ruler__hint {
+  top: calc(var(--ddt-ruler-thickness, 24px) + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+/* The markers start at different heights: every hint still opens just under the ruler, clear of the other markers. */
+.ddt-ruler--horizontal .ddt-ruler__indent--hanging .ddt-ruler__hint {
+  top: calc(var(--ddt-ruler-thickness, 24px) - 4px);
+}
+
+.ddt-ruler--horizontal .ddt-ruler__indent--left .ddt-ruler__hint {
+  top: calc(var(--ddt-ruler-thickness, 24px) - 12px);
+}
+
+.ddt-ruler--vertical .ddt-ruler__hint {
+  left: 100%;
+  top: 50%;
+  margin-left: 6px;
+  transform: translateY(-50%);
+}
+
+.ddt-ruler:not([data-dragging]) > :hover:not(:focus-visible) > .ddt-ruler__hint {
+  display: block;
+  animation: ddt-ruler-hint 0.1s 0.4s both;
+}
+
+@keyframes ddt-ruler-hint {
+  from {
+    opacity: 0;
+  }
 }

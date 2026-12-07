@@ -169,20 +169,9 @@ await check('the page numbers button switches the numbers at the foot of the pag
   assert.equal(await page.getAttribute('#editor', 'show-page-numbers'), '')
 })
 
-await check('the spell check button flips the spellcheck attribute of the editable area (the browser does the checking)', async () => {
-  const flag = () => page.getAttribute('#editor .ProseMirror', 'spellcheck')
-  assert.equal(await flag(), 'false', 'off by default')
-  assert.equal(await page.getAttribute(btn('Spell check'), 'aria-pressed'), 'false')
-  await page.click(btn('Spell check'))
-  await settle()
-  assert.equal(await flag(), 'true')
-  assert.equal(await page.getAttribute(btn('Spell check'), 'aria-pressed'), 'true')
-  assert.equal(await page.getAttribute('#editor', 'spell-check'), '')
-  await page.click(btn('Spell check'))
-  await settle()
-  assert.equal(await flag(), 'false')
-  assert.equal(await page.getAttribute(btn('Spell check'), 'aria-pressed'), 'false')
-  assert.equal(await page.getAttribute('#editor', 'spell-check'), null)
+await check('there is no spell check button and spell checking stays off', async () => {
+  assert.equal(await page.locator(btn('Spell check')).count(), 0)
+  assert.equal(await page.getAttribute('#editor .ProseMirror', 'spellcheck'), 'false')
 })
 
 await check('the table menu inserts a table and edits the one in the sample', async () => {
@@ -372,6 +361,13 @@ await check('the demo ruler has the three indent markers, and they follow a para
   const margin = await page.evaluate(() => { const r = document.querySelector('#editor .ddt-ruler--horizontal [data-edge="left"]').getBoundingClientRect(); return r.left + r.width / 2 })
   const left = await page.evaluate(() => { const r = document.querySelector('#editor .ddt-ruler--horizontal [data-marker="left"]').getBoundingClientRect(); return r.left + r.width / 2 })
   assert.ok(Math.abs(left - margin - 12.7 * (96 / 25.4)) < 3, `left indent marker stands about 12.7 mm from the margin (${left - margin} px)`)
+})
+
+await check('resting the pointer on a ruler marker in the demo shows its name', async () => {
+  const marker = page.locator('#editor .ddt-ruler--horizontal [data-marker="firstLine"]')
+  await marker.hover()
+  await marker.locator('.ddt-ruler__hint').waitFor({ state: 'visible' })
+  assert.equal(await marker.locator('.ddt-ruler__hint').textContent(), 'First line indent')
 })
 
 await check('no console / page errors', async () => {

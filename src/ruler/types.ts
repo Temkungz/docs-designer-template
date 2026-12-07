@@ -20,7 +20,7 @@ export interface RulerOptions {
    * margins are reported once more with `final === true`, so a host that previews live can restore.
    */
   onMarginsChange?: (margins: PageMarginsMm, final: boolean) => void
-  /** Accessible names of the four handles. Defaults to English. */
+  /** Names of the four margin handles: the hover tooltip and the accessible name. Defaults to English. */
   labels?: Partial<Record<MarginEdge, string>>
   /**
    * Draws Word's three paragraph indent markers on the horizontal ruler: first line, hanging and left indent. They stay hidden until
@@ -33,7 +33,7 @@ export interface RulerOptions {
    * the original indent once more with `final === true`.
    */
   onIndentChange?: (indent: ParagraphIndentMm, final: boolean) => void
-  /** Accessible names of the three indent markers. Defaults to English. */
+  /** Names of the three indent markers: the hover tooltip and the accessible name. Defaults to English. */
   indentLabels?: Partial<Record<IndentMarker, string>>
   /** Set false if you load `rulerCss` / `ruler.css` yourself. Default true. */
   injectStyles?: boolean

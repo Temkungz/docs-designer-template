@@ -1,6 +1,6 @@
 import type { DocumentEditor } from '../core/index.js'
 import { pageMetricsPx, type PageMarginsMm, type RulerUnit } from '../spec/index.js'
-import type { RulerFactory, RulerHookInstance } from './ruler-hook.js'
+import type { RulerFactory, RulerHookInstance, RulerTextOptions } from './ruler-hook.js'
 
 export interface SideRuler {
   /** Call after the layout, the page count or the editable state changed. */
@@ -25,6 +25,8 @@ export function createSideRuler(options: {
   factory: RulerFactory
   /** The scale of the ruler (`cm` when left out). */
   unit?: RulerUnit
+  /** Names of the top and bottom margin handles. */
+  labels?: RulerTextOptions['labels']
   onMarginsChange: (margins: PageMarginsMm, final: boolean) => void
   /** Page (0-based) to start on, e.g. the one the ruler had before it was switched off. */
   initialPage?: number
@@ -45,6 +47,7 @@ export function createSideRuler(options: {
     element: rail,
     orientation: 'vertical',
     unit: options.unit,
+    labels: options.labels,
     layout: editor.getLayout(),
     onMarginsChange: options.onMarginsChange,
   })
