@@ -13,6 +13,8 @@
  *   --ddt-ruler-handle-active  handle while hovered / dragged                           (#1d4ed8)
  *   --ddt-ruler-focus          keyboard focus ring                                      (#f59e0b)
  *   --ddt-ruler-tip-bg / --ddt-ruler-tip-text   value tooltip while dragging / focused
+ *   --ddt-ruler-indent         paragraph indent markers (only when the indent option is on)   (#4a5160)
+ *   --ddt-ruler-indent-active  indent marker while hovered / dragged                         (#1d4ed8)
  */
 .ddt-ruler-root {
   display: block;
@@ -215,5 +217,87 @@
 
 .ddt-ruler__handle[data-dragging] .ddt-ruler__tip,
 .ddt-ruler__handle:focus-visible .ddt-ruler__tip {
+  display: block;
+}
+
+/*
+ * Paragraph indent markers (Word's three): first line (pointing down, top), hanging (pointing up, middle) and left indent (box, bottom).
+ * Each marker is 8px wide, hit area and shape alike. The markers sit above the margin handles, which are 14px wide, so a margin
+ * handle can still be grabbed in the 3px on each side of the markers while the indent is 0.
+ */
+.ddt-ruler__indent {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  margin: 0 0 0 -4px;
+  padding: 0;
+  width: 8px;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  outline: none;
+  cursor: ew-resize;
+}
+
+.ddt-ruler__indent[hidden] {
+  display: none;
+}
+
+.ddt-ruler__indent::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--ddt-ruler-indent, #4a5160);
+}
+
+.ddt-ruler__indent--firstLine {
+  top: 0;
+  height: 8px;
+}
+
+.ddt-ruler__indent--firstLine::before {
+  clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%);
+}
+
+.ddt-ruler__indent--hanging {
+  top: 8px;
+  height: 8px;
+}
+
+.ddt-ruler__indent--hanging::before {
+  clip-path: polygon(50% 0, 100% 55%, 100% 100%, 0 100%, 0 55%);
+}
+
+.ddt-ruler__indent--left {
+  top: 16px;
+  height: 7px;
+}
+
+.ddt-ruler__indent:hover::before,
+.ddt-ruler__indent[data-dragging]::before {
+  background: var(--ddt-ruler-indent-active, #1d4ed8);
+}
+
+.ddt-ruler__indent:focus-visible {
+  outline: 2px solid var(--ddt-ruler-focus, #f59e0b);
+  outline-offset: 1px;
+}
+
+.ddt-ruler__indent[data-dragging]:focus-visible {
+  outline: none;
+}
+
+.ddt-ruler--horizontal .ddt-ruler__indent .ddt-ruler__tip {
+  top: 100%;
+  left: 50%;
+  margin-top: 6px;
+  transform: translateX(-50%);
+}
+
+.ddt-ruler__indent[data-dragging] .ddt-ruler__tip,
+.ddt-ruler__indent:focus-visible .ddt-ruler__tip {
   display: block;
 }

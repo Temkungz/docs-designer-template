@@ -325,3 +325,88 @@ export function formatMarginValue(mm: number, unit: RulerUnit = 'cm'): string {
   if (unit === 'pt') return `${rounded} mm (${(mm / MM_PER_POINT).toFixed(1)} pt)`
   return `${rounded} mm (${(mm / 10).toFixed(2)} cm)`
 }
+
+// ---------------------------------------------------------------------------------------------
+// Paragraph indents on the horizontal ruler (Word's three markers)
+// ---------------------------------------------------------------------------------------------
+
+/** The largest indent a paragraph may have (mm); the same limit the document model uses. */
+export const MAX_INDENT_MM = 200
+
+/** The indent markers keep at least this much room for text (mm) between them and the right margin. */
+export const MIN_INDENT_TEXT_MM = 10
+
+/** Keyboard: arrow = 1 mm, Shift + arrow = 5 mm (the same steps as the margin handles). */
+export const INDENT_KEYBOARD_STEP_MM = 1
+
+/**
+ * The indent of one paragraph, in mm measured from the left margin. `leftMm` moves every line (>= 0). `firstLineMm` is added to
+ * `leftMm` for the first line only: positive = the first line starts further in, negative = a hanging indent.
+ */
+export interface ParagraphIndentMm {
+  leftMm: number
+  firstLineMm: number
+}
+
+/**
+ * Word's three markers. `firstLine` (top triangle) moves only the first line. `hanging` (bottom triangle) moves the other
+ * lines and leaves the first line where it is. `left` (the small box under it) moves all lines together.
+ */
+export type IndentMarker = 'firstLine' | 'hanging' | 'left'
+export const INDENT_MARKERS: readonly IndentMarker[] = ['firstLine', 'hanging', 'left']
+
+/** Turns anything into a clean indent (finite numbers, left >= 0, nothing beyond {@link MAX_INDENT_MM}). */
+export function normalizeParagraphIndent(value: Partial<ParagraphIndentMm> | null | undefined): ParagraphIndentMm {
+  const num = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
+  const leftMm = Math.min(MAX_INDENT_MM, Math.max(0, num(value?.leftMm)))
+  const firstLineMm = Math.min(MAX_INDENT_MM, Math.max(-MAX_INDENT_MM, num(value?.firstLineMm)))
+  return { leftMm: tidy(leftMm), firstLineMm: tidy(firstLineMm) }
+}
+
+export function paragraphIndentEqual(a: ParagraphIndentMm, b: ParagraphIndentMm): boolean {
+  return a.leftMm === b.leftMm && a.firstLineMm === b.firstLineMm
+}
+
+/** Where each marker stands, in mm from the left margin. The first-line marker is at `left + firstLine`. */
+export function indentMarkerPositionsMm(indent: ParagraphIndentMm): Record<IndentMarker, number> {
+  return { firstLine: tidy(indent.leftMm + indent.firstLineMm), hanging: indent.leftMm, left: indent.leftMm }
+}
+
+export interface ResolveIndentMoveInput {
+  marker: IndentMarker
+  /** The indent when the drag began (not the current one: avoids rounding drift). */
+  startMm: ParagraphIndentMm
+  /** How far the marker travelled, in mm (positive = right). */
+  deltaMm: number
+  /** The width of the text area (page width minus both margins), in mm. */
+  contentWidthMm: number
+  /** Snap to this step (mm). Default 0.5. 0 = no snapping. */
+  stepMm?: number
+}
+
+/**
+ * The indent after a marker moved by `deltaMm`, with Word's rules: the first line never starts left of the margin, no marker goes
+ * past the right end of the text area (minus {@link MIN_INDENT_TEXT_MM}), and the left indent is never negative.
+ */
+export function resolveIndentMove(input: ResolveIndentMoveInput): ParagraphIndentMm {
+  const { marker, deltaMm, contentWidthMm, stepMm = MARGIN_STEP_MM } = input
+  const start = normalizeParagraphIndent(input.startMm)
+  const delta = Number.isFinite(deltaMm) ? deltaMm : 0
+  const limit = Math.max(0, Math.min(MAX_INDENT_MM, contentWidthMm - MIN_INDENT_TEXT_MM))
+  const snap = (n: number): number => snapMm(n, stepMm)
+  const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n))
+  const firstStart = start.leftMm + start.firstLineMm
+
+  if (marker === 'firstLine') {
+    const at = clamp(snap(firstStart + delta), 0, limit)
+    return normalizeParagraphIndent({ leftMm: start.leftMm, firstLineMm: at - start.leftMm })
+  }
+  if (marker === 'hanging') {
+    // The first line stays where it is; the other lines (the left indent) follow the marker.
+    const left = clamp(snap(start.leftMm + delta), 0, limit)
+    return normalizeParagraphIndent({ leftMm: left, firstLineMm: firstStart - left })
+  }
+  // `left`: both move; the distance between the first line and the other lines stays.
+  const left = clamp(snap(start.leftMm + delta), Math.max(0, -start.firstLineMm), Math.max(0, limit - Math.max(0, start.firstLineMm)))
+  return normalizeParagraphIndent({ leftMm: left, firstLineMm: start.firstLineMm })
+}

@@ -1,10 +1,12 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core'
 import { TEXT_BLOCK_TYPES, updateTextBlocks } from './blockAttrs.js'
+import { MAX_INDENT_MM } from '../../spec/index.js'
 import { clamp, parseCssLengthMm, round2 } from './css.js'
 
 /** Word's default tab / indent step is 0.5 inch. */
 export const INDENT_STEP_MM = 12.7
-export const INDENT_MAX_MM = 200
+/** The same limit the ruler's indent markers use (`MAX_INDENT_MM`, src/spec). */
+export const INDENT_MAX_MM = MAX_INDENT_MM
 export const TAB_WIDTH_EM = 2
 
 const normalizeIndent = (value: unknown, min: number): number | null => {

@@ -325,6 +325,55 @@ await check('the toolbar and ruler stay visible while the pages scroll', async (
   await page.evaluate(() => window.scrollTo(0, 0))
 })
 
+await check('the demo shows the shortcuts of the visitor\'s system: a Mac gets the Cmd key, Windows and Linux get Ctrl', async () => {
+  const seen = {}
+  for (const [name, platform] of [['mac', 'MacIntel'], ['windows', 'Win32'], ['linux', 'Linux x86_64']]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    await context.addInitScript(`Object.defineProperty(Navigator.prototype, 'platform', { get: () => ${JSON.stringify(platform)}, configurable: true })`)
+    const other = await context.newPage()
+    await other.route('https://fonts.googleapis.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }))
+    await other.goto(url)
+    await other.waitForFunction(() => document.getElementById('editor')?.editor)
+    seen[name] = await other.evaluate(() => ({
+      note: document.getElementById('os-note').textContent,
+      rows: Object.fromEntries([...document.querySelectorAll('#keys tr[data-shortcut]')].map((r) => [r.dataset.shortcut, r.querySelector('kbd').textContent])),
+      rowCount: document.querySelectorAll('#keys tr[data-shortcut]').length,
+      listCount: DocsDesignerTemplate.DEFAULT_SHORTCUTS.length,
+      tooltip: document.querySelector('button[aria-label="Bold"]').title,
+      table: document.querySelector('#editor table')?.textContent ?? '',
+    }))
+    await context.close()
+  }
+  assert.match(seen.mac.note, /^Your system: Mac\./)
+  assert.equal(seen.mac.rows.bold, '\u2318B')
+  assert.equal(seen.mac.rows.redo, '\u21e7\u2318Z')
+  assert.equal(seen.mac.rows.heading1, '\u2325\u23181')
+  assert.equal(seen.mac.tooltip, 'Bold \u00b7 \u2318B')
+  assert.match(seen.mac.table, /\u2325\u23181 to 6/)
+  for (const name of ['windows', 'linux']) {
+    assert.match(seen[name].note, /^Your system: Windows or Linux\./)
+    assert.equal(seen[name].rows.bold, 'Ctrl+B')
+    assert.equal(seen[name].rows.redo, 'Ctrl+Y')
+    assert.equal(seen[name].rows.heading1, 'Ctrl+Alt+1')
+    assert.equal(seen[name].tooltip, 'Bold \u00b7 Ctrl+B')
+    assert.match(seen[name].table, /Ctrl\+Alt\+1 to 6/)
+  }
+  for (const name of Object.keys(seen)) assert.equal(seen[name].rowCount, seen[name].listCount, `${name}: one table row per shortcut`)
+})
+
+await check('the demo ruler has the three indent markers, and they follow a paragraph that has an indent', async () => {
+  await page.evaluate(() => {
+    const el = document.getElementById('editor')
+    el.value = { ...el.getValue(), content: { type: 'doc', content: [{ type: 'paragraph', attrs: { indentLeftMm: 12.7 }, content: [{ type: 'text', text: 'Indented paragraph' }] }] } }
+  })
+  await settle()
+  await page.click('.ProseMirror p')
+  await settle()
+  const margin = await page.evaluate(() => { const r = document.querySelector('#editor .ddt-ruler--horizontal [data-edge="left"]').getBoundingClientRect(); return r.left + r.width / 2 })
+  const left = await page.evaluate(() => { const r = document.querySelector('#editor .ddt-ruler--horizontal [data-marker="left"]').getBoundingClientRect(); return r.left + r.width / 2 })
+  assert.ok(Math.abs(left - margin - 12.7 * (96 / 25.4)) < 3, `left indent marker stands about 12.7 mm from the margin (${left - margin} px)`)
+})
+
 await check('no console / page errors', async () => {
   assert.deepEqual(errors, [])
 })

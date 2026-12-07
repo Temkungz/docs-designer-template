@@ -1,14 +1,17 @@
 import { Editor } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import {
   PAGE_GAP_PX,
   mmToPx,
   normalizeLayout,
+  normalizeParagraphIndent,
   pageMetricsPx,
   type DocumentJson,
   type PageLayout,
   type PageMarginsMm,
 } from '../spec/index.js'
 import { createExtensions } from './extensions/index.js'
+import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, contentToEditor, emptyDocument, toDocument } from './content-io.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
 import { ensureBaseStyles, printPageRule } from './styles.js'
@@ -199,6 +202,28 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       // ProseMirror writes the new attributes to the editable area; the browser starts or stops its checker by itself.
       tiptap.setOptions({ editorProps: { ...tiptap.options.editorProps, attributes: spellcheckAttributes(next) } })
       options.onSpellcheckChange?.(next)
+    },
+    getParagraphIndent() {
+      const { selection, doc: pmDoc } = tiptap.state
+      // A caret: the block it is in. A selection: the first paragraph or heading in it (Word's rulers show that one too).
+      let block: PMNode | null = selection.empty ? selection.$from.parent : null
+      if (!selection.empty) {
+        pmDoc.nodesBetween(selection.from, selection.to, (node) => {
+          if (block) return false
+          if ((TEXT_BLOCK_TYPES as readonly string[]).includes(node.type.name)) {
+            block = node
+            return false
+          }
+          return true
+        })
+      }
+      if (!block || !(TEXT_BLOCK_TYPES as readonly string[]).includes((block as PMNode).type.name)) return null
+      const attrs = (block as PMNode).attrs
+      return normalizeParagraphIndent({ leftMm: Number(attrs.indentLeftMm ?? 0), firstLineMm: Number(attrs.indentFirstLineMm ?? 0) })
+    },
+    setParagraphIndent(indent) {
+      const next = normalizeParagraphIndent(indent)
+      tiptap.commands.setParagraphIndent({ leftMm: next.leftMm, firstLineMm: next.firstLineMm })
     },
     setEditable(editable) {
       tiptap.setEditable(editable)

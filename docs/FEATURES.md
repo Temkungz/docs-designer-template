@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-07 02:50 (Asia/Bangkok) - matches version 0.3.0_
+_Last edited: 2026-12-07 05:00 (Asia/Bangkok) - matches version 0.4.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -42,12 +42,12 @@ How to read the tables:
 | --- | --- | --- | --- | --- | --- |
 | Align left, centre, right, Thai distribute (justify) | ours | yes | Ctrl/Cmd+Shift+L, E, R, J; `setTextAlign()` | yes | unit |
 | Line spacing | ours | yes (menu, custom value) | `setLayout({ lineHeight })` | yes | unit |
-| Tab character and paragraph indent (left, first line, hanging) | ours | indent buttons (left indent; in a list they move the item one level). Tab character: no | Tab / Shift+Tab, `insertTab()`, `increaseIndent()`, `setParagraphIndent()` | yes (an indented paragraph) | commands + fixtures + unit + browser |
+| Tab character and paragraph indent (left, first line, hanging) | ours | indent buttons (left indent; in a list they move the item one level), and the three indent markers on the top ruler (see Rulers). Tab character: no | Tab / Shift+Tab, `insertTab()`, `increaseIndent()`, `setParagraphIndent()`, `getParagraphIndent()` | yes (an indented paragraph; click in it and look at the ruler) | commands + fixtures + unit + browser |
 | Headings H1-H6 | Tiptap | yes (text style menu: Paragraph, Heading 1-6) | Ctrl/Cmd+Alt+1..6, typing `# ` ... `###### `, `toggleHeading()` | yes (H1 and H2) | fixtures + unit + browser |
 | Bullet list and numbered list | Tiptap | yes (two buttons) | Ctrl/Cmd+Shift+8 and 7, typing `- ` or `1. `, Tab / Shift+Tab to change the level, `toggleBulletList()` | yes | fixtures + unit + browser |
 | Block quote | Tiptap | yes | Ctrl/Cmd+Shift+B, typing `> `, `toggleBlockquote()` | yes | fixtures + unit + browser |
 | Horizontal line | Tiptap | yes | typing `---`, `setHorizontalRule()` | yes | fixtures + unit + browser |
-| Line break inside a paragraph | Tiptap | no | Shift+Enter | no | document loading only |
+| Line break inside a paragraph | Tiptap | no | Shift+Enter | no | document loading + browser (key press) |
 | Table (rows, columns, header row, merge cells) | Tiptap | yes (table menu), see "Tables" below | Tab / Shift+Tab between cells, the Tiptap table commands | yes | fixtures + commands + unit + browser |
 | Undo and redo | Tiptap | yes | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y | yes | unit + browser |
 
@@ -56,6 +56,46 @@ How to read the tables:
 | Feature | Source | Button | Without a button | Demo | Tests |
 | --- | --- | --- | --- | --- | --- |
 | Horizontal and vertical ruler, drag the margin handles (mouse, touch, keyboard), units cm / mm / in / pt | ours | - | `ruler`, `ruler-unit`, `ruler-parts` attributes, `createRuler()` | yes | unit + browser |
+| Paragraph indent markers on the top ruler, like Word: first line (top triangle), hanging (middle triangle), left indent (box). Click in a paragraph and the markers show its indent; drag one (or focus it and use the arrow keys, Shift = 5 mm), and the paragraph changes in one undo step | ours | - | on by default with `ruler`; `ruler-indent="false"` / `rulerIndent={false}` leaves them out; `createRuler({ indent: true, onIndentChange })` and `setIndent()` on a ruler of your own | yes | unit + browser |
+
+## Keyboard shortcuts
+
+`Mod` is the Cmd key on a Mac and the Ctrl key everywhere else, so one list is right on every system. The library detects the system itself (`detectShortcutPlatform()`) and writes the keys for it in the toolbar tooltips; the main demo shows the table for the visitor's system.
+The list is `DEFAULT_SHORTCUTS` (exported, with `shortcutLabel(id)`, `formatShortcut(keys)` and `detectShortcutPlatform()`); this table is made from it.
+
+| Action | Windows / Linux | Mac | Source |
+| --- | --- | --- | --- |
+| Bold | Ctrl+B | ⌘B | Tiptap |
+| Italic | Ctrl+I | ⌘I | Tiptap |
+| Underline | Ctrl+U | ⌘U | Tiptap |
+| Strikethrough | Ctrl+Shift+S | ⇧⌘S | Tiptap |
+| Inline code | Ctrl+E | ⌘E | Tiptap |
+| Align left | Ctrl+Shift+L | ⇧⌘L | ours |
+| Center | Ctrl+Shift+E | ⇧⌘E | ours |
+| Align right | Ctrl+Shift+R | ⇧⌘R | ours |
+| Justify | Ctrl+Shift+J | ⇧⌘J | ours |
+| Heading 1 | Ctrl+Alt+1 | ⌥⌘1 | Tiptap |
+| Heading 2 | Ctrl+Alt+2 | ⌥⌘2 | Tiptap |
+| Heading 3 | Ctrl+Alt+3 | ⌥⌘3 | Tiptap |
+| Heading 4 | Ctrl+Alt+4 | ⌥⌘4 | Tiptap |
+| Heading 5 | Ctrl+Alt+5 | ⌥⌘5 | Tiptap |
+| Heading 6 | Ctrl+Alt+6 | ⌥⌘6 | Tiptap |
+| Bullet list | Ctrl+Shift+8 | ⇧⌘8 | Tiptap |
+| Numbered list | Ctrl+Shift+7 | ⇧⌘7 | Tiptap |
+| Block quote | Ctrl+Shift+B | ⇧⌘B | Tiptap |
+| Undo | Ctrl+Z | ⌘Z | Tiptap |
+| Redo | Ctrl+Y | ⇧⌘Z | Tiptap |
+| Insert a tab (inside a list: move the item in) | Tab | Tab | ours |
+| Remove the tab before the caret (inside a list: move the item out) | Shift+Tab | ⇧Tab | ours |
+| Line break inside a paragraph | Shift+Enter | ⇧Enter | Tiptap |
+
+- Ctrl+Y and Cmd+Shift+Z both redo on every system; the table shows the one each system uses most.
+- Not listed: the browser's own editing keys (copy, paste, select all, arrows, Home, End), which work as they do everywhere else on the system.
+- Tab inserts a tab character. Inside a list it moves the item one level in (Shift+Tab: out); inside a table it moves to the next cell. The paragraph indent has no key: use the indent buttons or the ruler markers.
+- A browser may keep a few combinations for itself (for example Ctrl+Shift+J opens the developer tools in Chrome on Windows), and a page cannot take them. The tests press keys inside the page, so they cannot see this: try the keys you rely on in your target browsers.
+- Add or change shortcuts with the `extensions` option: a Tiptap extension with `addKeyboardShortcuts()` is appended to the built-in ones and wins over them. The library has no option yet to switch one built-in shortcut off.
+- Tested with real key presses in Chromium, once as a Windows page (Ctrl), once as a Mac page (Cmd) and once on the real system the test runs on (`tests/browser/shortcuts.spec.mjs`); the CI matrix repeats the real run on Linux, Windows and macOS. A real Mac was tried by hand only for typing, not for every shortcut.
+- Known defect: after select-all (Ctrl/Cmd+A), the list and block quote keys (and the toolbar buttons) switch the list or quote on, but a second press does not switch it off again. With any other selection, or with the caret in the text, they toggle both ways.
 
 ## Tables
 

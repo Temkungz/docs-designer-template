@@ -219,6 +219,16 @@ describe('DocsDesigner ruler prop', () => {
     expect(tops() + rails()).toBe(0)
   })
 
+  it('the top ruler has the three indent markers, and rulerIndent={false} leaves them out', async () => {
+    await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), ruler: true })))
+    expect(container.querySelectorAll('.ddt-ruler--horizontal .ddt-ruler__indent')).toHaveLength(3)
+    expect(container.querySelectorAll('.ddt-ruler--vertical .ddt-ruler__indent')).toHaveLength(0)
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerIndent: false }))
+    expect(container.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerIndent: true }))
+    expect(container.querySelectorAll('.ddt-ruler__indent')).toHaveLength(3)
+  })
+
   it('rulerParts picks one of the two, and rulerUnit changes the scale', async () => {
     await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerParts: 'top' }))
     expect([tops(), rails()]).toEqual([1, 0])

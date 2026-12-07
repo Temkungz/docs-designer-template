@@ -43,7 +43,7 @@ export default tseslint.config(
         [
           'window', 'document', 'console', 'process', 'performance', 'NodeFilter', 'getComputedStyle',
           'requestAnimationFrame', 'setTimeout', 'clearTimeout', 'queueMicrotask', 'HTMLElement', 'Event',
-          'KeyboardEvent', 'PointerEvent', 'CustomEvent', 'DataTransfer', 'ClipboardEvent', 'Node', 'DDT', 'DocsDesignerTemplate', 'Buffer', 'URL',
+          'KeyboardEvent', 'PointerEvent', 'CustomEvent', 'DataTransfer', 'ClipboardEvent', 'Node', 'navigator', 'DDT', 'DocsDesignerTemplate', 'Buffer', 'URL',
         ].map((g) => [g, 'readonly']),
       ),
     },

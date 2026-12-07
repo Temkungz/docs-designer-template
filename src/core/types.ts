@@ -1,5 +1,5 @@
 import type { AnyExtension, Editor } from '@tiptap/core'
-import type { DocumentJson, PageLayout, ThaiInputMode } from '../spec/index.js'
+import type { DocumentJson, PageLayout, ParagraphIndentMm, ThaiInputMode } from '../spec/index.js'
 import type { ThaiInputCheckOptions } from './extensions/thaiInputCheck.js'
 
 export interface DocumentEditorOptions {
@@ -55,6 +55,14 @@ export interface DocumentEditor {
   getSpellcheck(): boolean
   /** Turns the browser's own spell checking (and auto-correct) on or off at run time; fires `onSpellcheckChange`. The editor does not check spelling itself. */
   setSpellcheck(on: boolean): void
+  /**
+   * The indent of the paragraph (or heading) the caret is in, in mm from the left margin: `leftMm` for every line, `firstLineMm` added
+   * for the first line only (negative = hanging). `null` when the caret is not in a paragraph or heading (for example in a table
+   * that is selected as a whole).
+   */
+  getParagraphIndent(): ParagraphIndentMm | null
+  /** Sets that indent on every paragraph and heading in the selection (one undo step). The ruler's indent markers use this. */
+  setParagraphIndent(indent: ParagraphIndentMm): void
   setEditable(editable: boolean): void
   focus(): void
   /** Escape hatch to the underlying Tiptap editor (commands, state). */

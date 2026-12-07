@@ -298,7 +298,7 @@ What the component takes care of for you:
 
 - **StrictMode** (React 18/19 mounts twice in development) does not create two editors: the editor is created in an effect and destroyed in the cleanup.
 - **A controlled value does not make the caret jump**: if you pass back the value that `onChange` just gave you, the component compares it with what the editor holds (deep equal) and skips `setValue` when they are the same.
-- `ref` exposes the same API as `DocumentEditor`: `getValue() setValue() getLayout() setLayout() getPageCount() getShowPageNumbers() setShowPageNumbers() getSpellcheck() setSpellcheck() setEditable() focus()` plus `tiptap` / `editor` (both `null` before mount).
+- `ref` exposes the same API as `DocumentEditor`: `getValue() setValue() getLayout() setLayout() getPageCount() getShowPageNumbers() setShowPageNumbers() getSpellcheck() setSpellcheck() getParagraphIndent() setParagraphIndent() setEditable() focus()` plus `tiptap` / `editor` (both `null` before mount).
 - `showPageNumbers` is the starting value; `ref.current.setShowPageNumbers(true)` and the toolbar's page numbers button change it while running. Changing the prop re-creates the editor from the current content.
 
 > Changing the page margins or line spacing fires `onLayoutChange`, not `onChange`. If you keep `value` in state, update the layout too, as in the example.
@@ -429,9 +429,10 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `toolbar` | `toolbar` | The formatting toolbar (same availability as `ruler`). Its options go into the property `toolbarOptions` (section 10). |
 | `ruler-unit="cm\|mm\|in\|pt"` | `rulerUnit` | The scale of the ruler. Default `cm`. The numbers count from the margin, like in a word processor. |
 | `ruler-parts="both\|top\|side"` | `rulerParts` | Which part of the ruler is drawn: the one above the paper (`top`), the one beside the page (`side`) or both (default). Can be changed while the ruler is on. |
+| `ruler-indent="false"` | `rulerIndent` (default `true`) | The three paragraph indent markers (first line, hanging, left indent) on the ruler above the page. On by default; `ruler-indent="false"` leaves them out. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 
-Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
+Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
 Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout), `pageschange` (`detail` = the page count), `ready`.
 
@@ -449,9 +450,9 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
-(`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; all three are off or default unless you set them.)
-Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck setEditable focus tiptap editor`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+(`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
+Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
 ### `createDocumentEditor(options)` (no component)
 
@@ -496,6 +497,23 @@ No font file is shipped. The font menu only lists names; fonts that are not inst
 processor; drag the handles (or focus one and use the arrow keys) to change the page margins. `ruler-unit="cm|mm|in|pt"` chooses the scale (default `cm`),
 and `ruler-parts="top"` or `ruler-parts="side"` draws only one of the two (default `both`). In React: `<DocsDesigner ruler rulerUnit="in" rulerParts="side" />`.
 With plain JavaScript use `createRuler(options)` from `docs-designer-template`.
+
+**Indent markers.** The ruler above the page has Word's three paragraph indent markers: the top triangle moves only the first line, the middle triangle moves the other lines (drag it to make a hanging indent: the first line stays where it is) and the box under them moves every line. They stand at the indent of the paragraph the caret is in (of the first paragraph, when several are selected) and follow the caret. Drag a marker, or focus it (Tab) and press the arrow keys (1 mm; Shift: 5 mm; while dragging, Alt snaps to 0.1 mm instead of 0.5 mm). Escape cancels a drag. The paragraph changes when you let go, as one undo step; a selection of several paragraphs gets the same indent on all of them. The two indent buttons of the toolbar change the same numbers, so the markers follow them.
+They are on by default; `ruler-indent="false"` (React: `rulerIndent={false}`) leaves them out. Read or set the indent in code with `getParagraphIndent()` and `setParagraphIndent({ leftMm, firstLineMm })` (negative `firstLineMm` = hanging indent). With `createRuler` on its own they are off; switch them on with `indent: true`, tell the ruler what to show with `ruler.setIndent({ leftMm, firstLineMm })` (`null` hides them) and listen with `onIndentChange(indent, final)` (many calls with `final === false` while dragging, one with `final === true` at the end; keyboard steps are final at once). The vertical ruler has no markers. While the indent is 0 the markers stand on the left margin handle: grab the margin handle just beside them (about 3 px each side), or focus it and use the arrow keys.
+
+**Keyboard shortcuts.** The editor binds the usual word processor keys (Ctrl/Cmd+B, I, U, Z, Ctrl/Cmd+Shift+L, E, R, J for the alignment, Ctrl/Cmd+Alt+1..6 for headings ...). The full table, for Windows / Linux and for Mac, is in [FEATURES.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FEATURES.md#keyboard-shortcuts).
+`Mod` means Cmd on a Mac and Ctrl elsewhere, and the toolbar tooltips write the keys for the visitor's system. The same list is exported so your own help text, menus and tests can use it:
+
+```js
+import { DEFAULT_SHORTCUTS, detectShortcutPlatform, formatShortcut, shortcutLabel } from 'docs-designer-template'
+
+detectShortcutPlatform()             // 'mac' or 'other' (read from navigator.platform, like ProseMirror does)
+shortcutLabel('bold')                // '⌘B' on a Mac, 'Ctrl+B' elsewhere
+formatShortcut('Mod-Shift-z', 'mac') // '⇧⌘Z'
+DEFAULT_SHORTCUTS                    // [{ id: 'bold', label: 'Bold', group: 'text', keys: 'Mod-b', source: 'tiptap' }, ...]
+```
+
+To add a shortcut of your own, or take over a built-in one, give the `extensions` option a Tiptap extension with `addKeyboardShortcuts()`; it is appended after the built-in ones and wins when the keys are the same. There is no option yet to switch one built-in shortcut off.
 
 **Your own view / edit button.** The toolbar's view / edit switch is only one way to do it. If you leave the toolbar (or its `mode` item) out, any button of yours can switch the mode;
 in the Web Component and in React the ruler and the toolbar buttons follow it by themselves (the ruler disappears in view mode).

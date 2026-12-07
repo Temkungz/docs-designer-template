@@ -3,7 +3,12 @@ import {
   PAGE_SIZES_MM,
   buildRulerTicks,
   clampZoom,
+  INDENT_KEYBOARD_STEP_MM,
+  KEYBOARD_BIG_STEP_MM,
+  contentSizeMm,
+  dragDeltaPxToMm,
   formatMarginValue,
+  indentMarkerPositionsMm,
   marginDirectionForMove,
   marginHandlePositionPx,
   marginsEqual,
@@ -12,12 +17,19 @@ import {
   normalizeRulerUnit,
   nudgeMarginMm,
   normalizeLayout,
+  normalizeParagraphIndent,
+  paragraphIndentEqual,
+  resolveIndentMove,
   resolveMarginDrag,
   setMarginMm,
+  INDENT_MARKERS,
+  MIN_INDENT_TEXT_MM,
+  type IndentMarker,
   type MarginEdge,
   type PageDimensionsMm,
   type PageLayout,
   type PageMarginsMm,
+  type ParagraphIndentMm,
   type RulerAxis,
   type RulerUnit,
 } from '../spec/index.js'
@@ -29,6 +41,12 @@ const DEFAULT_LABELS: Record<MarginEdge, string> = {
   right: 'Right margin',
   top: 'Top margin',
   bottom: 'Bottom margin',
+}
+
+const DEFAULT_INDENT_LABELS: Record<IndentMarker, string> = {
+  firstLine: 'First line indent',
+  hanging: 'Hanging indent',
+  left: 'Left indent',
 }
 
 const EDGES: Record<RulerAxis, readonly [MarginEdge, MarginEdge]> = {
@@ -43,8 +61,21 @@ interface AxisView {
   zoneStart: HTMLElement
   zoneEnd: HTMLElement
   handles: Map<MarginEdge, { el: HTMLElement; tip: HTMLElement }>
+  /** The three indent markers (horizontal ruler with the `indent` option only). */
+  indents: Map<IndentMarker, { el: HTMLElement; tip: HTMLElement }>
   /** What the tick nodes were built for, so they are only rebuilt when this changes. */
   ticksKey: string
+}
+
+interface IndentDragState {
+  marker: IndentMarker
+  el: HTMLElement
+  pointerId: number
+  /** Pointer position relative to the ruler's start edge when the drag began. */
+  startOffset: number
+  startIndent: ParagraphIndentMm
+  lastReported: ParagraphIndentMm
+  moved: boolean
 }
 
 interface DragState {
@@ -78,6 +109,10 @@ export function createRuler(options: RulerOptions): Ruler {
   let unit: RulerUnit = normalizeRulerUnit(options.unit)
   let destroyed = false
   let drag: DragState | null = null
+  let indentDrag: IndentDragState | null = null
+  /** The indent the markers show (null = no paragraph, markers hidden). */
+  let indent: ParagraphIndentMm | null = null
+  const indentLabels = { ...DEFAULT_INDENT_LABELS, ...options.indentLabels }
 
   const releaseStyles = options.injectStyles === false ? null : mountRulerStyles(doc)
 
@@ -94,7 +129,7 @@ export function createRuler(options: RulerOptions): Ruler {
     const zoneStart = el(doc, 'ddt-ruler__zone ddt-ruler__zone--start')
     const zoneEnd = el(doc, 'ddt-ruler__zone ddt-ruler__zone--end')
     rootEl.append(zoneStart, zoneEnd, ticks)
-    const view: AxisView = { axis, root: rootEl, ticks, zoneStart, zoneEnd, handles: new Map(), ticksKey: '' }
+    const view: AxisView = { axis, root: rootEl, ticks, zoneStart, zoneEnd, handles: new Map(), indents: new Map(), ticksKey: '' }
     for (const edge of EDGES[axis]) {
       const handle = el(doc, 'ddt-ruler__handle')
       handle.dataset.edge = edge
@@ -111,6 +146,26 @@ export function createRuler(options: RulerOptions): Ruler {
       handle.addEventListener('lostpointercapture', onLostCapture)
       rootEl.appendChild(handle)
       view.handles.set(edge, { el: handle, tip })
+    }
+    if (axis === 'horizontal' && options.indent === true) {
+      for (const marker of INDENT_MARKERS) {
+        const node = el(doc, `ddt-ruler__indent ddt-ruler__indent--${marker}`)
+        node.dataset.marker = marker
+        node.hidden = true
+        node.tabIndex = 0
+        node.setAttribute('role', 'slider')
+        node.setAttribute('aria-orientation', 'horizontal')
+        node.setAttribute('aria-label', indentLabels[marker])
+        node.setAttribute('aria-valuemin', '0')
+        const tip = el(doc, 'ddt-ruler__tip')
+        tip.setAttribute('aria-hidden', 'true')
+        node.appendChild(tip)
+        node.addEventListener('pointerdown', onIndentPointerDown)
+        node.addEventListener('keydown', onIndentKeyDown)
+        node.addEventListener('lostpointercapture', onIndentLostCapture)
+        rootEl.appendChild(node)
+        view.indents.set(marker, { el: node, tip })
+      }
     }
     return view
   }
@@ -171,6 +226,26 @@ export function createRuler(options: RulerOptions): Ruler {
         h.el.setAttribute('aria-valuetext', formatMarginValue(value, unit))
         h.tip.textContent = formatMarginValue(value, unit)
       }
+      renderIndent(view)
+    }
+  }
+
+  /** Width of the text area, the room the indent markers move in. */
+  const contentWidthMm = (): number => contentSizeMm(margins(), page()).width
+
+  function renderIndent(view: AxisView): void {
+    if (view.indents.size === 0) return
+    const positions = indent ? indentMarkerPositionsMm(indent) : null
+    const max = Math.max(0, contentWidthMm() - MIN_INDENT_TEXT_MM)
+    for (const [marker, node] of view.indents) {
+      node.el.hidden = positions === null
+      if (positions === null) continue
+      const at = positions[marker]
+      node.el.style.left = `${mmToRulerPx(margins().left + at, zoom)}px`
+      node.el.setAttribute('aria-valuenow', String(at))
+      node.el.setAttribute('aria-valuemax', String(max))
+      node.el.setAttribute('aria-valuetext', formatMarginValue(at, unit))
+      node.tip.textContent = formatMarginValue(at, unit)
     }
   }
 
@@ -197,7 +272,7 @@ export function createRuler(options: RulerOptions): Ruler {
   }
 
   function onPointerDown(event: PointerEvent): void {
-    if (destroyed || drag || event.button !== 0 || event.isPrimary === false) return
+    if (destroyed || drag || indentDrag || event.button !== 0 || event.isPrimary === false) return
     const handle = event.currentTarget as HTMLElement
     const found = viewOfHandle(handle)
     if (!found) return
@@ -293,7 +368,7 @@ export function createRuler(options: RulerOptions): Ruler {
   // ---- keyboard ---------------------------------------------------------------------------
 
   function onKeyDown(event: KeyboardEvent): void {
-    if (destroyed || drag) return
+    if (destroyed || drag || indentDrag) return
     const handle = event.currentTarget as HTMLElement
     const found = viewOfHandle(handle)
     if (!found) return
@@ -328,6 +403,138 @@ export function createRuler(options: RulerOptions): Ruler {
     report(next, true)
   }
 
+  // ---- paragraph indent markers -----------------------------------------------------------
+
+  const horizontalView = (): AxisView | undefined => views.find((v) => v.axis === 'horizontal')
+
+  function markerOf(node: HTMLElement): IndentMarker | null {
+    const marker = node.dataset.marker as IndentMarker | undefined
+    return marker && INDENT_MARKERS.includes(marker) ? marker : null
+  }
+
+  function reportIndent(next: ParagraphIndentMm, final: boolean): void {
+    options.onIndentChange?.({ ...next }, final)
+  }
+
+  function showIndent(next: ParagraphIndentMm): void {
+    indent = next
+    const view = horizontalView()
+    if (view) renderIndent(view)
+  }
+
+  function onIndentPointerDown(event: PointerEvent): void {
+    if (destroyed || drag || indentDrag || indent === null || event.button !== 0 || event.isPrimary === false) return
+    const node = event.currentTarget as HTMLElement
+    const marker = markerOf(node)
+    const view = horizontalView()
+    if (!marker || !view) return
+    // No focus change: the text keeps the caret, so typing goes on right after the drag.
+    event.preventDefault()
+    try {
+      node.setPointerCapture(event.pointerId)
+    } catch {
+      // Not supported / pointer already gone: the window listeners below still end the drag.
+    }
+    indentDrag = {
+      marker,
+      el: node,
+      pointerId: event.pointerId,
+      startOffset: coordOf(view, event),
+      startIndent: { ...indent },
+      lastReported: { ...indent },
+      moved: false,
+    }
+    node.dataset.dragging = ''
+    view.root.dataset.dragging = ''
+    win.addEventListener('pointermove', onIndentPointerMove)
+    win.addEventListener('pointerup', onIndentPointerUp)
+    win.addEventListener('pointercancel', onIndentPointerCancel)
+    doc.addEventListener('keydown', onIndentDocKeyDown, true)
+  }
+
+  function onIndentPointerMove(event: PointerEvent): void {
+    const d = indentDrag
+    const view = horizontalView()
+    if (!d || !view || event.pointerId !== d.pointerId) return
+    const next = resolveIndentMove({
+      marker: d.marker,
+      startMm: d.startIndent,
+      deltaMm: dragDeltaPxToMm(coordOf(view, event) - d.startOffset, zoom),
+      contentWidthMm: contentWidthMm(),
+      stepMm: event.altKey ? 0.1 : 0.5,
+    })
+    if (indent && !paragraphIndentEqual(next, indent)) showIndent(next)
+    if (!paragraphIndentEqual(next, d.lastReported)) {
+      d.lastReported = next
+      d.moved = true
+      reportIndent(next, false)
+    }
+  }
+
+  /** Ends the drag; `commit` reports the result, otherwise the start indent is restored. */
+  function endIndentDrag(commit: boolean): void {
+    const d = indentDrag
+    if (!d) return
+    indentDrag = null // first, so the lostpointercapture fired by the release below is ignored
+    win.removeEventListener('pointermove', onIndentPointerMove)
+    win.removeEventListener('pointerup', onIndentPointerUp)
+    win.removeEventListener('pointercancel', onIndentPointerCancel)
+    doc.removeEventListener('keydown', onIndentDocKeyDown, true)
+    delete d.el.dataset.dragging
+    const view = horizontalView()
+    if (view) delete view.root.dataset.dragging
+    try {
+      if (d.el.hasPointerCapture(d.pointerId)) d.el.releasePointerCapture(d.pointerId)
+    } catch {
+      // ignore
+    }
+    if (commit) {
+      if (d.moved && indent) reportIndent(indent, true)
+    } else {
+      showIndent({ ...d.startIndent })
+      if (d.moved) reportIndent(d.startIndent, true)
+    }
+  }
+
+  function onIndentPointerUp(event: PointerEvent): void {
+    if (indentDrag && event.pointerId === indentDrag.pointerId) endIndentDrag(true)
+  }
+
+  function onIndentPointerCancel(event: PointerEvent): void {
+    if (indentDrag && event.pointerId === indentDrag.pointerId) endIndentDrag(false)
+  }
+
+  function onIndentLostCapture(event: PointerEvent): void {
+    if (indentDrag && event.pointerId === indentDrag.pointerId) endIndentDrag(true)
+  }
+
+  function onIndentDocKeyDown(event: KeyboardEvent): void {
+    if (indentDrag && event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      endIndentDrag(false)
+    }
+  }
+
+  function onIndentKeyDown(event: KeyboardEvent): void {
+    if (destroyed || drag || indentDrag || indent === null) return
+    const marker = markerOf(event.currentTarget as HTMLElement)
+    if (!marker) return
+    const move = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+    if (move === 0) return
+    event.preventDefault()
+    const next = resolveIndentMove({
+      marker,
+      startMm: indent,
+      deltaMm: move * (event.shiftKey ? KEYBOARD_BIG_STEP_MM : INDENT_KEYBOARD_STEP_MM),
+      contentWidthMm: contentWidthMm(),
+      stepMm: 0,
+    })
+    if (paragraphIndentEqual(next, indent)) return
+    showIndent(next)
+    reportIndent(next, true)
+  }
+
   // ---- assemble ---------------------------------------------------------------------------
 
   const axes: RulerAxis[] = orientation === 'both' ? ['horizontal', 'vertical'] : [orientation]
@@ -355,11 +562,30 @@ export function createRuler(options: RulerOptions): Ruler {
       unit = normalizeRulerUnit(next)
       render()
     },
+    setIndent(next) {
+      if (destroyed || indentDrag) return
+      indent = next ? normalizeParagraphIndent(next) : null
+      const view = horizontalView()
+      if (view) renderIndent(view)
+    },
     getMargins() {
       return { ...margins() }
     },
     destroy() {
       if (destroyed) return
+      if (indentDrag) {
+        const d = indentDrag
+        indentDrag = null
+        win.removeEventListener('pointermove', onIndentPointerMove)
+        win.removeEventListener('pointerup', onIndentPointerUp)
+        win.removeEventListener('pointercancel', onIndentPointerCancel)
+        doc.removeEventListener('keydown', onIndentDocKeyDown, true)
+        try {
+          d.el.releasePointerCapture(d.pointerId)
+        } catch {
+          // ignore
+        }
+      }
       if (drag) {
         // Abort silently: the host is going away, nobody wants a callback now.
         const d = drag

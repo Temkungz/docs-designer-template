@@ -41,6 +41,12 @@
       textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       #load { margin-top: 8px; height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--accent-soft); color: var(--fg); font: inherit; cursor: pointer; }
       #status { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+      #os-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+      #keys { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 16px; }
+      #keys th { text-align: left; padding: 6px 0 2px; color: var(--muted); font-weight: 600; }
+      #keys td { padding: 2px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+      #keys td:last-child { text-align: right; white-space: nowrap; padding-left: 8px; font-variant-numeric: tabular-nums; }
+      #keys kbd { font: inherit; font-weight: 600; background: var(--accent-soft); border-radius: 4px; padding: 0 5px; }
     </style>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" />
   </head>
@@ -72,8 +78,12 @@
           <li>The table button inserts a 3 &times; 3 table; inside a table the same menu adds and removes rows and columns and merges cells.</li>
           <li>The page with a number switches the page numbers at the foot of every page on and off (the <code>show-page-numbers</code> attribute follows the button).</li>
           <li>The "abc" with a check mark switches spell checking on and off (off at the start). The browser does the checking, so the result depends on the browser and its dictionaries, and Thai words may not be checked.</li>
+          <li>Click in a paragraph and look at the top ruler: the three markers are its indent. The top one moves only the first line, the middle one moves the other lines (a hanging indent), the box under them moves everything. Drag a marker, or focus it and use the arrow keys.</li>
           <li>The vertical ruler beside the page stays on the page you are editing and moves to another page when you click there; drag its handles to change the top and bottom margins.</li>
         </ul>
+        <h2>Keyboard shortcuts</h2>
+        <p id="os-note"></p>
+        <table id="keys" aria-label="Keyboard shortcuts"></table>
         <h2>Saved JSON (live)</h2>
         <textarea id="json" spellcheck="false" aria-label="Document JSON"></textarea>
         <button id="load" type="button">Load JSON</button>
@@ -88,6 +98,28 @@
       DocsDesignerTemplate.loadGoogleFonts(document, DocsDesignerTemplate.DEFAULT_FONTS)
 
       const el = document.getElementById('editor')
+
+      // The shortcuts: the library knows which system the page runs on and writes every key for it. A Mac uses the Cmd key (written
+      // with the command symbol), Windows and Linux use Ctrl. The same list drives the toolbar tooltips and this table.
+      const { DEFAULT_SHORTCUTS, detectShortcutPlatform, shortcutLabel } = DocsDesignerTemplate
+      const platform = detectShortcutPlatform()
+      document.getElementById('os-note').textContent =
+        platform === 'mac' ? 'Your system: Mac. The shortcuts use the Cmd key (\u2318).' : 'Your system: Windows or Linux. The shortcuts use the Ctrl key.'
+      const groupNames = { text: 'Text', paragraph: 'Paragraph', list: 'Lists and quotes', history: 'History', other: 'Other' }
+      const keysTable = document.getElementById('keys')
+      let lastGroup = ''
+      for (const shortcut of DEFAULT_SHORTCUTS) {
+        if (shortcut.group !== lastGroup) {
+          lastGroup = shortcut.group
+          const head = keysTable.insertRow().appendChild(document.createElement('th'))
+          head.colSpan = 2
+          head.textContent = groupNames[shortcut.group]
+        }
+        const row = keysTable.insertRow()
+        row.dataset.shortcut = shortcut.id
+        row.insertCell().textContent = shortcut.label
+        row.insertCell().appendChild(document.createElement('kbd')).textContent = shortcutLabel(shortcut.id, platform)
+      }
 
       // Everything in the toolbar can be changed (items, fonts, icons, labels ...). This demo only adds one font group of its own;
       // a button of your own goes into `items` the same way (see CustomToolbarItem).
@@ -133,11 +165,11 @@
             { type: 'orderedList', content: [item('Numbered list'), item('Typing "1. " starts one'), item('Press Enter twice to leave the list')] },
             { type: 'blockquote', content: [P(T('Block quote: the quote button, or type "> " at the start of a line.'))] },
             { type: 'horizontalRule' },
-            { type: 'paragraph', attrs: { indentLeftMm: 12.7 }, content: [T('This paragraph is indented by 12.7 mm. The two indent buttons move a paragraph by that step; the first-line and left indent handles sit on the ruler.')] },
+            { type: 'paragraph', attrs: { indentLeftMm: 12.7 }, content: [T('This paragraph is indented by 12.7 mm. Click in it: the three indent markers on the top ruler stand at that distance from the margin. The two indent buttons move a paragraph by that step, and the markers set any distance you like.')] },
             { type: 'heading', attrs: { level: 2 }, content: [T('Table')] },
             { type: 'table', content: [
               row('tableHeader', 'Feature', 'Button', 'Shortcut'),
-              row('tableCell', 'Heading 1-6', 'Text style menu', 'Ctrl/Cmd+Alt+1..6'),
+              row('tableCell', 'Heading 1-6', 'Text style menu', shortcutLabel('heading1', platform) + ' to ' + shortcutLabel('heading6', platform).slice(-1)),
               row('tableCell', 'Table', 'Table menu', 'Tab moves to the next cell'),
             ] },
             { type: 'paragraph', content: [T('Click in a table, then open the table menu to add or delete rows and columns, merge cells or delete the table.')] },

@@ -1,4 +1,4 @@
-import type { PageLayout, PageMarginsMm } from '../spec/index.js'
+import type { PageLayout, PageMarginsMm, ParagraphIndentMm } from '../spec/index.js'
 
 /**
  * Options the element hands to a registered ruler implementation. They are a subset of the options of
@@ -11,10 +11,15 @@ export interface RulerHookOptions {
   /** The scale of the ruler (the element passes its `ruler-unit`, default `cm`). */
   unit?: 'cm' | 'mm' | 'in' | 'pt'
   onMarginsChange?: (margins: PageMarginsMm, final: boolean) => void
+  /** Draw the paragraph indent markers (the element sets this on the horizontal ruler). */
+  indent?: boolean
+  onIndentChange?: (indent: ParagraphIndentMm, final: boolean) => void
 }
 
 export interface RulerHookInstance {
   setLayout(layout: PageLayout): void
+  /** Only a ruler built with `indent: true` has indent markers; an older ruler implementation may not have this at all. */
+  setIndent?(indent: ParagraphIndentMm | null): void
   destroy(): void
 }
 

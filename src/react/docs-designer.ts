@@ -2,9 +2,10 @@ import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, us
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
 import type { AnyExtension, Editor } from '@tiptap/core'
 import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
 import { createRuler } from '../ruler/index.js'
+import { createIndentRuler } from '../element/indent-ruler.js'
 import { createSideRuler, type SideRuler } from '../element/side-ruler.js'
 import { createToolbar, type ToolbarMode, type ToolbarOptions } from '../toolbar/index.js'
 
@@ -48,6 +49,8 @@ export interface DocsDesignerProps {
   rulerUnit?: RulerUnit
   /** Which rulers `ruler` shows: `'both'` (default), `'top'` (only the one above the page) or `'side'` (only the one beside the page). */
   rulerParts?: RulerParts
+  /** Whether the ruler above the page has Word's three paragraph indent markers (first line, hanging, left indent). Default true. */
+  rulerIndent?: boolean
   /** Called when the user presses the view / edit switch of the toolbar. The component also applies the mode to the editor. */
   onModeChange?: (mode: ToolbarMode) => void
   onChange?: (value: DocumentJson) => void
@@ -65,6 +68,10 @@ export interface DocsDesignerHandle {
   getLayout(): PageLayout
   setLayout(patch: Partial<PageLayout>): void
   getPageCount(): number
+  /** The indent (mm) of the paragraph the caret is in, or `null` before mount / when the caret is not in a paragraph or heading. */
+  getParagraphIndent(): ParagraphIndentMm | null
+  /** Sets that indent on every paragraph and heading in the selection (the ruler's indent markers do the same). */
+  setParagraphIndent(indent: ParagraphIndentMm): void
   getSpellcheck(): boolean
   /** Turns the browser's own spell checking on or off at run time (the toolbar button does the same). */
   setSpellcheck(on: boolean): void
@@ -132,6 +139,8 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout({ ...(propsRef.current.value?.layout ?? {}), ...(propsRef.current.layout ?? {}) }),
       setLayout: (patch) => editorRef.current?.setLayout(patch),
       getPageCount: () => editorRef.current?.getPageCount() ?? 1,
+      getParagraphIndent: () => editorRef.current?.getParagraphIndent() ?? null,
+      setParagraphIndent: (indent) => editorRef.current?.setParagraphIndent(indent),
       getSpellcheck: () => editorRef.current?.getSpellcheck() ?? spellcheckRef.current,
       setSpellcheck: (on) => {
         spellcheckRef.current = on
@@ -273,6 +282,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   const wantRuler = Boolean(props.ruler) && editableNow
   const unit = normalizeRulerUnit(props.rulerUnit)
   const parts = normalizeRulerParts(props.rulerParts)
+  const indentMarkers = props.rulerIndent ?? true
   useEffect(() => {
     const editor = editorRef.current
     const host = rulerHostRef.current
@@ -280,7 +290,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     if (!wantRuler || !editor || !host || !body) return undefined
     const onMarginsChange = (marginsMm: PageLayout['marginsMm']): void => editor.setLayout({ marginsMm })
     if (parts !== 'side') {
-      rulerRef.current = createRuler({ element: host, orientation: 'horizontal', unit, layout: editor.getLayout(), onMarginsChange })
+      rulerRef.current = createIndentRuler(editor, createRuler, { element: host, orientation: 'horizontal', unit, indent: indentMarkers, layout: editor.getLayout(), onMarginsChange })
     }
     if (parts !== 'top') {
       ensureRailPrintStyle(body.ownerDocument)
@@ -292,7 +302,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, showPageNumbers, printOnly, thaiInputCheck])
+  }, [wantRuler, unit, parts, indentMarkers, showPageNumbers, printOnly, thaiInputCheck])
 
   return createElement(
     Fragment,

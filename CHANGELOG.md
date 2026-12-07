@@ -11,6 +11,29 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.4.0 - 2026-12-07
+
+Paragraph indent on the ruler, and keyboard shortcuts written and tested for every system (minor).
+
+### Added
+
+- Ruler: Word's three paragraph indent markers on the horizontal ruler: first line (top triangle), hanging (middle triangle) and left indent (box). They show the indent of the paragraph the caret is in and change it when dragged (one undo step; keyboard: arrow keys, Shift = 5 mm; Escape cancels a drag). `<docs-designer-template>` and `<DocsDesigner>` have them on by default (the attribute `ruler-indent="false"` / property `rulerIndent` and the prop `rulerIndent={false}` leave them out); `createRuler` has the options `indent`, `onIndentChange(indent, final)` and `indentLabels` and the method `setIndent(indent | null)`. The vertical ruler has none. New CSS variables `--ddt-ruler-indent` and `--ddt-ruler-indent-active`.
+- Editor: `getParagraphIndent()` and `setParagraphIndent({ leftMm, firstLineMm })` on `DocumentEditor`, the web component and the React ref, and the pure helpers `resolveIndentMove()`, `indentMarkerPositionsMm()`, `normalizeParagraphIndent()`, `paragraphIndentEqual()` with the types `ParagraphIndentMm` and `IndentMarker` (src/spec).
+- Shortcuts: one exported list of every shortcut the editor binds, `DEFAULT_SHORTCUTS`, and the helpers `detectShortcutPlatform()`, `formatShortcut()`, `shortcutLabel()`, `shortcutKeys()` and `findShortcut()`. They write each key for the reader's system: the Cmd key and its symbols on a Mac (`⌘B`, `⇧⌘Z`), Ctrl on Windows and Linux (`Ctrl+B`, `Ctrl+Shift+Z`).
+- Demo: the main demo detects the visitor's system and shows a "Keyboard shortcuts" table written for it (Cmd on a Mac, Ctrl on Windows and Linux), and its sample table shows the heading shortcut the same way. The "Try it" panel explains the indent markers.
+- Tests: `tests/browser/shortcuts.spec.mjs` presses every shortcut with real key events three times (on the real system, as a Mac page and as a Windows page); `tests/browser/ruler-indent.spec.mjs` drags the markers with the real mouse and keyboard; unit tests for the indent math, the markers, the editor API, the React prop, the tooltips on both systems, the shortcut helpers and shortcuts added through `extensions`; `tests/browser/element-demo.spec.mjs` checks the demo's table and markers for a Mac, a Windows and a Linux visitor.
+- Docs: `docs/FEATURES.md` has a Keyboard shortcuts section (table for both systems, how to add your own, known defect), `docs/USAGE.md` describes the indent markers and the shortcut helpers, `docs/journal/M7-indent-ruler-shortcuts.md` (milestone note).
+
+### Changed
+
+- Toolbar: the tooltips now show the shortcut for strikethrough, the four alignment buttons and the text style menu (Heading 1-6), not only for the buttons that had one. The keys are read from `DEFAULT_SHORTCUTS`; redo still shows `⇧⌘Z` on a Mac and `Ctrl+Y` elsewhere (both keys work on every system).
+- The marker shapes stand on the left margin handle while the indent is 0: the margin handle can be grabbed just beside them (about 3 px each side) or with the keyboard.
+- Docs: `README.md` lists two known limits (select-all and the list keys, keys the browser keeps for itself).
+
+### Known defects
+
+- After select-all (Ctrl/Cmd+A), the bullet list, numbered list and block quote keys and buttons switch the block on, but a second press does not switch it off (with any other selection they toggle both ways). Found by the new shortcut tests, shown as KNOWN-DEFECT there, not fixed in this version.
+
 ## 0.3.0 - 2026-12-07
 
 Toolbar buttons for every block and a demo that shows them (minor).

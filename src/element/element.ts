@@ -1,7 +1,8 @@
 import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
 import { createSideRuler, type SideRuler } from './side-ruler.js'
+import { createIndentRuler } from './indent-ruler.js'
 import { createRulerImpl, onRulerRegistered, type RulerHookInstance } from './ruler-hook.js'
 import { createToolbarImpl, onToolbarRegistered, type ElementToolbarOptions, type ToolbarHookInstance } from './toolbar-hook.js'
 
@@ -49,7 +50,7 @@ function parseJsonAttr(name: string, text: string | null): unknown {
  * Attributes: `value` (JSON string), `layout` (JSON string), `mode` (`edit` | `view`), `editable` (`"false"` = view),
  * `show-page-numbers` (boolean, off by default; shows `n / N` at the foot of every page),
  * `spell-check` (boolean, off by default; the browser's own spell checking and auto-correct in the page),
- * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the A4 pages), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `ruler-parts` (`both` (default) | `top` | `side`: which rulers `ruler` shows), `toolbar` (boolean),
+ * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the A4 pages), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `ruler-parts` (`both` (default) | `top` | `side`: which rulers `ruler` shows), `ruler-indent` (on by default; `ruler-indent="false"` hides the paragraph indent markers of the top ruler), `toolbar` (boolean),
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
  */
@@ -73,7 +74,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit', 'ruler-parts']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -98,6 +99,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _wantRuler = false
   private _rulerUnit: RulerUnit = 'cm'
   private _rulerParts: RulerParts = 'both'
+  private _rulerIndent = true
   private _wantToolbar = false
   private _toolbarOptions: ElementToolbarOptions | null = null
   private _pages = 1
@@ -227,6 +229,23 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._syncRuler()
   }
 
+  /**
+   * Whether the ruler above the page has Word's three paragraph indent markers (first line, hanging, left indent). On by default.
+   * They show the indent of the paragraph the caret is in; moving one changes that paragraph.
+   */
+  get rulerIndent(): boolean {
+    return this._rulerIndent
+  }
+  set rulerIndent(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._rulerIndent) return
+    this._rulerIndent = flag
+    // The markers are part of the ruler's DOM: draw the ruler again.
+    this._ruler?.destroy()
+    this._ruler = null
+    this._syncRuler()
+  }
+
   /** Reflects the boolean attribute `ruler`. Has an effect only when a ruler implementation was registered. */
   get ruler(): boolean {
     return this._wantRuler
@@ -304,6 +323,16 @@ export class DocsDesignerTemplateElement extends BaseElement {
     return this._editor ? this._editor.getPageCount() : this._pages
   }
 
+  /** The indent (mm) of the paragraph the caret is in, or `null` (no editor yet, or the caret is not in a paragraph or heading). */
+  getParagraphIndent(): ParagraphIndentMm | null {
+    return this._editor?.getParagraphIndent() ?? null
+  }
+
+  /** Sets that indent on every paragraph and heading in the selection. Does nothing while there is no editor. */
+  setParagraphIndent(indent: ParagraphIndentMm): void {
+    this._editor?.setParagraphIndent(indent)
+  }
+
   getSpellcheck(): boolean {
     return this._spellcheck
   }
@@ -337,6 +366,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('thaiInputCheck')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
+    this._upgradeProperty('rulerIndent')
     this._upgradeProperty('ruler')
     this._upgradeProperty('toolbarOptions')
     this._upgradeProperty('toolbar')
@@ -388,6 +418,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'ruler-parts':
         this.rulerParts = normalizeRulerParts(next)
+        break
+      case 'ruler-indent':
+        this.rulerIndent = next === null || !isFalse(next)
         break
       case 'ruler':
         this._wantRuler = next !== null && !isFalse(next)
@@ -586,10 +619,11 @@ export class DocsDesignerTemplateElement extends BaseElement {
       this._ruler.setLayout(editor.getLayout())
     } else {
       host.style.display = 'flex'
-      this._ruler = factory({
+      this._ruler = createIndentRuler(editor, factory, {
         element: host,
         orientation: 'horizontal',
         unit: this._rulerUnit,
+        indent: this._rulerIndent,
         layout: editor.getLayout(),
         onMarginsChange: (marginsMm) => {
           this._editor?.setLayout({ marginsMm })

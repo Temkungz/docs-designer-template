@@ -1,0 +1,212 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest'
+import { createDocumentEditor, type DocumentEditor } from '../../src/core/index.js'
+import { createRuler } from '../../src/ruler/index.js'
+import { DocsDesignerTemplateElement, registerRuler } from '../../src/element/index.js'
+import { createIndentRuler } from '../../src/element/indent-ruler.js'
+import { PX_PER_MM, type DocumentJson } from '../../src/spec/index.js'
+import { stubRangeRects } from './jsdom-layout-stub.js'
+
+stubRangeRects()
+
+const doc = (blocks: unknown[]): DocumentJson =>
+  ({
+    version: 'doc@1',
+    layout: { size: 'A4', marginsMm: { top: 20, right: 20, bottom: 20, left: 20 }, lineHeight: 1.3 },
+    content: { type: 'doc', content: blocks },
+  }) as DocumentJson
+
+const p = (text: string, attrs?: Record<string, unknown>): unknown => ({ type: 'paragraph', ...(attrs ? { attrs } : {}), content: [{ type: 'text', text }] })
+const heading = (text: string, attrs: Record<string, unknown>): unknown => ({ type: 'heading', attrs: { level: 1, ...attrs }, content: [{ type: 'text', text }] })
+
+/** Start of the nth text block (0-based) + 1: a caret inside it. */
+function caretIn(editor: DocumentEditor, nth: number): void {
+  let seen = -1
+  let at = 1
+  editor.tiptap.state.doc.forEach((node, offset) => {
+    seen++
+    if (seen === nth) at = offset + 1
+  })
+  editor.tiptap.commands.setTextSelection(at)
+}
+
+function key(target: Element, k: string, init: KeyboardEventInit = {}): void {
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }))
+}
+
+afterEach(() => {
+  registerRuler(null)
+  document.body.replaceChildren()
+})
+
+describe('DocumentEditor.getParagraphIndent / setParagraphIndent', () => {
+  it('reads the indent of the block the caret is in, as numbers', () => {
+    const page = document.createElement('div')
+    document.body.append(page)
+    const editor = createDocumentEditor({ element: page, value: doc([p('a'), p('b', { indentLeftMm: 12.7, indentFirstLineMm: -5 }), heading('h', { indentLeftMm: 8 })]) })
+    caretIn(editor, 0)
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 0, firstLineMm: 0 })
+    caretIn(editor, 1)
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 12.7, firstLineMm: -5 })
+    caretIn(editor, 2)
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 8, firstLineMm: 0 })
+    editor.destroy()
+  })
+
+  it('writes both numbers to the paragraph, and clears them with zeros', () => {
+    const page = document.createElement('div')
+    document.body.append(page)
+    const editor = createDocumentEditor({ element: page, value: doc([p('a')]) })
+    caretIn(editor, 0)
+    editor.setParagraphIndent({ leftMm: 20, firstLineMm: -10 })
+    const para = editor.getValue().content.content?.[0]
+    expect(para?.attrs).toMatchObject({ indentLeftMm: 20, indentFirstLineMm: -10 })
+    editor.setParagraphIndent({ leftMm: 0, firstLineMm: 0 })
+    expect(editor.getValue().content.content?.[0]?.attrs?.indentLeftMm ?? null).toBeNull()
+    editor.destroy()
+  })
+
+  it('is one undo step', () => {
+    const page = document.createElement('div')
+    document.body.append(page)
+    const editor = createDocumentEditor({ element: page, value: doc([p('a')]) })
+    caretIn(editor, 0)
+    editor.setParagraphIndent({ leftMm: 20, firstLineMm: 5 })
+    editor.tiptap.commands.undo()
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 0, firstLineMm: 0 })
+    editor.destroy()
+  })
+})
+
+describe('createIndentRuler', () => {
+  function setup(indent = true): { editor: DocumentEditor; host: HTMLElement; ruler: ReturnType<typeof createIndentRuler> } {
+    const page = document.createElement('div')
+    const host = document.createElement('div')
+    document.body.append(host, page)
+    const editor = createDocumentEditor({ element: page, value: doc([p('one'), p('two', { indentLeftMm: 10, indentFirstLineMm: 5 })]) })
+    const ruler = createIndentRuler(editor, createRuler, { element: host, orientation: 'horizontal', layout: editor.getLayout(), indent })
+    return { editor, host, ruler }
+  }
+  const marker = (host: HTMLElement, name: string): HTMLElement => host.querySelector<HTMLElement>(`[data-marker="${name}"]`)!
+
+  it('shows the indent of the paragraph the caret is in and follows the caret', () => {
+    const { editor, host, ruler } = setup()
+    caretIn(editor, 0)
+    expect(marker(host, 'left').getAttribute('aria-valuenow')).toBe('0')
+    caretIn(editor, 1)
+    expect(marker(host, 'left').getAttribute('aria-valuenow')).toBe('10')
+    expect(marker(host, 'firstLine').getAttribute('aria-valuenow')).toBe('15')
+    ruler.destroy()
+    editor.destroy()
+  })
+
+  it('writes a keyboard move to the paragraph, once, as one undo step', () => {
+    const { editor, host, ruler } = setup()
+    caretIn(editor, 0)
+    key(marker(host, 'left'), 'ArrowRight', { shiftKey: true })
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 5, firstLineMm: 0 })
+    expect(marker(host, 'left').getAttribute('aria-valuenow')).toBe('5')
+    editor.tiptap.commands.undo()
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 0, firstLineMm: 0 })
+    expect(marker(host, 'left').getAttribute('aria-valuenow')).toBe('0')
+    ruler.destroy()
+    editor.destroy()
+  })
+
+  it('the toolbar-style commands (indent buttons) move the markers too', () => {
+    const { editor, host, ruler } = setup()
+    caretIn(editor, 0)
+    editor.tiptap.commands.increaseIndent()
+    expect(marker(host, 'left').getAttribute('aria-valuenow')).toBe('12.7')
+    ruler.destroy()
+    editor.destroy()
+  })
+
+  it('applies a marker to every paragraph of a selection', () => {
+    const { editor, host, ruler } = setup()
+    editor.tiptap.commands.selectAll()
+    key(marker(host, 'left'), 'ArrowRight')
+    const blocks = editor.getValue().content.content ?? []
+    // The markers show the first paragraph (0 mm); moving one sets that same indent on every paragraph of the selection.
+    expect(blocks.map((b) => b.attrs?.indentLeftMm)).toEqual([1, 1])
+    ruler.destroy()
+    editor.destroy()
+  })
+
+  it('without the indent option there are no markers', () => {
+    const { editor, host, ruler } = setup(false)
+    expect(host.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
+    ruler.destroy()
+    editor.destroy()
+  })
+
+  it('stops following the editor once destroyed', () => {
+    const { editor, host, ruler } = setup()
+    ruler.destroy()
+    expect(() => caretIn(editor, 1)).not.toThrow()
+    expect(host.querySelector('.ddt-ruler')).toBeNull()
+    editor.destroy()
+  })
+})
+
+describe('<docs-designer-template ruler> indent markers', () => {
+  const mount = (attrs: Record<string, string> = {}): DocsDesignerTemplateElement => {
+    const el = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
+    el.ruler = true
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v)
+    document.body.append(el)
+    return el
+  }
+
+  it('has the three markers on the top ruler by default, and none on the side ruler', () => {
+    registerRuler(createRuler)
+    const el = mount()
+    expect(el.querySelectorAll('.ddt-ruler--horizontal .ddt-ruler__indent')).toHaveLength(3)
+    expect(el.querySelectorAll('.ddt-ruler--vertical .ddt-ruler__indent')).toHaveLength(0)
+    expect(el.rulerIndent).toBe(true)
+  })
+
+  it('ruler-indent="false" leaves them out, and the property turns them back on', () => {
+    registerRuler(createRuler)
+    const el = mount({ 'ruler-indent': 'false' })
+    expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
+    expect(el.rulerIndent).toBe(false)
+    el.rulerIndent = true
+    expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(3)
+    el.setAttribute('ruler-indent', 'false')
+    expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
+    el.removeAttribute('ruler-indent')
+    expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(3)
+  })
+
+  it('moving a marker changes the paragraph in the element value', () => {
+    registerRuler(createRuler)
+    const el = mount()
+    el.value = doc([p('hello')])
+    const tiptap = (el as unknown as { _editor: DocumentEditor })._editor.tiptap
+    tiptap.commands.setTextSelection(2)
+    const left = el.querySelector<HTMLElement>('[data-marker="left"]')!
+    key(left, 'ArrowRight', { shiftKey: true })
+    expect(el.value?.content.content?.[0]?.attrs?.indentLeftMm).toBe(5)
+    expect(parseFloat(left.style.left)).toBeCloseTo((20 + 5) * PX_PER_MM, 1)
+  })
+
+  it('getParagraphIndent() / setParagraphIndent() work on the element and are safe before the element is connected', () => {
+    registerRuler(createRuler)
+    const loose = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
+    expect(loose.getParagraphIndent()).toBeNull()
+    expect(() => loose.setParagraphIndent({ leftMm: 5, firstLineMm: 0 })).not.toThrow()
+    const el = mount()
+    el.value = doc([p('hello')])
+    ;(el as unknown as { _editor: DocumentEditor })._editor.tiptap.commands.setTextSelection(2)
+    el.setParagraphIndent({ leftMm: 7.5, firstLineMm: -2 })
+    expect(el.getParagraphIndent()).toEqual({ leftMm: 7.5, firstLineMm: -2 })
+  })
+
+  it('there are no markers in view mode (the ruler is gone)', () => {
+    registerRuler(createRuler)
+    const el = mount()
+    el.mode = 'view'
+    expect(el.querySelector('.ddt-ruler__indent')).toBeNull()
+  })
+})

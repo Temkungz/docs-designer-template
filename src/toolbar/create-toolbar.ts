@@ -1,6 +1,6 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import { normalizeTextAlign, type TextAlignment } from '../core/index.js'
-import { PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, type PageMarginsMm } from '../spec/index.js'
+import { PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, shortcutLabel, type PageMarginsMm } from '../spec/index.js'
 import { DEFAULT_FONTS, findFontByFamily, loadGoogleFonts, type FontOption } from './fonts.js'
 import { fitIconMarkup, iconSvg, type IconName } from './icons.js'
 import { toolbarCss } from './css.js'
@@ -214,33 +214,11 @@ interface Control {
   update(tiptap: Editor, editable: boolean, available: boolean): void
 }
 
-const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '')
-
-/** The shortcut shown in a tooltip (the editor binds the same keys). */
-function shortcutHint(name: 'bold' | 'italic' | 'underline' | 'undo' | 'redo' | 'code' | 'bulletList' | 'orderedList' | 'blockquote'): string {
-  const mod = IS_MAC ? '\u2318' : 'Ctrl+'
-  const modShift = IS_MAC ? '\u21e7\u2318' : 'Ctrl+Shift+'
-  switch (name) {
-    case 'code':
-      return `${mod}E`
-    case 'bulletList':
-      return `${modShift}8`
-    case 'orderedList':
-      return `${modShift}7`
-    case 'blockquote':
-      return `${modShift}B`
-    case 'bold':
-      return `${mod}B`
-    case 'italic':
-      return `${mod}I`
-    case 'underline':
-      return `${mod}U`
-    case 'undo':
-      return `${mod}Z`
-    case 'redo':
-      return IS_MAC ? '\u21e7\u2318Z' : 'Ctrl+Y'
-  }
-}
+/**
+ * The shortcut shown in a tooltip, written for the reader's system (`⌘B` on a Mac, `Ctrl+B` elsewhere). The list of shortcuts is
+ * `DEFAULT_SHORTCUTS` (src/spec); the editor binds the same keys.
+ */
+const shortcutHint = (id: string): string => shortcutLabel(id)
 
 /** True when part, but not all, of the selected text carries the mark (the button then shows a "mixed" state). */
 function markIsMixed(tiptap: Editor, name: string): boolean {
@@ -437,7 +415,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
       case 'italic':
       case 'underline':
       case 'strike': {
-        const hint = item === 'strike' ? '' : ` \u00b7 ${shortcutHint(item)}`
+        const hint = ` \u00b7 ${shortcutHint(item)}`
         const button = makeButton(item, labels[item], `${labels[item]}${hint}`)
         button.addEventListener('click', () => {
           MARK_COMMANDS[item](tiptap().chain().focus()).run()
@@ -469,7 +447,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
       case 'alignRight':
       case 'alignDistribute': {
         const alignment = ALIGNMENTS[item]
-        const button = makeButton(item, labels[item])
+        const button = makeButton(item, labels[item], `${labels[item]} \u00b7 ${shortcutHint(item)}`)
         button.addEventListener('click', () => {
           tiptap().chain().focus().setTextAlign(alignment).run()
         })
@@ -569,7 +547,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         return
       }
       case 'heading': {
-        const button = makeButton(null, labels.heading)
+        const button = makeButton(null, labels.heading, `${labels.heading} \u00b7 ${shortcutHint('heading1')}\u2013${HEADING_LEVELS[HEADING_LEVELS.length - 1]}`)
         button.classList.add('ddt-tb-style')
         const text = doc.createElement('span')
         text.className = 'ddt-tb-font-label'
