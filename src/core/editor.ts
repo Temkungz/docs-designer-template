@@ -205,7 +205,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     },
     getParagraphIndent() {
       const { selection, doc: pmDoc } = tiptap.state
-      // A caret: the block it is in. A selection: the first paragraph or heading in it (Word's rulers show that one too).
+      // A caret: the block it is in. A selection: the first paragraph or heading in it.
       let block: PMNode | null = selection.empty ? selection.$from.parent : null
       if (!selection.empty) {
         pmDoc.nodesBetween(selection.from, selection.to, (node) => {

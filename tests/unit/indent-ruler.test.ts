@@ -176,10 +176,10 @@ describe('<docs-designer-template ruler> indent markers', () => {
     return el
   }
 
-  it('has the three markers on the top ruler by default, and none on the side ruler', () => {
+  it('has the two markers on the top ruler by default, and none on the side ruler', () => {
     registerRuler(createRuler)
     const el = mount()
-    expect(el.querySelectorAll('.ddt-ruler--horizontal .ddt-ruler__indent')).toHaveLength(3)
+    expect(el.querySelectorAll('.ddt-ruler--horizontal .ddt-ruler__indent')).toHaveLength(2)
     expect(el.querySelectorAll('.ddt-ruler--vertical .ddt-ruler__indent')).toHaveLength(0)
     expect(el.rulerIndent).toBe(true)
   })
@@ -190,11 +190,38 @@ describe('<docs-designer-template ruler> indent markers', () => {
     expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
     expect(el.rulerIndent).toBe(false)
     el.rulerIndent = true
-    expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(3)
+    expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(2)
     el.setAttribute('ruler-indent', 'false')
     expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
     el.removeAttribute('ruler-indent')
-    expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(3)
+    expect(el.querySelectorAll('.ddt-ruler__indent')).toHaveLength(2)
+  })
+
+  it('rulerOptions switches the dashed line and the value box off, and replaces the distance text', () => {
+    registerRuler(createRuler)
+    const el = mount()
+    expect(el.querySelector('.ddt-ruler__guide')).not.toBeNull()
+    expect(el.querySelector('.ddt-ruler__edit')).not.toBeNull()
+    el.rulerOptions = { indentGuide: false, indentValueInput: false }
+    expect(el.querySelector('.ddt-ruler__guide')).toBeNull()
+    expect(el.querySelector('.ddt-ruler__edit')).toBeNull()
+    el.rulerOptions = { formatIndentValue: (mm) => `${mm} mm!` }
+    expect(el.querySelector('[data-marker="left"]')!.querySelector('.ddt-ruler__tip')!.textContent).toContain('mm!')
+  })
+
+  it('typing a distance into the value box changes the paragraph, and the box is one undo step', () => {
+    registerRuler(createRuler)
+    const el = mount()
+    el.value = doc([p('hello')])
+    const tiptap = (el as unknown as { _editor: DocumentEditor })._editor.tiptap
+    tiptap.commands.setTextSelection(2)
+    key(el.querySelector<HTMLElement>('[data-marker="left"]')!, 'Enter')
+    const input = el.querySelector<HTMLInputElement>('.ddt-ruler__edit-input')!
+    input.value = '2'
+    key(input, 'Enter')
+    expect(el.value?.content.content?.[0]?.attrs?.indentLeftMm).toBe(20)
+    tiptap.commands.undo()
+    expect(el.value?.content.content?.[0]?.attrs?.indentLeftMm ?? 0).toBe(0)
   })
 
   it('moving a marker changes the paragraph in the element value', () => {

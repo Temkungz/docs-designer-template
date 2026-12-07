@@ -7,6 +7,7 @@ import {
   KEYBOARD_BIG_STEP_MM,
   contentSizeMm,
   dragDeltaPxToMm,
+  formatIndentValue,
   formatMarginValue,
   indentMarkerPositionsMm,
   marginDirectionForMove,
@@ -19,6 +20,7 @@ import {
   normalizeLayout,
   normalizeParagraphIndent,
   paragraphIndentEqual,
+  parseIndentValue,
   resolveIndentMove,
   resolveMarginDrag,
   setMarginMm,
@@ -45,9 +47,11 @@ const DEFAULT_LABELS: Record<MarginEdge, string> = {
 
 const DEFAULT_INDENT_LABELS: Record<IndentMarker, string> = {
   firstLine: 'First line indent',
-  hanging: 'Hanging indent',
-  left: 'Left indent',
+  left: 'Whole paragraph indent',
 }
+
+/** The unit written after the number in the value box. */
+const UNIT_SUFFIX: Record<RulerUnit, string> = { cm: 'cm', mm: 'mm', in: 'in', pt: 'pt' }
 
 const EDGES: Record<RulerAxis, readonly [MarginEdge, MarginEdge]> = {
   horizontal: ['left', 'right'],
@@ -61,8 +65,12 @@ interface AxisView {
   zoneStart: HTMLElement
   zoneEnd: HTMLElement
   handles: Map<MarginEdge, { el: HTMLElement; tip: HTMLElement }>
-  /** The three indent markers (horizontal ruler with the `indent` option only). */
+  /** The two indent markers (horizontal ruler with the `indent` option only). */
   indents: Map<IndentMarker, { el: HTMLElement; tip: HTMLElement }>
+  /** The dashed line shown while an indent marker is dragged (`indent` option, unless `indentGuide` is false). */
+  guide: HTMLElement | null
+  /** The box to type an indent distance into (`indent` option, unless `indentValueInput` is false). */
+  edit: { box: HTMLElement; input: HTMLInputElement; name: HTMLElement; unit: HTMLElement } | null
   /** What the tick nodes were built for, so they are only rebuilt when this changes. */
   ticksKey: string
 }
@@ -121,6 +129,10 @@ export function createRuler(options: RulerOptions): Ruler {
   /** The indent the markers show (null = no paragraph, markers hidden). */
   let indent: ParagraphIndentMm | null = null
   const indentLabels = { ...DEFAULT_INDENT_LABELS, ...options.indentLabels }
+  const formatIndent = options.formatIndentValue ?? formatIndentValue
+  /** The marker whose value box is open (null = closed) and where the keyboard focus was before it opened. */
+  let editing: IndentMarker | null = null
+  let editReturnFocus: HTMLElement | null = null
 
   const releaseStyles = options.injectStyles === false ? null : mountRulerStyles(doc)
 
@@ -137,7 +149,7 @@ export function createRuler(options: RulerOptions): Ruler {
     const zoneStart = el(doc, 'ddt-ruler__zone ddt-ruler__zone--start')
     const zoneEnd = el(doc, 'ddt-ruler__zone ddt-ruler__zone--end')
     rootEl.append(zoneStart, zoneEnd, ticks)
-    const view: AxisView = { axis, root: rootEl, ticks, zoneStart, zoneEnd, handles: new Map(), indents: new Map(), ticksKey: '' }
+    const view: AxisView = { axis, root: rootEl, ticks, zoneStart, zoneEnd, handles: new Map(), indents: new Map(), guide: null, edit: null, ticksKey: '' }
     for (const edge of EDGES[axis]) {
       const handle = el(doc, 'ddt-ruler__handle')
       handle.dataset.edge = edge
@@ -157,6 +169,7 @@ export function createRuler(options: RulerOptions): Ruler {
       view.handles.set(edge, { el: handle, tip })
     }
     if (axis === 'horizontal' && options.indent === true) {
+      rootEl.dataset.indent = ''
       for (const marker of INDENT_MARKERS) {
         const node = el(doc, `ddt-ruler__indent ddt-ruler__indent--${marker}`)
         node.dataset.marker = marker
@@ -176,13 +189,21 @@ export function createRuler(options: RulerOptions): Ruler {
         rootEl.appendChild(node)
         view.indents.set(marker, { el: node, tip })
       }
+      if (options.indentGuide !== false) {
+        const guide = el(doc, 'ddt-ruler__guide')
+        guide.hidden = true
+        guide.setAttribute('aria-hidden', 'true')
+        rootEl.appendChild(guide)
+        view.guide = guide
+      }
+      if (options.indentValueInput !== false) view.edit = createEditBox(rootEl)
     }
     return view
   }
 
   function buildTicks(view: AxisView): void {
     const length = view.axis === 'horizontal' ? page().width : page().height
-    // Zero stands at the start margin (like Word), so the ticks are drawn again when that margin moves.
+    // Zero stands at the start margin, so the ticks are drawn again when that margin moves.
     const origin = margins()[EDGES[view.axis][0]]
     const key = `${layout.size}|${unit}|${origin}`
     if (view.ticksKey === key) return
@@ -254,9 +275,133 @@ export function createRuler(options: RulerOptions): Ruler {
       node.el.style.left = `${mmToRulerPx(margins().left + at, zoom)}px`
       node.el.setAttribute('aria-valuenow', String(at))
       node.el.setAttribute('aria-valuemax', String(max))
-      node.el.setAttribute('aria-valuetext', formatMarginValue(at, unit))
-      node.tip.textContent = formatMarginValue(at, unit)
+      node.el.setAttribute('aria-valuetext', formatIndent(at, unit))
+      node.tip.textContent = `${indentLabels[marker]} ${formatIndent(at, unit)}`
     }
+    if (positions === null) {
+      closeEdit(false)
+      hideGuide()
+    } else {
+      if (indentDrag) placeGuide(positions[indentDrag.marker])
+      if (editing) placeEdit(positions[editing])
+    }
+  }
+
+  // ---- dashed guide line --------------------------------------------------------------------
+
+  function placeGuide(atMm: number): void {
+    const view = horizontalView()
+    const guide = view?.guide
+    if (!view || !guide) return
+    const rulerBottom = view.root.getBoundingClientRect().bottom
+    const windowBottom = win.innerHeight
+    const areaBottom = options.guideArea ? options.guideArea.getBoundingClientRect().bottom : windowBottom
+    guide.style.left = `${mmToRulerPx(margins().left + atMm, zoom)}px`
+    guide.style.height = `${Math.max(0, Math.min(areaBottom, windowBottom) - rulerBottom)}px`
+    guide.hidden = false
+  }
+
+  function hideGuide(): void {
+    const guide = horizontalView()?.guide
+    if (guide) guide.hidden = true
+  }
+
+  // ---- value box (type an exact distance) ---------------------------------------------------
+
+  function createEditBox(parent: HTMLElement): NonNullable<AxisView['edit']> {
+    const box = el(doc, 'ddt-ruler__edit')
+    box.hidden = true
+    const name = el(doc, 'ddt-ruler__edit-name', 'span')
+    const input = doc.createElement('input')
+    input.className = 'ddt-ruler__edit-input'
+    input.type = 'text'
+    input.inputMode = 'decimal'
+    input.autocomplete = 'off'
+    input.spellcheck = false
+    const unitText = el(doc, 'ddt-ruler__edit-unit', 'span')
+    box.append(name, input, unitText)
+    parent.appendChild(box)
+    // The box is not part of the page: keys typed in it must not reach the editor's shortcuts.
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation()
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        commitEdit()
+      } else if (event.key === 'Escape') {
+        event.preventDefault()
+        closeEdit(true)
+      }
+    })
+    input.addEventListener('input', () => input.removeAttribute('aria-invalid'))
+    input.addEventListener('blur', () => closeEdit(false))
+    return { box, input, name, unit: unitText }
+  }
+
+  function placeEdit(atMm: number): void {
+    const edit = horizontalView()?.edit
+    if (!edit) return
+    edit.box.style.left = `${mmToRulerPx(margins().left + atMm, zoom)}px`
+  }
+
+  /** Opens the value box of `marker`, filled with where it stands now. Does nothing without a paragraph or with the option off. */
+  function openEdit(marker: IndentMarker): void {
+    const view = horizontalView()
+    const edit = view?.edit
+    if (!view || !edit || indent === null || destroyed || drag || indentDrag) return
+    const at = indentMarkerPositionsMm(indent)[marker]
+    const active = doc.activeElement as HTMLElement | null
+    editReturnFocus = active && active !== edit.input ? active : editReturnFocus
+    editing = marker
+    view.root.dataset.editing = marker
+    edit.name.textContent = indentLabels[marker]
+    edit.unit.textContent = UNIT_SUFFIX[unit]
+    edit.input.value = formatIndentValue(at, unit).replace(/\s*(cm|mm|in|pt|")$/, '')
+    edit.input.setAttribute('aria-label', indentLabels[marker])
+    edit.input.removeAttribute('aria-invalid')
+    edit.box.hidden = false
+    placeEdit(at)
+    edit.input.focus({ preventScroll: true })
+    edit.input.select()
+  }
+
+  /**
+   * Closes the value box. `giveFocusBack` returns the keyboard focus to where it was (after Enter / Escape); a click elsewhere keeps
+   * the focus where the person clicked.
+   */
+  function closeEdit(giveFocusBack: boolean): void {
+    if (editing === null) return
+    const view = horizontalView()
+    const returnTo = editReturnFocus
+    editing = null
+    editReturnFocus = null
+    if (view) {
+      delete view.root.dataset.editing
+      if (view.edit) view.edit.box.hidden = true
+    }
+    if (giveFocusBack && returnTo && returnTo.isConnected) returnTo.focus({ preventScroll: true })
+  }
+
+  function commitEdit(): void {
+    const view = horizontalView()
+    const edit = view?.edit
+    const marker = editing
+    if (!edit || marker === null || indent === null) return
+    const wanted = parseIndentValue(edit.input.value, unit)
+    if (wanted === null) {
+      edit.input.setAttribute('aria-invalid', 'true')
+      return
+    }
+    const next = resolveIndentMove({
+      marker,
+      startMm: indent,
+      deltaMm: wanted - indentMarkerPositionsMm(indent)[marker],
+      contentWidthMm: contentWidthMm(),
+      stepMm: 0,
+    })
+    closeEdit(true)
+    if (paragraphIndentEqual(next, indent)) return
+    showIndent(next)
+    reportIndent(next, true)
   }
 
   function setMargins(next: PageMarginsMm): void {
@@ -440,6 +585,7 @@ export function createRuler(options: RulerOptions): Ruler {
     if (!marker || !view) return
     // No focus change: the text keeps the caret, so typing goes on right after the drag.
     event.preventDefault()
+    closeEdit(false)
     try {
       node.setPointerCapture(event.pointerId)
     } catch {
@@ -456,6 +602,7 @@ export function createRuler(options: RulerOptions): Ruler {
     }
     node.dataset.dragging = ''
     view.root.dataset.dragging = ''
+    placeGuide(indentMarkerPositionsMm(indent)[marker])
     win.addEventListener('pointermove', onIndentPointerMove)
     win.addEventListener('pointerup', onIndentPointerUp)
     win.addEventListener('pointercancel', onIndentPointerCancel)
@@ -491,6 +638,7 @@ export function createRuler(options: RulerOptions): Ruler {
     win.removeEventListener('pointercancel', onIndentPointerCancel)
     doc.removeEventListener('keydown', onIndentDocKeyDown, true)
     delete d.el.dataset.dragging
+    hideGuide()
     const view = horizontalView()
     if (view) delete view.root.dataset.dragging
     try {
@@ -507,7 +655,11 @@ export function createRuler(options: RulerOptions): Ruler {
   }
 
   function onIndentPointerUp(event: PointerEvent): void {
-    if (indentDrag && event.pointerId === indentDrag.pointerId) endIndentDrag(true)
+    const d = indentDrag
+    if (!d || event.pointerId !== d.pointerId) return
+    endIndentDrag(true)
+    // A click that moved nothing opens the box to type the distance.
+    if (!d.moved && options.indentValueInput !== false) openEdit(d.marker)
   }
 
   function onIndentPointerCancel(event: PointerEvent): void {
@@ -530,6 +682,11 @@ export function createRuler(options: RulerOptions): Ruler {
     if (destroyed || drag || indentDrag || indent === null) return
     const marker = markerOf(event.currentTarget as HTMLElement)
     if (!marker) return
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      openEdit(marker)
+      return
+    }
     const move = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
     if (move === 0) return
     event.preventDefault()
@@ -574,6 +731,7 @@ export function createRuler(options: RulerOptions): Ruler {
     },
     setIndent(next) {
       if (destroyed || indentDrag) return
+      closeEdit(false)
       indent = next ? normalizeParagraphIndent(next) : null
       const view = horizontalView()
       if (view) renderIndent(view)
@@ -583,6 +741,7 @@ export function createRuler(options: RulerOptions): Ruler {
     },
     destroy() {
       if (destroyed) return
+      closeEdit(false)
       if (indentDrag) {
         const d = indentDrag
         indentDrag = null

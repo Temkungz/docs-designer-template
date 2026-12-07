@@ -11,6 +11,30 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.7.0 - 2026-12-07
+
+A clearer indent ruler: two markers in two rows, a dashed guide line and a distance label while dragging, and a box to type an exact distance (minor; breaking for code that used the hanging marker).
+
+### Added
+
+- Ruler: while an indent marker is dragged, a dashed guide line runs from it down the page, so you see where the text will stand before you let go. It ends at the bottom of `guideArea` (the element and React pass the editor) or of the window. Colour: `--ddt-ruler-guide`. Off with `indentGuide: false`.
+- Ruler: the label of an indent marker (while dragging and while focused) shows its name and its distance in the unit of the ruler, for example `First line indent 1.25 cm`, and the distance is also the marker's `aria-valuetext`. `formatIndentValue(mm, unit)` writes it and can be replaced with the `formatIndentValue` option (for your own unit names or language).
+- Ruler: type an exact indent. Clicking a marker without dragging it, or pressing Enter on a focused marker, opens a small box with the current distance; a number (`1.25`, `1,25`) or a number with a unit (`12 mm`, `0.5"`, `36 pt`) plus Enter moves the marker, with the same limits as dragging, as one undo step. Escape or a click elsewhere closes it; text that is not a distance keeps it open and marks it `aria-invalid`; the keyboard focus returns to the text. Off with `indentValueInput: false`. `parseIndentValue(text, unit)` reads the text.
+- Ruler options `indentGuide`, `indentValueInput`, `formatIndentValue` and `guideArea` on `createRuler`; `indentGuide`, `indentValueInput` and `formatIndentValue` in `rulerOptions` (element property and React prop, type `RulerTextOptions`).
+- CSS custom properties `--ddt-ruler-indent-size` (height of one marker row, default 12px) and `--ddt-ruler-guide`.
+
+### Changed
+
+- Ruler: the indent markers are two, in two rows that never overlap: first line (top, pointing down) and whole paragraph (bottom, pointing up). Each hit area is 16 x 12 px (it was 8 x 8 px, in three rows). On a ruler with markers the margin handles are 10 px wider than a marker, so a margin handle can still be grabbed beside the markers while the indent is 0.
+- Ruler: a hanging indent is made by dragging the first-line marker to the left of the paragraph marker. The stored data (`indentLeftMm`, `indentFirstLineMm`) and the limits are unchanged.
+- Ruler: the default tooltip and accessible name of the bottom marker is `Whole paragraph indent` (it was `Left indent`). The label opens just under the ruler for both rows.
+- Docs: `docs/USAGE.md`, `docs/FEATURES.md`, `demo/README.md` and the demo's "Try it" list describe the new markers.
+- Tests: unit tests for the two-marker maths, `formatIndentValue` / `parseIndentValue`, the guide, the label and the value box (also through the element and React), and browser checks with the real mouse and keyboard for the two rows, the hanging indent, the guide, the label, the value box and switching each off.
+
+### Removed
+
+- Ruler: the hanging indent marker. `IndentMarker` is now `'firstLine' | 'left'`, `INDENT_MARKERS` has two items, `indentLabels.hanging` and the `ddt-ruler__indent--hanging` class are gone, and `indentMarkerPositionsMm()` returns `{ firstLine, left }`. Code that passed `indentLabels: { hanging: ... }` or named the marker `'hanging'` must drop it (TypeScript reports it).
+
 ## 0.6.0 - 2026-12-07
 
 Hover tooltips on the ruler, with texts the host can replace (minor).

@@ -231,7 +231,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
   }
 
   /**
-   * Whether the ruler above the page has Word's three paragraph indent markers (first line, hanging, left indent). On by default.
+   * Whether the ruler above the page has the two paragraph indent markers: the top one moves the first line, the bottom one moves the
+   * whole paragraph (drag the top one left of the bottom one for a hanging indent). On by default.
    * They show the indent of the paragraph the caret is in; moving one changes that paragraph.
    */
   get rulerIndent(): boolean {
@@ -248,8 +249,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
   }
 
   /**
-   * Your own texts for the rulers (JavaScript property only): `labels` (margin handles) and `indentLabels` (indent markers).
-   * They are the hover tooltips and the accessible names. Setting it draws the rulers again.
+   * Your own texts and indent behaviour for the rulers (JavaScript property only): `labels` (margin handles) and `indentLabels` (indent
+   * markers) are the hover tooltips and the accessible names; `indentGuide` (dashed line while dragging), `indentValueInput` (click a
+   * marker to type the distance) and `formatIndentValue` (the text of a distance) change the markers. Setting it draws the rulers again.
    */
   get rulerOptions(): RulerTextOptions | null {
     return this._rulerOptions
@@ -644,6 +646,10 @@ export class DocsDesignerTemplateElement extends BaseElement {
         indent: this._rulerIndent,
         labels: this._rulerOptions?.labels,
         indentLabels: this._rulerOptions?.indentLabels,
+        indentGuide: this._rulerOptions?.indentGuide,
+        indentValueInput: this._rulerOptions?.indentValueInput,
+        formatIndentValue: this._rulerOptions?.formatIndentValue,
+        guideArea: this,
         layout: editor.getLayout(),
         onMarginsChange: (marginsMm) => {
           this._editor?.setLayout({ marginsMm })

@@ -50,9 +50,12 @@ export interface DocsDesignerProps {
   rulerUnit?: RulerUnit
   /** Which rulers `ruler` shows: `'both'` (default), `'top'` (only the one above the page) or `'side'` (only the one beside the page). */
   rulerParts?: RulerParts
-  /** Whether the ruler above the page has Word's three paragraph indent markers (first line, hanging, left indent). Default true. */
+  /** Whether the ruler above the page has the two paragraph indent markers (first line on top, whole paragraph below). Default true. */
   rulerIndent?: boolean
-  /** Your own texts for the rulers (hover tooltips and accessible names): `labels` for the margin handles, `indentLabels` for the indent markers. */
+  /**
+   * Your own texts and indent behaviour for the rulers: `labels` (margin handles) and `indentLabels` (indent markers) are the hover tooltips and
+   * accessible names; `indentGuide`, `indentValueInput` and `formatIndentValue` change the indent markers. Read when the ruler is built.
+   */
   rulerOptions?: RulerTextOptions
   /** Called when the user presses the view / edit switch of the toolbar. The component also applies the mode to the editor. */
   onModeChange?: (mode: ToolbarMode) => void
@@ -294,9 +297,22 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     const body = containerRef.current
     if (!wantRuler || !editor || !host || !body) return undefined
     const onMarginsChange = (marginsMm: PageLayout['marginsMm']): void => editor.setLayout({ marginsMm })
-    const { labels, indentLabels } = JSON.parse(rulerTexts) as RulerTextOptions
+    const { labels, indentLabels, indentGuide, indentValueInput } = JSON.parse(rulerTexts) as RulerTextOptions
     if (parts !== 'side') {
-      rulerRef.current = createIndentRuler(editor, createRuler, { element: host, orientation: 'horizontal', unit, indent: indentMarkers, labels, indentLabels, layout: editor.getLayout(), onMarginsChange })
+      rulerRef.current = createIndentRuler(editor, createRuler, {
+        element: host,
+        orientation: 'horizontal',
+        unit,
+        indent: indentMarkers,
+        labels,
+        indentLabels,
+        indentGuide,
+        indentValueInput,
+        formatIndentValue: propsRef.current.rulerOptions?.formatIndentValue,
+        guideArea: body,
+        layout: editor.getLayout(),
+        onMarginsChange,
+      })
     }
     if (parts !== 'top') {
       ensureRailPrintStyle(body.ownerDocument)

@@ -77,7 +77,7 @@
           <li>Use the bullet and numbered list buttons, the two indent buttons, the block quote and the horizontal line button.</li>
           <li>The table button inserts a 3 &times; 3 table; inside a table the same menu adds and removes rows and columns and merges cells.</li>
           <li>The page with a number switches the page numbers at the foot of every page on and off (the <code>show-page-numbers</code> attribute follows the button).</li>
-          <li>Click in a paragraph and look at the top ruler: the three markers are its indent. The top one moves only the first line, the middle one moves the other lines (a hanging indent), the box under them moves everything. Drag a marker, or focus it and use the arrow keys.</li>
+          <li>Click in a paragraph and look at the top ruler: the two markers are its indent, one in each row. The top one moves only the first line (drag it left of the lower one for a hanging indent), the lower one moves the whole paragraph. While you drag, a dashed line runs down the page and a label shows the distance. Click a marker without dragging (or focus it and press Enter) to type an exact distance, then press Enter. You can also focus a marker and use the arrow keys.</li>
           <li>Rest the pointer on a ruler marker or margin handle to see its name. Your page can replace the texts with <code>rulerOptions</code>.</li>
           <li>The vertical ruler beside the page stays on the page you are editing and moves to another page when you click there; drag its handles to change the top and bottom margins.</li>
         </ul>
@@ -165,7 +165,7 @@
             { type: 'orderedList', content: [item('Numbered list'), item('Typing "1. " starts one'), item('Press Enter twice to leave the list')] },
             { type: 'blockquote', content: [P(T('Block quote: the quote button, or type "> " at the start of a line.'))] },
             { type: 'horizontalRule' },
-            { type: 'paragraph', attrs: { indentLeftMm: 12.7 }, content: [T('This paragraph is indented by 12.7 mm. Click in it: the three indent markers on the top ruler stand at that distance from the margin. The two indent buttons move a paragraph by that step, and the markers set any distance you like.')] },
+            { type: 'paragraph', attrs: { indentLeftMm: 12.7 }, content: [T('This paragraph is indented by 12.7 mm. Click in it: the two indent markers on the top ruler stand at that distance from the margin. The two indent buttons move a paragraph by that step, and the markers set any distance you like.')] },
             { type: 'heading', attrs: { level: 2 }, content: [T('Table')] },
             { type: 'table', content: [
               row('tableHeader', 'Feature', 'Button', 'Shortcut'),

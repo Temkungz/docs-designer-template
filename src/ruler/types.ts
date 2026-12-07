@@ -23,18 +23,36 @@ export interface RulerOptions {
   /** Names of the four margin handles: the hover tooltip and the accessible name. Defaults to English. */
   labels?: Partial<Record<MarginEdge, string>>
   /**
-   * Draws Word's three paragraph indent markers on the horizontal ruler: first line, hanging and left indent. They stay hidden until
-   * `setIndent` gives them a paragraph to show. Default false (a ruler on its own has no paragraph to edit).
+   * Draws the two paragraph indent markers on the horizontal ruler: the top one moves the first line, the bottom one moves the whole
+   * paragraph (drag the top one left of the bottom one for a hanging indent). They stay hidden until `setIndent` gives them a
+   * paragraph to show. Default false (a ruler on its own has no paragraph to edit).
    */
   indent?: boolean
   /**
    * Called with the new indent while a marker is dragged (`final === false`, many times) and once when the drag ends (`final === true`).
-   * A keyboard step reports `final === true` straight away. A cancelled drag (Escape / pointercancel) that had reported changes reports
-   * the original indent once more with `final === true`.
+   * A keyboard step, or a value typed into the value box, reports `final === true` straight away. A cancelled drag (Escape / pointercancel)
+   * that had reported changes reports the original indent once more with `final === true`.
    */
   onIndentChange?: (indent: ParagraphIndentMm, final: boolean) => void
-  /** Names of the three indent markers: the hover tooltip and the accessible name. Defaults to English. */
+  /** Names of the two indent markers: the hover tooltip, the label while dragging and the accessible name. Defaults to English. */
   indentLabels?: Partial<Record<IndentMarker, string>>
+  /** While an indent marker is dragged, a dashed line runs from it down the page. Default true. Needs `indent`. */
+  indentGuide?: boolean
+  /**
+   * The dashed line ends at the bottom of this element (or at the bottom of the window, whichever comes first). Default: the bottom of
+   * the window. Pass the element that holds your pages.
+   */
+  guideArea?: HTMLElement
+  /**
+   * Clicking an indent marker without dragging it (or pressing Enter on it) opens a small box to type the exact distance: Enter applies,
+   * Escape or a click elsewhere cancels. Default true. Needs `indent`.
+   */
+  indentValueInput?: boolean
+  /**
+   * The text of the distance in the label of an indent marker (while dragging, while focused) and in its `aria-valuetext`. The default
+   * writes `1.25 cm`, `12.5 mm`, `0.49"` or `35.4 pt` in the unit of the ruler; use this for your own unit names or language.
+   */
+  formatIndentValue?: (mm: number, unit: RulerUnit) => string
   /** Set false if you load `rulerCss` / `ruler.css` yourself. Default true. */
   injectStyles?: boolean
 }

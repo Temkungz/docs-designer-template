@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  INDENT_MARKERS,
   MAX_INDENT_MM,
+  formatIndentValue,
+  parseIndentValue,
   indentMarkerPositionsMm,
   normalizeParagraphIndent,
   paragraphIndentEqual,
@@ -24,9 +27,14 @@ describe('normalizeParagraphIndent', () => {
 })
 
 describe('indentMarkerPositionsMm', () => {
-  it('puts the first-line marker at left + first line, the other two at the left indent', () => {
-    expect(indentMarkerPositionsMm({ leftMm: 20, firstLineMm: 10 })).toEqual({ firstLine: 30, hanging: 20, left: 20 })
-    expect(indentMarkerPositionsMm({ leftMm: 25, firstLineMm: -25 })).toEqual({ firstLine: 0, hanging: 25, left: 25 })
+  it('puts the first-line marker at left + first line and the whole-paragraph marker at the left indent', () => {
+    expect(indentMarkerPositionsMm({ leftMm: 20, firstLineMm: 10 })).toEqual({ firstLine: 30, left: 20 })
+    expect(indentMarkerPositionsMm({ leftMm: 25, firstLineMm: -25 })).toEqual({ firstLine: 0, left: 25 })
+  })
+
+  it('has two markers only: a hanging indent is the first-line marker dragged left of the other one', () => {
+    expect(INDENT_MARKERS).toEqual(['firstLine', 'left'])
+    expect(move('firstLine', { leftMm: 25, firstLineMm: 0 }, -25)).toEqual({ leftMm: 25, firstLineMm: -25 })
   })
 })
 
@@ -43,21 +51,6 @@ describe('resolveIndentMove: first-line marker', () => {
 
   it('stops short of the right end of the text area', () => {
     expect(move('firstLine', { leftMm: 0, firstLineMm: 0 }, 500)).toEqual({ leftMm: 0, firstLineMm: WIDTH - 10 })
-  })
-})
-
-describe('resolveIndentMove: hanging marker', () => {
-  it('moves the other lines and keeps the first line where it was', () => {
-    // First line at 0, other lines at 0: drag the hanging marker 20 mm right -> hanging indent of 20 mm.
-    expect(move('hanging', { leftMm: 0, firstLineMm: 0 }, 20)).toEqual({ leftMm: 20, firstLineMm: -20 })
-    // The first line stood at 10 + 5 = 15 and stays there.
-    const next = move('hanging', { leftMm: 10, firstLineMm: 5 }, 20)
-    expect(next).toEqual({ leftMm: 30, firstLineMm: -15 })
-    expect(next.leftMm + next.firstLineMm).toBe(15)
-  })
-
-  it('never goes left of the margin', () => {
-    expect(move('hanging', { leftMm: 10, firstLineMm: 0 }, -40)).toEqual({ leftMm: 0, firstLineMm: 10 })
   })
 })
 
@@ -92,11 +85,55 @@ describe('resolveIndentMove: snapping and bad input', () => {
 
   it('does not drift: the same start and the same distance always give the same result', () => {
     const start = { leftMm: 12.7, firstLineMm: -12.7 }
-    expect(move('hanging', start, 6.3)).toEqual(move('hanging', start, 6.3))
+    expect(move('left', start, 6.3)).toEqual(move('left', start, 6.3))
   })
 
   it('paragraphIndentEqual compares both numbers', () => {
     expect(paragraphIndentEqual({ leftMm: 1, firstLineMm: 2 }, { leftMm: 1, firstLineMm: 2 })).toBe(true)
     expect(paragraphIndentEqual({ leftMm: 1, firstLineMm: 2 }, { leftMm: 1, firstLineMm: 3 })).toBe(false)
+  })
+})
+
+describe('formatIndentValue', () => {
+  it('writes the distance in the unit of the ruler and drops trailing zeros', () => {
+    expect(formatIndentValue(12.5, 'cm')).toBe('1.25 cm')
+    expect(formatIndentValue(20, 'cm')).toBe('2 cm')
+    expect(formatIndentValue(0, 'cm')).toBe('0 cm')
+    expect(formatIndentValue(12.5, 'mm')).toBe('12.5 mm')
+    expect(formatIndentValue(12.7, 'in')).toBe('0.5"')
+    expect(formatIndentValue(25.4, 'pt')).toBe('72 pt')
+  })
+
+  it('never prints NaN', () => {
+    expect(formatIndentValue(Number.NaN, 'cm')).toBe('0 cm')
+  })
+})
+
+describe('parseIndentValue', () => {
+  it('reads a plain number in the unit of the ruler', () => {
+    expect(parseIndentValue('1.25', 'cm')).toBe(12.5)
+    expect(parseIndentValue('12.5', 'mm')).toBe(12.5)
+    expect(parseIndentValue('0.5', 'in')).toBe(12.7)
+    expect(parseIndentValue('72', 'pt')).toBe(25.4)
+  })
+
+  it('accepts a decimal comma, spaces and a unit that differs from the ruler', () => {
+    expect(parseIndentValue(' 1,25 ', 'cm')).toBe(12.5)
+    expect(parseIndentValue('2 cm', 'mm')).toBe(20)
+    expect(parseIndentValue('15mm', 'cm')).toBe(15)
+    expect(parseIndentValue('0.5"', 'cm')).toBe(12.7)
+    expect(parseIndentValue('1 IN', 'cm')).toBe(25.4)
+    expect(parseIndentValue('.5', 'cm')).toBe(5)
+  })
+
+  it('gives null for anything that is not a distance', () => {
+    for (const bad of ['', '  ', 'abc', '1.2.3', '1 km', 'cm', '--1', '1e3']) expect(parseIndentValue(bad, 'cm')).toBeNull()
+  })
+
+  it('reads back what formatIndentValue wrote', () => {
+    for (const unit of ['cm', 'mm', 'in', 'pt'] as const) {
+      const text = formatIndentValue(31.75, unit)
+      expect(Math.abs((parseIndentValue(text, unit) ?? 0) - 31.75)).toBeLessThan(0.3)
+    }
   })
 })

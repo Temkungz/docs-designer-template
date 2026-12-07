@@ -327,7 +327,7 @@ export function formatMarginValue(mm: number, unit: RulerUnit = 'cm'): string {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Paragraph indents on the horizontal ruler (Word's three markers)
+// Paragraph indents on the horizontal ruler (two markers: first line and whole paragraph)
 // ---------------------------------------------------------------------------------------------
 
 /** The largest indent a paragraph may have (mm); the same limit the document model uses. */
@@ -349,11 +349,12 @@ export interface ParagraphIndentMm {
 }
 
 /**
- * Word's three markers. `firstLine` (top triangle) moves only the first line. `hanging` (bottom triangle) moves the other
- * lines and leaves the first line where it is. `left` (the small box under it) moves all lines together.
+ * The two indent markers of the ruler, one row each. `firstLine` (top row) moves only the first line; dragging it left of the
+ * `left` marker makes a hanging indent. `left` (bottom row) moves the whole paragraph: every line together, so the distance
+ * between the first line and the other lines stays.
  */
-export type IndentMarker = 'firstLine' | 'hanging' | 'left'
-export const INDENT_MARKERS: readonly IndentMarker[] = ['firstLine', 'hanging', 'left']
+export type IndentMarker = 'firstLine' | 'left'
+export const INDENT_MARKERS: readonly IndentMarker[] = ['firstLine', 'left']
 
 /** Turns anything into a clean indent (finite numbers, left >= 0, nothing beyond {@link MAX_INDENT_MM}). */
 export function normalizeParagraphIndent(value: Partial<ParagraphIndentMm> | null | undefined): ParagraphIndentMm {
@@ -369,7 +370,33 @@ export function paragraphIndentEqual(a: ParagraphIndentMm, b: ParagraphIndentMm)
 
 /** Where each marker stands, in mm from the left margin. The first-line marker is at `left + firstLine`. */
 export function indentMarkerPositionsMm(indent: ParagraphIndentMm): Record<IndentMarker, number> {
-  return { firstLine: tidy(indent.leftMm + indent.firstLineMm), hanging: indent.leftMm, left: indent.leftMm }
+  return { firstLine: tidy(indent.leftMm + indent.firstLineMm), left: indent.leftMm }
+}
+
+/**
+ * A distance for the label of an indent marker, in the unit of the ruler: `1.25 cm`, `12.5 mm`, `0.49"` or `35.4 pt`.
+ * Trailing zeros are dropped (`2 cm`, not `2.00 cm`).
+ */
+export function formatIndentValue(mm: number, unit: RulerUnit = 'cm'): string {
+  const safe = Number.isFinite(mm) ? mm : 0
+  if (unit === 'mm') return `${Number(safe.toFixed(1))} mm`
+  if (unit === 'in') return `${Number(mmToInches(safe).toFixed(2))}"`
+  if (unit === 'pt') return `${Number((safe / MM_PER_POINT).toFixed(1))} pt`
+  return `${Number((safe / 10).toFixed(2))} cm`
+}
+
+/**
+ * Reads a distance a person typed, in mm, or `null` when it is not a number. `1.25`, `1,25` (decimal comma), `1.25cm`, `12 mm`,
+ * `0.5"`, `0.5 in` and `36 pt` are all fine; a number without a unit is in `unit` (the unit of the ruler).
+ */
+export function parseIndentValue(text: string, unit: RulerUnit = 'cm'): number | null {
+  const match = /^\s*(-?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*(cm|mm|in|pt|")?\s*$/i.exec(String(text))
+  if (!match) return null
+  const value = Number((match[1] ?? '').replace(',', '.'))
+  if (!Number.isFinite(value)) return null
+  const used = match[2] ? (match[2] === '"' ? 'in' : (match[2].toLowerCase() as RulerUnit)) : unit
+  const mm = used === 'mm' ? value : used === 'in' ? inchesToMm(value) : used === 'pt' ? value * MM_PER_POINT : value * 10
+  return tidy(mm)
 }
 
 export interface ResolveIndentMoveInput {
@@ -385,8 +412,8 @@ export interface ResolveIndentMoveInput {
 }
 
 /**
- * The indent after a marker moved by `deltaMm`, with Word's rules: the first line never starts left of the margin, no marker goes
- * past the right end of the text area (minus {@link MIN_INDENT_TEXT_MM}), and the left indent is never negative.
+ * The indent after a marker moved by `deltaMm`: the first line never starts left of the margin, no marker goes past the right end
+ * of the text area (minus {@link MIN_INDENT_TEXT_MM}), and the left indent is never negative.
  */
 export function resolveIndentMove(input: ResolveIndentMoveInput): ParagraphIndentMm {
   const { marker, deltaMm, contentWidthMm, stepMm = MARGIN_STEP_MM } = input
@@ -401,12 +428,7 @@ export function resolveIndentMove(input: ResolveIndentMoveInput): ParagraphInden
     const at = clamp(snap(firstStart + delta), 0, limit)
     return normalizeParagraphIndent({ leftMm: start.leftMm, firstLineMm: at - start.leftMm })
   }
-  if (marker === 'hanging') {
-    // The first line stays where it is; the other lines (the left indent) follow the marker.
-    const left = clamp(snap(start.leftMm + delta), 0, limit)
-    return normalizeParagraphIndent({ leftMm: left, firstLineMm: firstStart - left })
-  }
-  // `left`: both move; the distance between the first line and the other lines stays.
+  // `left` (the whole paragraph): both move; the distance between the first line and the other lines stays.
   const left = clamp(snap(start.leftMm + delta), Math.max(0, -start.firstLineMm), Math.max(0, limit - Math.max(0, start.firstLineMm)))
   return normalizeParagraphIndent({ leftMm: left, firstLineMm: start.firstLineMm })
 }

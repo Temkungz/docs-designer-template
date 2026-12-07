@@ -217,14 +217,14 @@ describe('DocsDesigner ruler prop', () => {
     expect(tops() + rails()).toBe(0)
   })
 
-  it('the top ruler has the three indent markers, and rulerIndent={false} leaves them out', async () => {
+  it('the top ruler has the two indent markers, and rulerIndent={false} leaves them out', async () => {
     await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), ruler: true })))
-    expect(container.querySelectorAll('.ddt-ruler--horizontal .ddt-ruler__indent')).toHaveLength(3)
+    expect(container.querySelectorAll('.ddt-ruler--horizontal .ddt-ruler__indent')).toHaveLength(2)
     expect(container.querySelectorAll('.ddt-ruler--vertical .ddt-ruler__indent')).toHaveLength(0)
     await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerIndent: false }))
     expect(container.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
     await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerIndent: true }))
-    expect(container.querySelectorAll('.ddt-ruler__indent')).toHaveLength(3)
+    expect(container.querySelectorAll('.ddt-ruler__indent')).toHaveLength(2)
   })
 
   it('rulerOptions replaces the ruler texts, and an equal object written inline does not rebuild the ruler', async () => {
@@ -238,6 +238,15 @@ describe('DocsDesigner ruler prop', () => {
     expect(marker()).toBe(first)
     await render(view('Indent'))
     expect(marker().getAttribute('aria-label')).toBe('Indent')
+  })
+
+  it('rulerOptions switches the dashed line and the value box off', async () => {
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true }))
+    expect(container.querySelector('.ddt-ruler__guide')).not.toBeNull()
+    expect(container.querySelector('.ddt-ruler__edit')).not.toBeNull()
+    await render(createElement(DocsDesigner, { value: doc('hi'), ruler: true, rulerOptions: { indentGuide: false, indentValueInput: false } }))
+    expect(container.querySelector('.ddt-ruler__guide')).toBeNull()
+    expect(container.querySelector('.ddt-ruler__edit')).toBeNull()
   })
 
   it('rulerParts picks one of the two, and rulerUnit changes the scale', async () => {

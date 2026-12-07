@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-07 13:46 (Asia/Bangkok) - matches version 0.6.0_
+_Last edited: 2026-12-07 21:50 (Asia/Bangkok) - matches version 0.7.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -42,7 +42,7 @@ How to read the tables:
 | --- | --- | --- | --- | --- | --- |
 | Align left, centre, right, Thai distribute (justify) | ours | yes | Ctrl/Cmd+Shift+L, E, R, J; `setTextAlign()` | yes | unit |
 | Line spacing | ours | yes (menu, custom value) | `setLayout({ lineHeight })` | yes | unit |
-| Tab character and paragraph indent (left, first line, hanging) | ours | indent buttons (left indent; in a list they move the item one level), and the three indent markers on the top ruler (see Rulers). Tab character: no | Tab / Shift+Tab, `insertTab()`, `increaseIndent()`, `setParagraphIndent()`, `getParagraphIndent()` | yes (an indented paragraph; click in it and look at the ruler) | commands + fixtures + unit + browser |
+| Tab character and paragraph indent (left, first line, hanging) | ours | indent buttons (left indent; in a list they move the item one level), and the two indent markers on the top ruler (see Rulers). Tab character: no | Tab / Shift+Tab, `insertTab()`, `increaseIndent()`, `setParagraphIndent()`, `getParagraphIndent()` | yes (an indented paragraph; click in it and look at the ruler) | commands + fixtures + unit + browser |
 | Headings H1-H6 | Tiptap | yes (text style menu: Paragraph, Heading 1-6) | Ctrl/Cmd+Alt+1..6, typing `# ` ... `###### `, `toggleHeading()` | yes (H1 and H2) | fixtures + unit + browser |
 | Bullet list and numbered list | Tiptap | yes (two buttons) | Ctrl/Cmd+Shift+8 and 7, typing `- ` or `1. `, Tab / Shift+Tab to change the level, `toggleBulletList()` | yes | fixtures + unit + browser |
 | Block quote | Tiptap | yes | Ctrl/Cmd+Shift+B, typing `> `, `toggleBlockquote()` | yes | fixtures + unit + browser |
@@ -57,7 +57,9 @@ How to read the tables:
 | --- | --- | --- | --- | --- | --- |
 | Horizontal and vertical ruler, drag the margin handles (mouse, touch, keyboard), units cm / mm / in / pt | ours | - | `ruler`, `ruler-unit`, `ruler-parts` attributes, `createRuler()` | yes | unit + browser |
 | Hover tooltips with the name of every margin handle and indent marker; every text can be replaced | ours | - | on with `ruler`; `rulerOptions` property / prop, `createRuler({ labels, indentLabels })` | yes (rest the pointer on a handle) | unit + browser |
-| Paragraph indent markers on the top ruler, like Word: first line (top triangle), hanging (middle triangle), left indent (box). Click in a paragraph and the markers show its indent; drag one (or focus it and use the arrow keys, Shift = 5 mm), and the paragraph changes in one undo step | ours | - | on by default with `ruler`; `ruler-indent="false"` / `rulerIndent={false}` leaves them out; `createRuler({ indent: true, onIndentChange })` and `setIndent()` on a ruler of your own | yes | unit + browser |
+| Paragraph indent markers on the top ruler, in two rows that never overlap: first line (top) and whole paragraph (bottom). Click in a paragraph and the markers show its indent; drag one (or focus it and use the arrow keys, Shift = 5 mm), and the paragraph changes in one undo step. Drag the top marker left of the bottom one for a hanging indent | ours | - | on by default with `ruler`; `ruler-indent="false"` / `rulerIndent={false}` leaves them out; `createRuler({ indent: true, onIndentChange })` and `setIndent()` on a ruler of your own | yes | unit + browser |
+| While an indent marker is dragged: a dashed guide line runs from it down the page, and a label shows its name and distance in the unit of the ruler (for example `First line indent 1.25 cm`) | ours | - | on with the markers; `rulerOptions.indentGuide: false` switches the line off; `rulerOptions.formatIndentValue` and `indentLabels` change the label text; CSS `--ddt-ruler-guide`; `createRuler({ indentGuide, guideArea, formatIndentValue })` | yes | unit + browser |
+| Type an exact indent: click a marker without dragging (or press Enter on a focused marker), type the distance (`1.25`, `1,25`, `12 mm`, `0.5"`) and press Enter; Escape or a click elsewhere cancels | ours | - | on with the markers; `rulerOptions.indentValueInput: false` switches it off; `createRuler({ indentValueInput })`; `parseIndentValue()` and `formatIndentValue()` | yes | unit + browser |
 
 ## Keyboard shortcuts
 

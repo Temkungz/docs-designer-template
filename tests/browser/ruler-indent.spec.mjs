@@ -1,4 +1,4 @@
-// The three indent markers on the ruler, driven with the real mouse and keyboard in the Web Component.
+// The two indent markers on the ruler (first line on top, whole paragraph below), the dashed guide and the value box,, driven with the real mouse and keyboard in the Web Component.
 // Run: node tests/browser/ruler-indent.spec.mjs
 import assert from 'node:assert/strict'
 import { launch } from './_shared/harness.mjs'
@@ -48,15 +48,19 @@ const near = (actual, expected, tolerance, what) => assert.ok(Math.abs(actual - 
 await check('the markers stay hidden until the caret is in a paragraph... and show once it is', async () => {
   await load()
   await page.click(para(1))
-  for (const name of ['firstLine', 'hanging', 'left']) assert.ok(await marker(name).isVisible(), name)
+  for (const name of ['firstLine', 'left']) assert.ok(await marker(name).isVisible(), name)
 })
 
-await check('the three markers stand on the left margin when the paragraph has no indent, one above the other', async () => {
+await check('the two markers stand on the left margin when the paragraph has no indent, in two rows that do not overlap', async () => {
   await page.click(para(1))
   const margin = await centre(page.locator('.ddt-ruler--horizontal [data-edge="left"]'))
-  const [a, b, c] = [await centre(marker('firstLine')), await centre(marker('hanging')), await centre(marker('left'))]
-  for (const m of [a, b, c]) near(m.x, margin.x, 1, 'x of a marker')
-  assert.ok(a.y < b.y && b.y < c.y, 'first line on top, then hanging, then the left indent box')
+  const [a, b] = [await centre(marker('firstLine')), await centre(marker('left'))]
+  for (const m of [a, b]) near(m.x, margin.x, 1, 'x of a marker')
+  assert.ok(a.y < b.y, 'first line on top, the whole paragraph below')
+  const [boxA, boxB] = [await marker('firstLine').boundingBox(), await marker('left').boundingBox()]
+  assert.ok(boxA.y + boxA.height <= boxB.y + 0.5, 'the hit areas do not overlap')
+  assert.ok(boxA.width >= 14 && boxA.height >= 12, `a marker is at least 14 x 12 px (is ${boxA.width} x ${boxA.height})`)
+  assert.ok(boxB.y + boxB.height <= (await page.locator('.ddt-ruler--horizontal').first().boundingBox()).y + 24.5, 'both rows fit inside the 24 px ruler')
 })
 
 await check('dragging the left indent marker 20 mm moves the whole paragraph by 20 mm', async () => {
@@ -93,15 +97,16 @@ await check('dragging the first-line marker 10 mm indents only the first line', 
   near(await page.evaluate((s) => parseFloat(getComputedStyle(document.querySelector(s)).textIndent), para(1)), 10 * MM, 2.5, 'text-indent on screen')
 })
 
-await check('dragging the hanging marker 20 mm makes a hanging indent: first line stays, the other lines move', async () => {
-  await load()
+await check('dragging the first-line marker left of the paragraph marker makes a hanging indent', async () => {
+  await load([{ indentLeftMm: 20 }, {}, {}])
   await page.click(para(1))
-  await drag(await centre(marker('hanging')), 20 * MM)
+  await drag(await centre(marker('firstLine')), -20 * MM)
   const attrs = await block(0)
   near(attrs.indentLeftMm, 20, 0.6, 'indentLeftMm')
   near(attrs.indentFirstLineMm, -20, 0.6, 'indentFirstLineMm')
-  const first = await centre(marker('firstLine'))
-  near(first.x, (await centre(page.locator('.ddt-ruler--horizontal [data-edge="left"]'))).x, 1.5, 'the first-line marker did not move')
+  const margin = (await centre(page.locator('.ddt-ruler--horizontal [data-edge="left"]'))).x
+  near((await centre(marker('firstLine'))).x, margin, 1.5, 'the first-line marker stands on the margin')
+  near((await centre(marker('left'))).x - margin, 20 * MM, 1.5, 'the paragraph marker did not move')
 })
 
 await check('one Ctrl+Z undoes the whole drag and the markers return', async () => {
@@ -169,14 +174,14 @@ await check('a margin handle can still be dragged while the markers stand on it 
   await page.click(para(1))
   const handle = page.locator('.ddt-ruler--horizontal [data-edge="left"]')
   const box = await handle.boundingBox()
-  const grab = { x: box.x + box.width / 2 + 5.5, y: box.y + box.height / 2 }
+  const grab = { x: box.x + box.width / 2 + 10.5, y: box.y + box.height / 2 }
   assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('data-edge'), grab), 'left', 'the margin handle is under the pointer there')
   const before = await page.evaluate(() => document.getElementById('e').getLayout().marginsMm.left)
   await drag(grab, 10 * MM)
   const after = await page.evaluate(() => document.getElementById('e').getLayout().marginsMm.left)
   near(after - before, 10, 0.8, 'left margin grew by 10 mm')
   // The markers moved with the margin.
-  assert.equal(await page.evaluate(() => document.querySelectorAll('.ddt-ruler--horizontal [data-marker]').length), 3)
+  assert.equal(await page.evaluate(() => document.querySelectorAll('.ddt-ruler--horizontal [data-marker]').length), 2)
 })
 
 await check('resting the pointer on a handle or marker shows its name, and dragging hides it', async () => {
@@ -187,12 +192,12 @@ await check('resting the pointer on a handle or marker shows its name, and dragg
     await page.mouse.move(x, y)
     await page.waitForTimeout(650)
   }
-  for (const [name, label] of [['firstLine', 'First line indent'], ['hanging', 'Hanging indent'], ['left', 'Left indent']]) {
+  for (const [name, label] of [['firstLine', 'First line indent'], ['left', 'Whole paragraph indent']]) {
     const at = await centre(marker(name))
     await rest(at.x, at.y)
     assert.deepEqual(await shown(), [label])
   }
-  for (const [edge, label, dx] of [['left', 'Left margin', -5.5], ['right', 'Right margin', 0], ['top', 'Top margin', 0], ['bottom', 'Bottom margin', 0]]) {
+  for (const [edge, label, dx] of [['left', 'Left margin', -10.5], ['right', 'Right margin', 0], ['top', 'Top margin', 0], ['bottom', 'Bottom margin', 0]]) {
     const handle = page.locator(`[data-edge="${edge}"]`)
     await handle.scrollIntoViewIfNeeded()
     const at = await centre(handle)
@@ -210,6 +215,95 @@ await check('resting the pointer on a handle or marker shows its name, and dragg
   await page.mouse.up()
 })
 
+await check('while a marker is dragged: a dashed line runs down the page from it, and a label shows its name and distance', async () => {
+  await load()
+  await page.click(para(1))
+  const guide = page.locator('.ddt-ruler__guide')
+  assert.equal(await guide.isVisible(), false, 'no guide at rest')
+  const from = await centre(marker('firstLine'))
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 10 * MM, from.y, { steps: 5 })
+  const line = await guide.boundingBox()
+  assert.ok(line, 'the guide is drawn')
+  assert.ok(line.height > 300, `the guide is long (${line.height} px), it runs over the page`)
+  near(line.x, from.x + 10 * MM, 1.5, 'the guide stands at the marker')
+  const ruler = await page.locator('.ddt-ruler--horizontal').first().boundingBox()
+  near(line.y, ruler.y + ruler.height, 1.5, 'the guide starts under the ruler')
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className.includes('ddt-ruler__guide'), { x: line.x, y: line.y + 100 }), false, 'the guide never takes the pointer')
+  const label = await marker('firstLine').locator('.ddt-ruler__tip').evaluate((n) => ({ text: n.textContent, shown: n.checkVisibility() }))
+  assert.equal(label.shown, true)
+  assert.match(label.text, /^First line indent 1(\.0\d?)? cm$/, label.text)
+  await page.mouse.up()
+  await settle()
+  assert.equal(await guide.isVisible(), false, 'the guide is gone after the drop')
+})
+
+await check('click a marker without dragging: a box opens with its distance; typing a value and Enter moves the paragraph (one undo)', async () => {
+  await load()
+  await page.click(para(1))
+  const at = await centre(marker('left'))
+  await page.mouse.click(at.x, at.y)
+  const input = page.locator('.ddt-ruler__edit-input')
+  assert.equal(await input.isVisible(), true, 'the box is open')
+  assert.equal(await input.inputValue(), '0')
+  await page.keyboard.type('2.5')
+  await page.keyboard.press('Enter')
+  await settle()
+  assert.equal(await input.isVisible(), false, 'the box closed')
+  near((await block(0)).indentLeftMm, 25, 0.01, 'indentLeftMm')
+  assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('ProseMirror')), true, 'the text has the focus again')
+  await page.keyboard.type('Q')
+  assert.ok((await page.evaluate(() => document.getElementById('e').getValue().content.content[0].content[0].text)).includes('Q'), 'typing continues in the paragraph')
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await settle()
+  assert.equal((await block(0)).indentLeftMm ?? null, null, 'the typed value and the text are undone')
+})
+
+await check('the box also opens from the keyboard (Enter on a marker), Escape closes it without a change', async () => {
+  await load()
+  await page.click(para(1))
+  await marker('firstLine').focus()
+  await page.keyboard.press('Enter')
+  const input = page.locator('.ddt-ruler__edit-input')
+  assert.equal(await input.isVisible(), true)
+  await page.keyboard.type('3')
+  await page.keyboard.press('Escape')
+  assert.equal(await input.isVisible(), false)
+  assert.equal((await block(0)).indentFirstLineMm ?? null, null)
+})
+
+await check('a typed value that is not a number keeps the box open and marked; a click elsewhere closes it', async () => {
+  await load()
+  await page.click(para(1))
+  const at = await centre(marker('left'))
+  await page.mouse.click(at.x, at.y)
+  await page.keyboard.type('abc')
+  await page.keyboard.press('Enter')
+  const input = page.locator('.ddt-ruler__edit-input')
+  assert.equal(await input.isVisible(), true)
+  assert.equal(await input.getAttribute('aria-invalid'), 'true')
+  await page.click(para(2))
+  assert.equal(await input.isVisible(), false)
+  assert.equal((await block(0)).indentLeftMm ?? null, null)
+})
+
+await check('the dashed line and the value box can each be switched off with rulerOptions', async () => {
+  await page.evaluate(() => { document.getElementById('e').rulerOptions = { indentGuide: false, indentValueInput: false } })
+  await settle()
+  await load()
+  await page.click(para(1))
+  assert.equal(await page.locator('.ddt-ruler__guide').count(), 0)
+  assert.equal(await page.locator('.ddt-ruler__edit').count(), 0)
+  const at = await centre(marker('left'))
+  await page.mouse.click(at.x, at.y)
+  assert.equal(await page.locator('.ddt-ruler__edit-input').count(), 0)
+  await page.evaluate(() => { document.getElementById('e').rulerOptions = null })
+  await settle()
+  assert.equal(await page.locator('.ddt-ruler__guide').count(), 1)
+})
+
 await check('ruler-indent="false" removes the markers and the ruler still works', async () => {
   await page.evaluate(() => document.getElementById('e').setAttribute('ruler-indent', 'false'))
   await settle()
@@ -217,7 +311,7 @@ await check('ruler-indent="false" removes the markers and the ruler still works'
   assert.ok(await page.locator('.ddt-ruler--horizontal [data-edge="left"]').isVisible())
   await page.evaluate(() => document.getElementById('e').removeAttribute('ruler-indent'))
   await settle()
-  assert.equal(await page.locator('[data-marker]').count(), 3)
+  assert.equal(await page.locator('[data-marker]').count(), 2)
 })
 
 await check('the side ruler (page margins top and bottom) has no indent markers', async () => {

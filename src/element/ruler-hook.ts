@@ -1,11 +1,20 @@
-import type { IndentMarker, MarginEdge, PageLayout, PageMarginsMm, ParagraphIndentMm } from '../spec/index.js'
+import type { IndentMarker, MarginEdge, PageLayout, PageMarginsMm, ParagraphIndentMm, RulerUnit } from '../spec/index.js'
 
-/** The texts of the rulers a host may replace: hover tooltip and accessible name. Anything left out stays English. */
+/**
+ * What a host may change on the rulers: the texts (hover tooltip, label while dragging, accessible name) and how the indent
+ * markers behave. Anything left out keeps its default (English texts, every behaviour on).
+ */
 export interface RulerTextOptions {
   /** The four margin handles. */
   labels?: Partial<Record<MarginEdge, string>>
-  /** The three indent markers of the top ruler. */
+  /** The two indent markers of the top ruler: `firstLine` (top) and `left` (the whole paragraph, bottom). */
   indentLabels?: Partial<Record<IndentMarker, string>>
+  /** Dashed line from the indent marker down the page while it is dragged. Default true. */
+  indentGuide?: boolean
+  /** Click an indent marker (or press Enter on it) to type the exact distance. Default true. */
+  indentValueInput?: boolean
+  /** The text of a distance in the label of an indent marker, e.g. `1.25 cm`. Replace it for your own unit names or language. */
+  formatIndentValue?: (mm: number, unit: RulerUnit) => string
 }
 
 /**
@@ -21,6 +30,8 @@ export interface RulerHookOptions extends RulerTextOptions {
   onMarginsChange?: (margins: PageMarginsMm, final: boolean) => void
   /** Draw the paragraph indent markers (the element sets this on the horizontal ruler). */
   indent?: boolean
+  /** The dashed line ends at the bottom of this element (or of the window). The element passes itself. */
+  guideArea?: HTMLElement
   onIndentChange?: (indent: ParagraphIndentMm, final: boolean) => void
 }
 

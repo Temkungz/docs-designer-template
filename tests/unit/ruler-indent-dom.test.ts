@@ -40,28 +40,26 @@ describe('ruler indent markers', () => {
     expect(host.querySelectorAll('.ddt-ruler__indent')).toHaveLength(0)
   })
 
-  it('draws three hidden sliders, and shows them when given an indent', () => {
+  it('draws two hidden sliders, and shows them when given an indent', () => {
     ruler = createRuler({ element: host, layout, indent: true })
-    expect(host.querySelectorAll('.ddt-ruler__indent')).toHaveLength(3)
-    for (const name of ['firstLine', 'hanging', 'left']) {
+    expect(host.querySelectorAll('.ddt-ruler__indent')).toHaveLength(2)
+    for (const name of ['firstLine', 'left']) {
       expect(marker(name).hidden).toBe(true)
       expect(marker(name).getAttribute('role')).toBe('slider')
     }
     ruler.setIndent({ leftMm: 20, firstLineMm: 10 })
-    for (const name of ['firstLine', 'hanging', 'left']) expect(marker(name).hidden).toBe(false)
+    for (const name of ['firstLine', 'left']) expect(marker(name).hidden).toBe(false)
     ruler.setIndent(null)
-    for (const name of ['firstLine', 'hanging', 'left']) expect(marker(name).hidden).toBe(true)
+    for (const name of ['firstLine', 'left']) expect(marker(name).hidden).toBe(true)
   })
 
   it('stands each marker at margin + indent, and names them for screen readers', () => {
     ruler = createRuler({ element: host, layout, indent: true })
     ruler.setIndent({ leftMm: 20, firstLineMm: 10 })
     expect(parseFloat(marker('firstLine').style.left)).toBeCloseTo(px(20 + 20 + 10), 2)
-    expect(parseFloat(marker('hanging').style.left)).toBeCloseTo(px(20 + 20), 2)
     expect(parseFloat(marker('left').style.left)).toBeCloseTo(px(20 + 20), 2)
     expect(marker('firstLine').getAttribute('aria-label')).toBe('First line indent')
-    expect(marker('hanging').getAttribute('aria-label')).toBe('Hanging indent')
-    expect(marker('left').getAttribute('aria-label')).toBe('Left indent')
+    expect(marker('left').getAttribute('aria-label')).toBe('Whole paragraph indent')
     expect(marker('firstLine').getAttribute('aria-valuenow')).toBe('30')
     expect(marker('left').getAttribute('aria-valuenow')).toBe('20')
   })
@@ -69,10 +67,10 @@ describe('ruler indent markers', () => {
   it('gives every margin handle and marker a hover tooltip with its name, replaceable by the host', () => {
     const hints = (): (string | null)[] => [...host.querySelectorAll('.ddt-ruler__hint')].map((n) => n.textContent)
     ruler = createRuler({ element: host, layout, indent: true })
-    expect(hints()).toEqual(['Left margin', 'Right margin', 'First line indent', 'Hanging indent', 'Left indent'])
+    expect(hints()).toEqual(['Left margin', 'Right margin', 'First line indent', 'Whole paragraph indent'])
     ruler.destroy()
-    ruler = createRuler({ element: host, layout, indent: true, labels: { left: 'ขอบซ้าย' }, indentLabels: { hanging: 'เยื้องแขวน' } })
-    expect(hints()).toEqual(['ขอบซ้าย', 'Right margin', 'First line indent', 'เยื้องแขวน', 'Left indent'])
+    ruler = createRuler({ element: host, layout, indent: true, labels: { left: 'ขอบซ้าย' }, indentLabels: { left: 'ทั้งย่อหน้า' } })
+    expect(hints()).toEqual(['ขอบซ้าย', 'Right margin', 'First line indent', 'ทั้งย่อหน้า'])
   })
 
   it('uses the labels it is given, and follows a margin change and the zoom', () => {
@@ -86,7 +84,7 @@ describe('ruler indent markers', () => {
 
   it('only the horizontal ruler gets markers', () => {
     ruler = createRuler({ element: host, layout, indent: true, orientation: 'both' })
-    expect(host.querySelectorAll('.ddt-ruler--horizontal .ddt-ruler__indent')).toHaveLength(3)
+    expect(host.querySelectorAll('.ddt-ruler--horizontal .ddt-ruler__indent')).toHaveLength(2)
     expect(host.querySelectorAll('.ddt-ruler--vertical .ddt-ruler__indent')).toHaveLength(0)
   })
 
@@ -116,14 +114,20 @@ describe('ruler indent markers', () => {
     input.remove()
   })
 
-  it('the hanging marker keeps the first line in place', () => {
+  it('dragging the first-line marker left of the paragraph marker makes a hanging indent', () => {
     const calls: Array<[ParagraphIndentMm, boolean]> = []
     ruler = createRuler({ element: host, layout, indent: true, onIndentChange: (i, final) => calls.push([i, final]) })
-    ruler.setIndent({ leftMm: 0, firstLineMm: 0 })
-    pointer(marker('hanging'), 'pointerdown', 50)
-    pointer(window, 'pointermove', 50 + px(25))
-    pointer(window, 'pointerup', 50 + px(25))
+    ruler.setIndent({ leftMm: 25, firstLineMm: 0 })
+    pointer(marker('firstLine'), 'pointerdown', 150)
+    pointer(window, 'pointermove', 150 - px(25))
+    pointer(window, 'pointerup', 150 - px(25))
     expect(calls.at(-1)).toEqual([{ leftMm: 25, firstLineMm: -25 }, true])
+  })
+
+  it('puts the two markers in two rows (class per marker) so they never overlap', () => {
+    ruler = createRuler({ element: host, layout, indent: true })
+    expect(marker('firstLine').className).toContain('ddt-ruler__indent--firstLine')
+    expect(marker('left').className).toContain('ddt-ruler__indent--left')
   })
 
   it('Escape puts the indent back and reports it as final', () => {
@@ -188,5 +192,242 @@ describe('ruler indent markers', () => {
     ruler.destroy()
     expect(host.querySelector('.ddt-ruler')).toBeNull()
     ruler = undefined
+  })
+})
+
+describe('indent label while dragging', () => {
+  it('shows the name and the distance in the unit of the ruler, and follows the drag', () => {
+    ruler = createRuler({ element: host, layout, indent: true, unit: 'cm' })
+    ruler.setIndent({ leftMm: 0, firstLineMm: 0 })
+    const tip = marker('firstLine').querySelector('.ddt-ruler__tip')!
+    expect(tip.textContent).toBe('First line indent 0 cm')
+    pointer(marker('firstLine'), 'pointerdown', 100)
+    pointer(window, 'pointermove', 100 + px(12.5))
+    expect(tip.textContent).toBe('First line indent 1.25 cm')
+    pointer(window, 'pointerup', 100 + px(12.5))
+    expect(marker('firstLine').getAttribute('aria-valuetext')).toBe('1.25 cm')
+  })
+
+  it('uses the unit of the ruler, and setUnit changes it', () => {
+    ruler = createRuler({ element: host, layout, indent: true, unit: 'mm' })
+    ruler.setIndent({ leftMm: 12.5, firstLineMm: 0 })
+    expect(marker('left').getAttribute('aria-valuetext')).toBe('12.5 mm')
+    ruler.setUnit('in')
+    expect(marker('left').getAttribute('aria-valuetext')).toBe('0.49"')
+  })
+
+  it('formatIndentValue replaces the text of the distance', () => {
+    ruler = createRuler({ element: host, layout, indent: true, formatIndentValue: (mm, unit) => `${(mm / 10).toFixed(1)} ซม. (${unit})` })
+    ruler.setIndent({ leftMm: 12.5, firstLineMm: 0 })
+    expect(marker('left').querySelector('.ddt-ruler__tip')!.textContent).toBe('Whole paragraph indent 1.3 ซม. (cm)')
+    expect(marker('left').getAttribute('aria-valuetext')).toBe('1.3 ซม. (cm)')
+  })
+})
+
+describe('dashed guide line', () => {
+  const guide = (): HTMLElement | null => host.querySelector<HTMLElement>('.ddt-ruler__guide')
+
+  it('shows only while a marker is dragged, at the marker, and never takes the pointer', () => {
+    ruler = createRuler({ element: host, layout, indent: true })
+    ruler.setIndent({ leftMm: 0, firstLineMm: 0 })
+    expect(guide()!.hidden).toBe(true)
+    expect(guide()!.getAttribute('aria-hidden')).toBe('true')
+    pointer(marker('firstLine'), 'pointerdown', 100)
+    expect(guide()!.hidden).toBe(false)
+    pointer(window, 'pointermove', 100 + px(10))
+    expect(parseFloat(guide()!.style.left)).toBeCloseTo(px(30), 1)
+    pointer(window, 'pointerup', 100 + px(10))
+    expect(guide()!.hidden).toBe(true)
+  })
+
+  it('goes away when the drag is cancelled with Escape', () => {
+    ruler = createRuler({ element: host, layout, indent: true })
+    ruler.setIndent({ leftMm: 0, firstLineMm: 0 })
+    pointer(marker('left'), 'pointerdown', 100)
+    expect(guide()!.hidden).toBe(false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(guide()!.hidden).toBe(true)
+  })
+
+  it('ends at the bottom of guideArea, or of the window', () => {
+    const area = document.createElement('div')
+    document.body.append(area)
+    const rulerBottom = 24
+    area.getBoundingClientRect = () => ({ bottom: 300 }) as DOMRect
+    ruler = createRuler({ element: host, layout, indent: true, guideArea: area })
+    host.querySelector<HTMLElement>('.ddt-ruler--horizontal')!.getBoundingClientRect = () => ({ bottom: rulerBottom }) as DOMRect
+    ruler.setIndent({ leftMm: 0, firstLineMm: 0 })
+    pointer(marker('left'), 'pointerdown', 100)
+    expect(guide()!.style.height).toBe(`${300 - rulerBottom}px`)
+    pointer(window, 'pointerup', 100)
+    area.remove()
+  })
+
+  it('indentGuide: false draws no guide', () => {
+    ruler = createRuler({ element: host, layout, indent: true, indentGuide: false })
+    expect(guide()).toBeNull()
+  })
+})
+
+describe('typing an exact distance', () => {
+  const box = (): HTMLElement => host.querySelector<HTMLElement>('.ddt-ruler__edit')!
+  const input = (): HTMLInputElement => host.querySelector<HTMLInputElement>('.ddt-ruler__edit-input')!
+  const type = (text: string): void => {
+    input().value = text
+    input().dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const enter = (): void => key(input(), 'Enter')
+  const setup = (indent: ParagraphIndentMm, extra: Record<string, unknown> = {}): Array<[ParagraphIndentMm, boolean]> => {
+    const calls: Array<[ParagraphIndentMm, boolean]> = []
+    ruler = createRuler({ element: host, layout, indent: true, onIndentChange: (i, final) => calls.push([i, final]), ...extra })
+    ruler.setIndent(indent)
+    return calls
+  }
+
+  it('is closed until a marker is clicked without moving; then it holds the current distance', () => {
+    setup({ leftMm: 12.5, firstLineMm: 0 })
+    expect(box().hidden).toBe(true)
+    pointer(marker('left'), 'pointerdown', 100)
+    pointer(window, 'pointerup', 100)
+    expect(box().hidden).toBe(false)
+    expect(input().value).toBe('1.25')
+    expect(box().querySelector('.ddt-ruler__edit-name')!.textContent).toBe('Whole paragraph indent')
+    expect(box().querySelector('.ddt-ruler__edit-unit')!.textContent).toBe('cm')
+    expect(document.activeElement).toBe(input())
+  })
+
+  it('a drag does not open it', () => {
+    setup({ leftMm: 0, firstLineMm: 0 })
+    pointer(marker('left'), 'pointerdown', 100)
+    pointer(window, 'pointermove', 100 + px(10))
+    pointer(window, 'pointerup', 100 + px(10))
+    expect(box().hidden).toBe(true)
+  })
+
+  it('Enter on a focused marker opens it too', () => {
+    setup({ leftMm: 10, firstLineMm: 0 })
+    key(marker('firstLine'), 'Enter')
+    expect(box().hidden).toBe(false)
+    expect(input().value).toBe('1')
+  })
+
+  it('Enter applies the typed distance as one final change', () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    key(marker('left'), 'Enter')
+    type('2.5')
+    enter()
+    expect(calls).toEqual([[{ leftMm: 25, firstLineMm: 0 }, true]])
+    expect(box().hidden).toBe(true)
+    expect(marker('left').getAttribute('aria-valuenow')).toBe('25')
+  })
+
+  it('typing a first-line distance left of the paragraph marker makes a hanging indent', () => {
+    const calls = setup({ leftMm: 25, firstLineMm: 0 })
+    key(marker('firstLine'), 'Enter')
+    type('0')
+    enter()
+    expect(calls.at(-1)).toEqual([{ leftMm: 25, firstLineMm: -25 }, true])
+  })
+
+  it('reads the unit the person typed, and a decimal comma', () => {
+    const calls = setup({ leftMm: 0, firstLineMm: 0 })
+    key(marker('left'), 'Enter')
+    type('1,5 cm')
+    enter()
+    expect(calls.at(-1)).toEqual([{ leftMm: 15, firstLineMm: 0 }, true])
+    key(marker('left'), 'Enter')
+    type('0.5"')
+    enter()
+    expect(calls.at(-1)).toEqual([{ leftMm: 12.7, firstLineMm: 0 }, true])
+  })
+
+  it('a number without a unit is in the unit of the ruler', () => {
+    const calls = setup({ leftMm: 0, firstLineMm: 0 }, { unit: 'mm' })
+    key(marker('left'), 'Enter')
+    expect(box().querySelector('.ddt-ruler__edit-unit')!.textContent).toBe('mm')
+    type('30')
+    enter()
+    expect(calls.at(-1)).toEqual([{ leftMm: 30, firstLineMm: 0 }, true])
+  })
+
+  it('keeps the same limits as dragging', () => {
+    const calls = setup({ leftMm: 0, firstLineMm: 0 })
+    key(marker('firstLine'), 'Enter')
+    type('999')
+    enter()
+    expect(calls.at(-1)?.[0].firstLineMm).toBe(170 - 10)
+  })
+
+  it('something that is not a distance keeps the box open and marks it', () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    key(marker('left'), 'Enter')
+    type('abc')
+    enter()
+    expect(box().hidden).toBe(false)
+    expect(input().getAttribute('aria-invalid')).toBe('true')
+    expect(calls).toHaveLength(0)
+    type('2')
+    expect(input().hasAttribute('aria-invalid')).toBe(false)
+  })
+
+  it('Escape closes without a change and gives the focus back', () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    const text = document.createElement('div')
+    text.tabIndex = 0
+    document.body.append(text)
+    text.focus()
+    key(marker('left'), 'Enter')
+    type('5')
+    key(input(), 'Escape')
+    expect(box().hidden).toBe(true)
+    expect(calls).toHaveLength(0)
+    expect(document.activeElement).toBe(text)
+    text.remove()
+  })
+
+  it('clicking elsewhere (the box loses focus) closes it without a change', () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    key(marker('left'), 'Enter')
+    type('5')
+    input().blur()
+    expect(box().hidden).toBe(true)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('keys typed in the box do not reach the page shortcuts', () => {
+    setup({ leftMm: 10, firstLineMm: 0 })
+    key(marker('left'), 'Enter')
+    const seen = vi.fn()
+    document.addEventListener('keydown', seen)
+    key(input(), 'b', { ctrlKey: true })
+    document.removeEventListener('keydown', seen)
+    expect(seen).not.toHaveBeenCalled()
+  })
+
+  it('closes when the paragraph changes under it, and when the markers hide', () => {
+    setup({ leftMm: 10, firstLineMm: 0 })
+    key(marker('left'), 'Enter')
+    ruler!.setIndent({ leftMm: 30, firstLineMm: 0 })
+    expect(box().hidden).toBe(true)
+    key(marker('left'), 'Enter')
+    ruler!.setIndent(null)
+    expect(box().hidden).toBe(true)
+  })
+
+  it('indentValueInput: false draws no box and a click does nothing', () => {
+    setup({ leftMm: 10, firstLineMm: 0 }, { indentValueInput: false })
+    expect(host.querySelector('.ddt-ruler__edit')).toBeNull()
+    pointer(marker('left'), 'pointerdown', 100)
+    pointer(window, 'pointerup', 100)
+    key(marker('left'), 'Enter')
+    expect(host.querySelector('.ddt-ruler__edit')).toBeNull()
+  })
+
+  it('destroy removes the box', () => {
+    setup({ leftMm: 10, firstLineMm: 0 })
+    key(marker('left'), 'Enter')
+    ruler!.destroy()
+    ruler = undefined
+    expect(host.querySelector('.ddt-ruler__edit')).toBeNull()
   })
 })
