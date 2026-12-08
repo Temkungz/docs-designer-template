@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-07 21:50 (Asia/Bangkok) - matches version 0.7.0_
+_Last edited: 2026-12-08 (Asia/Bangkok) - matches version 0.8.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -55,7 +55,7 @@ How to read the tables:
 
 | Feature | Source | Button | Without a button | Demo | Tests |
 | --- | --- | --- | --- | --- | --- |
-| Horizontal and vertical ruler, drag the margin handles (mouse, touch, keyboard), units cm / mm / in / pt | ours | - | `ruler`, `ruler-unit`, `ruler-parts` attributes, `createRuler()` | yes | unit + browser |
+| Horizontal and vertical ruler, drag the margin handles (mouse, touch, keyboard), units cm / mm / in / pt. The handles are thin grey lines on the grey margin zones | ours | - | `ruler`, `ruler-unit`, `ruler-parts` attributes, `createRuler()`; CSS `--ddt-ruler-handle`, `--ddt-ruler-handle-active`, `--ddt-ruler-handle-width` | yes | unit + browser |
 | Hover tooltips with the name of every margin handle and indent marker; every text can be replaced | ours | - | on with `ruler`; `rulerOptions` property / prop, `createRuler({ labels, indentLabels })` | yes (rest the pointer on a handle) | unit + browser |
 | Paragraph indent markers on the top ruler, in two rows that never overlap: first line (top) and whole paragraph (bottom). Click in a paragraph and the markers show its indent; drag one (or focus it and use the arrow keys, Shift = 5 mm), and the paragraph changes in one undo step. Drag the top marker left of the bottom one for a hanging indent | ours | - | on by default with `ruler`; `ruler-indent="false"` / `rulerIndent={false}` leaves them out; `createRuler({ indent: true, onIndentChange })` and `setIndent()` on a ruler of your own | yes | unit + browser |
 | While an indent marker is dragged: a dashed guide line runs from it down the page, and a label shows its name and distance in the unit of the ruler (for example `First line indent 1.25 cm`) | ours | - | on with the markers; `rulerOptions.indentGuide: false` switches the line off; `rulerOptions.formatIndentValue` and `indentLabels` change the label text; CSS `--ddt-ruler-guide`; `createRuler({ indentGuide, guideArea, formatIndentValue })` | yes | unit + browser |

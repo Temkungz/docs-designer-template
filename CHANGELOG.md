@@ -11,7 +11,20 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
-## 0.7.0 - 2026-12-07
+## 0.8.0 - 2026-12-08
+
+Margin handles on the ruler are now a thin grey line instead of a blue bar (minor: new CSS property; the default look changes).
+
+### Added
+
+- CSS custom property `--ddt-ruler-handle-width` (default 2px): the thickness of the margin handle line.
+
+### Changed
+
+- Ruler: the margin handles are drawn as a thin line across the ruler (2px, it was a 6px rounded bar), grey (`#8d95a3`) instead of blue, so they fit the grey margin zones. While hovered or dragged the line turns dark grey (`#4a5160`, it was dark blue). The grab area is unchanged (14px wide). `--ddt-ruler-handle` and `--ddt-ruler-handle-active` still set the colours, for example `--ddt-ruler-handle: #3b82f6` brings the blue back.
+- Tests: the ruler stylesheet test checks the new property.
+
+## 0.7.0 - 2026-12-08
 
 A clearer indent ruler: two markers in two rows, a dashed guide line and a distance label while dragging, and a box to type an exact distance (minor; breaking for code that used the hanging marker).
 

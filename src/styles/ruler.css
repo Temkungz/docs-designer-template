@@ -9,8 +9,9 @@
  *   --ddt-ruler-border         outline around the ruler                                 (#c5cad3)
  *   --ddt-ruler-tick           tick marks                                               (#6b7380)
  *   --ddt-ruler-text           numbers                                                  (#4a5160)
- *   --ddt-ruler-handle         margin handle                                            (#3b82f6)
- *   --ddt-ruler-handle-active  handle while hovered / dragged                           (#1d4ed8)
+ *   --ddt-ruler-handle         margin handle (a thin line)                              (#8d95a3)
+ *   --ddt-ruler-handle-active  handle while hovered / dragged                           (#4a5160)
+ *   --ddt-ruler-handle-width   thickness of the margin handle line                      (2px)
  *   --ddt-ruler-focus          keyboard focus ring                                      (#f59e0b)
  *   --ddt-ruler-tip-bg / --ddt-ruler-tip-text   value tooltip while dragging / focused, name tooltip on hover
  *   --ddt-ruler-indent         paragraph indent markers (only when the indent option is on)   (#4a5160)
@@ -124,7 +125,7 @@
   transform: translateY(-50%);
 }
 
-/* The handle is a transparent 14px hit area; ::before draws the visible 6px bar. */
+/* The handle is a transparent 14px hit area; ::before draws the visible thin line in the middle of it. */
 .ddt-ruler__handle {
   position: absolute;
   z-index: 1;
@@ -156,27 +157,28 @@
 .ddt-ruler__handle::before {
   content: '';
   position: absolute;
-  border-radius: 2px;
-  background: var(--ddt-ruler-handle, #3b82f6);
+  background: var(--ddt-ruler-handle, #8d95a3);
 }
 
 .ddt-ruler--horizontal .ddt-ruler__handle::before {
-  left: 4px;
-  right: 4px;
-  top: 2px;
-  bottom: 2px;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: var(--ddt-ruler-handle-width, 2px);
+  margin-left: calc(var(--ddt-ruler-handle-width, 2px) / -2);
 }
 
 .ddt-ruler--vertical .ddt-ruler__handle::before {
-  top: 4px;
-  bottom: 4px;
-  left: 2px;
-  right: 2px;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: var(--ddt-ruler-handle-width, 2px);
+  margin-top: calc(var(--ddt-ruler-handle-width, 2px) / -2);
 }
 
 .ddt-ruler__handle:hover::before,
 .ddt-ruler__handle[data-dragging]::before {
-  background: var(--ddt-ruler-handle-active, #1d4ed8);
+  background: var(--ddt-ruler-handle-active, #4a5160);
 }
 
 .ddt-ruler__handle:focus-visible {
@@ -278,11 +280,6 @@
 .ddt-ruler--horizontal[data-indent] .ddt-ruler__handle {
   width: calc(var(--ddt-ruler-indent-size, 12px) + 14px);
   margin-left: calc((var(--ddt-ruler-indent-size, 12px) + 14px) / -2);
-}
-
-.ddt-ruler--horizontal[data-indent] .ddt-ruler__handle::before {
-  left: calc((var(--ddt-ruler-indent-size, 12px) + 8px) / 2);
-  right: calc((var(--ddt-ruler-indent-size, 12px) + 8px) / 2);
 }
 
 .ddt-ruler__indent:hover::before,

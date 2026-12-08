@@ -11,5 +11,7 @@ describe('ruler css', () => {
   it('uses only custom properties with fallbacks and no external resources', () => {
     expect(rulerCss).not.toMatch(/@import|url\(/)
     expect(rulerCss).toContain('var(--ddt-ruler-handle,')
+    expect(rulerCss).toContain('var(--ddt-ruler-handle-width, 2px)')
+    expect(rulerCss).not.toContain('#3b82f6')
   })
 })
