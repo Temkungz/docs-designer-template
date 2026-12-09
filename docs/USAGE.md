@@ -431,6 +431,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `ruler-parts="both\|top\|side"` | `rulerParts` | Which part of the ruler is drawn: the one above the paper (`top`), the one beside the page (`side`) or both (default). Can be changed while the ruler is on. |
 | (none) | `rulerOptions` | Your own texts for the ruler tooltips and accessible names, and the indent marker behaviour: `{ labels, indentLabels, indentGuide, indentValueInput, formatIndentValue }` (section 10). |
 | `ruler-indent="false"` | `rulerIndent` (default `true`) | The two paragraph indent markers (first line, whole paragraph) on the ruler above the page. On by default; `ruler-indent="false"` leaves them out. |
+| `tab-key="tab\|focus"` | `tabKey` (`'tab' \| 'focus'`) | What the Tab key does in the page. `tab` (default, like Word): Tab inserts a tab stop (in a list it indents the item, in a table it moves to the next cell). `focus`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, **Escape then Tab** (or Shift+Tab) leaves the editor, so a keyboard user is never trapped (WCAG 2.1.2). Changing it rebuilds the editor from its content. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 
 Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
@@ -451,7 +452,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 

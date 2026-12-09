@@ -124,7 +124,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const tiptap = new Editor({
     element: host,
     extensions: [
-      ...createExtensions({ extra: options.extensions ?? [], thaiInputCheck: options.thaiInputCheck }),
+      ...createExtensions({ extra: options.extensions ?? [], thaiInputCheck: options.thaiInputCheck, tabKey: options.tabKey }),
       Pagination.configure({
         getMetrics: () => pageMetricsPx(layout),
         onPages: (count) => {

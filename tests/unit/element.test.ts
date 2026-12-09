@@ -424,3 +424,29 @@ describe('thai-input-check of the element', () => {
     el.remove()
   })
 })
+
+describe('tab-key of the element', () => {
+  it('is "tab" by default; the attribute and the property switch to "focus" and back', () => {
+    const el = create() as unknown as HTMLElement & { tabKey: unknown }
+    document.body.append(el)
+    expect(el.tabKey).toBe('tab')
+    el.setAttribute('tab-key', 'focus')
+    expect(el.tabKey).toBe('focus')
+    el.removeAttribute('tab-key')
+    expect(el.tabKey).toBe('tab')
+    el.tabKey = 'focus'
+    expect(el.tabKey).toBe('focus')
+    el.tabKey = 'nonsense'
+    expect(el.tabKey).toBe('tab')
+    el.remove()
+  })
+
+  it('rebuilds the editor from its content when the mode changes', () => {
+    const el = create() as unknown as HTMLElement & { tabKey: unknown; getValue(): DocumentJson }
+    document.body.append(el)
+    const before = JSON.stringify(el.getValue().content)
+    el.setAttribute('tab-key', 'focus')
+    expect(JSON.stringify(el.getValue().content)).toBe(before)
+    el.remove()
+  })
+})

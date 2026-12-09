@@ -124,6 +124,109 @@ describe('colour and font family', () => {
   })
 })
 
+describe('list and quote toggles after select-all', () => {
+  const kinds = [
+    ['bulletList', 'toggleBulletList'],
+    ['orderedList', 'toggleOrderedList'],
+    ['blockquote', 'toggleBlockquote'],
+  ] as const
+
+  it.each(kinds)('%s: the second toggle after select-all turns it off, the text and the paragraphs stay', (node, command) => {
+    editor = makeEditor(docOf(para('one'), para('two'), para('three')))
+    editor.commands.selectAll()
+    expect(editor.chain()[command]().run()).toBe(true)
+    expect(editor.isActive(node)).toBe(true)
+    editor.commands.selectAll()
+    expect(editor.chain()[command]().run()).toBe(true)
+    expect(editor.isActive(node)).toBe(false)
+    expect(editor.getJSON().content?.map((n) => n.type)).toEqual(['paragraph', 'paragraph', 'paragraph'])
+    expect(editor.getText({ blockSeparator: '|' })).toBe('one|two|three')
+  })
+
+  it.each(kinds)('%s: select-all over a table does not throw and keeps the table', (_node, command) => {
+    editor = makeEditor(docOf(para('before'), { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', content: [para('cell')] }] }] }))
+    editor.commands.selectAll()
+    expect(() => editor!.chain()[command]().run()).not.toThrow()
+    expect(JSON.stringify(editor.getJSON())).toContain('table')
+  })
+
+  it('can() still answers without changing the document', () => {
+    editor = makeEditor(docOf(para('one')))
+    editor.commands.selectAll()
+    const before = JSON.stringify(editor.getJSON())
+    expect(editor.can().toggleBulletList()).toBe(true)
+    expect(JSON.stringify(editor.getJSON())).toBe(before)
+  })
+})
+
+describe('Tab key mode and the Escape-then-Tab way out', () => {
+  const press = (e: Editor, key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+    e.view.dom.dispatchEvent(event)
+    return event
+  }
+  const tabStops = (e: Editor): number => (e.getJSON().content?.[0]?.content ?? []).filter((n) => n.type === 'tabStop').length
+  const withMode = (tabKey?: 'tab' | 'focus'): Editor => {
+    const e = new Editor({ extensions: createExtensions({ tabKey }), content: docOf(para('ab')) })
+    e.commands.setTextSelection(2)
+    return e
+  }
+
+  it('by default Tab inserts a tab stop and the key is handled by the editor', () => {
+    editor = withMode()
+    expect(press(editor, 'Tab').defaultPrevented).toBe(true)
+    expect(tabStops(editor)).toBe(1)
+  })
+
+  it('Escape then Tab is left to the browser (focus moves) and inserts nothing; Shift+Tab too', () => {
+    editor = withMode()
+    press(editor, 'Escape')
+    expect(press(editor, 'Tab').defaultPrevented).toBe(false)
+    press(editor, 'Escape')
+    press(editor, 'Shift', { shiftKey: true })
+    expect(press(editor, 'Tab', { shiftKey: true }).defaultPrevented).toBe(false)
+    expect(tabStops(editor)).toBe(0)
+  })
+
+  it('Escape only arms the very next Tab: another key in between, or a second Tab, goes back to the editor', () => {
+    editor = withMode()
+    press(editor, 'Escape')
+    press(editor, 'a')
+    expect(press(editor, 'Tab').defaultPrevented).toBe(true)
+    press(editor, 'Escape')
+    press(editor, 'Tab')
+    expect(press(editor, 'Tab').defaultPrevented).toBe(true)
+    expect(tabStops(editor)).toBe(2)
+  })
+
+  it('Escape during an IME composition does not arm it; a Tab with Ctrl / Alt / Meta held does not use it up silently', () => {
+    editor = withMode()
+    press(editor, 'Escape', { isComposing: true } as KeyboardEventInit)
+    expect(press(editor, 'Tab').defaultPrevented).toBe(true)
+    press(editor, 'Escape')
+    press(editor, 'Tab', { ctrlKey: true })
+    // the Ctrl+Tab gesture disarmed it, so a plain Tab now belongs to the editor again
+    expect(press(editor, 'Tab').defaultPrevented).toBe(true)
+  })
+
+  it('tabKey "focus": Tab and Shift+Tab are never handled by the editor', () => {
+    editor = withMode('focus')
+    expect(press(editor, 'Tab').defaultPrevented).toBe(false)
+    expect(press(editor, 'Tab', { shiftKey: true }).defaultPrevented).toBe(false)
+    expect(tabStops(editor)).toBe(0)
+    // the command is still there for a toolbar or other code
+    expect(editor.commands.insertTab()).toBe(true)
+  })
+
+  it('stops listening when the editor is destroyed', () => {
+    editor = withMode()
+    const dom = editor.view.dom
+    editor.destroy()
+    editor = undefined
+    expect(() => dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))).not.toThrow()
+  })
+})
+
 describe('tab stops and indents', () => {
   it('inserts a tab as an inline node and renders it as a fixed-width box', () => {
     editor = makeEditor(docOf(para('ab')))

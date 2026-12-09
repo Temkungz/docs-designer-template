@@ -11,6 +11,43 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.9.2 - 2026-12-09
+
+After select-all, the list and block quote toggles switch off again (patch: bug fix).
+
+### Fixed
+
+- After select-all (Ctrl/Cmd+A), a second press of the bullet list, numbered list or block quote key or button now switches the block off, as it does with a mouse selection. Cause: select-all makes ProseMirror's whole-document selection, which sits at the top of the document where Tiptap's toggles cannot lift a block out. The three toggles now treat it as a text selection over the same content. The change is inside the editor's starter kit (`createExtensions()`), so the toolbar, the shortcuts and `toggleBulletList()` / `toggleOrderedList()` / `toggleBlockquote()` all get it.
+
+### Changed
+
+- Docs: `README.md` and `docs/FEATURES.md` no longer list this as a known limit.
+- Tests: unit tests for the three toggles after select-all (with and without a table); the shortcut spec no longer marks it KNOWN-DEFECT and checks it in the native, Mac and Windows key passes.
+
+## 0.9.1 - 2026-12-09
+
+The main demo carries a standard description tag (patch: demo and docs only).
+
+### Changed
+
+- Demo: `demo/html/index.html` has `<meta name="description">`. The 0.9.0 demo had a `claude:search` meta tag, a convention of the hosting platform; it is no longer in the repository. The hosted copy gets it when it is built (see "The hosted demo" in `demo/README.md`).
+- Docs: `demo/README.md` lists the three changes made when the hosted copy is built.
+
+## 0.9.0 - 2026-12-09
+
+The keyboard is no longer trapped in the editor, and the Tab key can be set to leave it (minor: new option `tabKey`).
+
+### Added
+
+- Press Escape, then Tab (or Shift+Tab), to leave the editor and move the focus to the next (or previous) element of the page. It works in plain text, in a list and in a table, in both `tabKey` modes. Escape arms only the next key: any other key, a click or leaving the editor cancels it, and an Escape during an IME composition is ignored. This meets WCAG 2.1.2 (No Keyboard Trap); until now a keyboard user could not leave the editor except with the mouse.
+- Option `tabKey` (`'tab'` | `'focus'`, default `'tab'`) on `createDocumentEditor`, `createExtensions`, the element (attribute `tab-key`, property `tabKey`) and the React component (prop `tabKey`). `'tab'` keeps the Word-like behaviour (Tab inserts a tab stop, indents a list item, moves to the next table cell). `'focus'` makes Tab and Shift+Tab move the focus out like in any form field; the `insertTab()` command and the toolbar keep working. Changing it at run time rebuilds the editor from its content, like `thaiInputCheck`.
+- Exports `TabKeyMode` and `TabStopOptions` (the `TabStop` extension takes the `tabKey` option).
+
+### Changed
+
+- Docs: `docs/USAGE.md` and `docs/FEATURES.md` describe the Escape then Tab way out and `tabKey`. The main demo's "Try it" list mentions it.
+- Tests: unit tests for both modes, the arming rules and the element attribute; `tests/browser/shortcuts.spec.mjs` presses Escape then Tab / Shift+Tab (plain text, list, `tabKey: 'focus'`) in the native, Mac and Windows passes; `tests/browser/element-demo.spec.mjs` does it on the demo page.
+
 ## 0.8.0 - 2026-12-08
 
 Margin handles on the ruler are now a thin grey line instead of a blue bar (minor: new CSS property; the default look changes).

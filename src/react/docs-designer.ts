@@ -1,7 +1,7 @@
 import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
 import type { AnyExtension, Editor } from '@tiptap/core'
-import { createDocumentEditor, type DocumentEditor } from '../core/index.js'
+import { createDocumentEditor, type DocumentEditor, type TabKeyMode } from '../core/index.js'
 import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
 import { createRuler } from '../ruler/index.js'
@@ -34,6 +34,11 @@ export interface DocsDesignerProps {
    * `false` turns it off. Changing it rebuilds the editor from its current content.
    */
   thaiInputCheck?: false | ThaiInputMode
+  /**
+   * What the Tab key does: `'tab'` (default, like Word) inserts a tab stop, `'focus'` moves the focus out of the editor. Escape then Tab
+   * always leaves it. Changing it rebuilds the editor from its current content.
+   */
+  tabKey?: TabKeyMode
   /** Extra Tiptap extensions. Read when the editor is created only. */
   extensions?: AnyExtension[]
   /**
@@ -113,7 +118,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict' } = props
+  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab' } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const rulerHostRef = useRef<HTMLDivElement | null>(null)
@@ -198,6 +203,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       },
       printOnly,
       thaiInputCheck,
+      tabKey,
       extensions: initial.extensions,
       onChange: (value) => {
         emittedRef.current = value
@@ -223,7 +229,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, printOnly, thaiInputCheck])
+  }, [showPageNumbers, printOnly, thaiInputCheck, tabKey])
 
   const { value, layout, editable } = props
 
@@ -282,7 +288,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       toolbarApiRef.current = null
       toolbar.destroy()
     }
-  }, [wantToolbar, showPageNumbers, printOnly, thaiInputCheck])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiInputCheck, tabKey])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
   const wantRuler = Boolean(props.ruler) && editableNow
@@ -324,7 +330,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiInputCheck])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiInputCheck, tabKey])
 
   return createElement(
     Fragment,

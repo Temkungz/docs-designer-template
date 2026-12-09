@@ -370,6 +370,22 @@ await check('resting the pointer on a ruler marker in the demo shows its name', 
   assert.equal(await marker.locator('.ddt-ruler__hint').textContent(), 'First line indent')
 })
 
+await check('keyboard way out: Escape then Tab leaves the editor of the demo; a plain Tab inserts a tab', async () => {
+  await page.evaluate(() => document.getElementById('editor').editor.tiptap.commands.focus('end'))
+  await settle()
+  const before = await page.evaluate(() => JSON.stringify(document.getElementById('editor').getValue()).split('tabStop').length)
+  await page.keyboard.press('Tab')
+  const inserted = await page.evaluate(() => JSON.stringify(document.getElementById('editor').getValue()).split('tabStop').length)
+  assert.equal(inserted, before + 1, 'Tab inserted a tab stop')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Tab')
+  const after = await page.evaluate(() => JSON.stringify(document.getElementById('editor').getValue()).split('tabStop').length)
+  assert.equal(after, inserted, 'Escape then Tab inserted nothing')
+  assert.equal(await page.evaluate(() => document.getElementById('editor').contains(document.activeElement) && document.activeElement.classList.contains('ProseMirror')), false, 'focus left the editor page')
+  assert.ok(await page.isVisible('aside li:has-text("Escape and then Tab")'))
+  await page.evaluate(() => document.getElementById('editor').editor.tiptap.commands.undo())
+})
+
 await check('no console / page errors', async () => {
   assert.deepEqual(errors, [])
 })

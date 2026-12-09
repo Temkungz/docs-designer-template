@@ -1,5 +1,5 @@
 import type { AnyExtension } from '@tiptap/core'
-import StarterKit from '@tiptap/starter-kit'
+import { createDocumentStarterKit } from './selectAllToggle.js'
 import Underline from '@tiptap/extension-underline'
 import TextStyle from '@tiptap/extension-text-style'
 import Table from '@tiptap/extension-table'
@@ -9,7 +9,7 @@ import TableHeader from '@tiptap/extension-table-header'
 import { ParagraphAlignment } from './paragraphAlignment.js'
 import { FontSize } from './fontSize.js'
 import { TextStyleExtras } from './textStyle.js'
-import { TabStop, ParagraphIndent } from './tabStops.js'
+import { TabStop, ParagraphIndent, type TabKeyMode } from './tabStops.js'
 import { ParaId } from './paraId.js'
 import { UnknownBlock, UnknownInline } from './unknown.js'
 import { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
@@ -18,7 +18,7 @@ import type { ThaiInputMode } from '../../spec/index.js'
 export { ParagraphAlignment, TEXT_ALIGNMENTS, normalizeTextAlign, textAlignStyle, type TextAlignment } from './paragraphAlignment.js'
 export { FontSize, FONT_SIZE_MIN_PT, FONT_SIZE_MAX_PT, FONT_SIZE_PRESETS_PT, normalizeFontSizePt } from './fontSize.js'
 export { TextStyleExtras, normalizeColor, normalizeFontFamily } from './textStyle.js'
-export { TabStop, ParagraphIndent, INDENT_STEP_MM, INDENT_MAX_MM, TAB_WIDTH_EM } from './tabStops.js'
+export { TabStop, ParagraphIndent, INDENT_STEP_MM, INDENT_MAX_MM, TAB_WIDTH_EM, type TabKeyMode, type TabStopOptions } from './tabStops.js'
 export { ParaId, assignParaIds, planParaIds, deriveParaId, type ParaIdBlock } from './paraId.js'
 export { UnknownBlock, UnknownInline } from './unknown.js'
 export { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
@@ -31,12 +31,14 @@ export interface CreateExtensionsOptions {
    * `ThaiInputCheck` through `extra` if you want other options); `'basic'` / `'strict'` choose the mode; an object sets every option.
    */
   thaiInputCheck?: false | ThaiInputMode | Partial<ThaiInputCheckOptions>
+  /** What the Tab key does: `'tab'` (default) inserts a tab stop, `'focus'` moves the focus out. Escape then Tab always leaves. */
+  tabKey?: TabKeyMode
 }
 
 /** The complete, ordered list of Tiptap extensions that define the document schema and behaviour. */
 export function createExtensions(options: CreateExtensionsOptions = {}): AnyExtension[] {
   return [
-    StarterKit.configure({ codeBlock: false }),
+    createDocumentStarterKit({ codeBlock: false }),
     Underline,
     TextStyle,
     Table.configure({ resizable: false }),
@@ -46,7 +48,7 @@ export function createExtensions(options: CreateExtensionsOptions = {}): AnyExte
     ParagraphAlignment,
     FontSize,
     TextStyleExtras,
-    TabStop,
+    TabStop.configure({ tabKey: options.tabKey ?? 'tab' }),
     ParagraphIndent,
     ParaId,
     UnknownBlock,

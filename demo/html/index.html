@@ -12,6 +12,7 @@
     <link rel="icon" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Docs Designer Template Demo</title>
+    <meta name="description" content="A tech demo of a Word-like A4 document editor for the web with a formatting toolbar, rulers with paragraph indent markers, page numbers, tables, lists and Thai text support. Type in the paper, change fonts and margins, and watch the saved JSON update live. Also known as a rich text or word processor component demo." />
     <style>
       :root {
         --bg: #f2f3f6; --surface: #ffffff; --fg: #1d2330; --muted: #5d6677; --border: #d5d9e0; --accent: #2f80ed; --accent-soft: #e3edfd;
@@ -79,6 +80,7 @@
           <li>The page with a number switches the page numbers at the foot of every page on and off (the <code>show-page-numbers</code> attribute follows the button).</li>
           <li>Click in a paragraph and look at the top ruler: the two markers are its indent, one in each row. The top one moves only the first line (drag it left of the lower one for a hanging indent), the lower one moves the whole paragraph. While you drag, a dashed line runs down the page and a label shows the distance. Click a marker without dragging (or focus it and press Enter) to type an exact distance, then press Enter. You can also focus a marker and use the arrow keys.</li>
           <li>Rest the pointer on a ruler marker or margin handle to see its name. Your page can replace the texts with <code>rulerOptions</code>.</li>
+          <li>Tab inserts a tab. To leave the editor with the keyboard, press Escape and then Tab (Shift+Tab goes backward). The <code>tab-key="focus"</code> attribute makes a plain Tab leave it.</li>
           <li>The vertical ruler beside the page stays on the page you are editing and moves to another page when you click there; drag its handles to change the top and bottom margins.</li>
         </ul>
         <h2>Keyboard shortcuts</h2>

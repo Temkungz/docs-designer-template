@@ -42,16 +42,6 @@ async function press(page, keys, isMac) {
   for (const m of [...down].reverse()) await page.keyboard.up(m)
 }
 
-/** Like check, but a failure is printed as KNOWN-DEFECT and does not fail the run; when it starts passing it says so. */
-const knownDefect = async (name, fn) => {
-  try {
-    await fn()
-    console.log('ok - (KNOWN-DEFECT now passing, consider promoting)', name)
-  } catch (e) {
-    console.log('KNOWN-DEFECT -', name, '\n    ', String(e.message).split('\n')[0])
-  }
-}
-
 const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 20)))))
 
 /** A fresh editor with one paragraph `hello world` (or the given blocks); the whole text is selected and focused. */
@@ -134,12 +124,14 @@ for (const pass of PASSES) {
     })
   }
 
-  await knownDefect(`${pass.name}: after select-all, the list / quote key toggles it ON but a second press does not turn it OFF`, async () => {
+  await check(`${pass.name}: after select-all, a second press of the list / quote key turns it off again (as after a drag selection)`, async () => {
     for (const id of ['bulletList', 'orderedList', 'blockquote']) {
       await mount(page)
       await press(page, keysOf(id), isMac)
+      assert.equal(await active(page, id), true, `${id} on after one press`)
       await press(page, keysOf(id), isMac)
       assert.equal(await active(page, id), false, `${id} still on after two presses`)
+      assert.equal(await page.evaluate(() => window.ed.tiptap.getText()), 'hello world', 'the text is unchanged')
     }
   })
 
@@ -173,6 +165,75 @@ for (const pass of PASSES) {
     assert.equal(nested, true, 'the second item is nested in the first')
     await press(page, 'Shift-Tab', isMac)
     assert.equal((await json(page))[0].content.length, 2, 'two items on one level again')
+  })
+
+  // Keyboard trap (WCAG 2.1.2): Escape then Tab / Shift+Tab leaves the editor, in every pass.
+  const withNeighbours = (page) =>
+    page.evaluate(() => {
+      for (const id of ['before', 'after']) document.getElementById(id)?.remove()
+      const app = document.getElementById('app')
+      const mk = (id) => Object.assign(document.createElement('input'), { id })
+      app.before(mk('before'))
+      app.after(mk('after'))
+    })
+  const activeId = (page) => page.evaluate(() => document.activeElement?.id || document.activeElement?.className || '')
+  const hasTab = (page) => page.evaluate(() => JSON.stringify(window.ed.getValue().content).includes('tabStop'))
+
+  await check(`${pass.name}: Escape then Tab leaves the editor forward, Escape then Shift-Tab backward; no tab is inserted`, async () => {
+    await mount(page, [{ type: 'paragraph' }])
+    await withNeighbours(page)
+    await page.evaluate(() => window.ed.tiptap.commands.focus('end'))
+    await settle(page)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Tab')
+    assert.equal(await activeId(page), 'after', 'Tab went to the next field')
+    assert.equal(await hasTab(page), false)
+    await page.evaluate(() => window.ed.tiptap.commands.focus('end'))
+    await settle(page)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Shift+Tab')
+    assert.equal(await activeId(page), 'before', 'Shift+Tab went to the previous field')
+  })
+
+  await check(`${pass.name}: Escape only arms the next key: Escape, a letter, then Tab still inserts a tab`, async () => {
+    await mount(page, [{ type: 'paragraph' }])
+    await page.evaluate(() => window.ed.tiptap.commands.focus('end'))
+    await settle(page)
+    await page.keyboard.press('Escape')
+    await page.keyboard.type('a')
+    await page.keyboard.press('Tab')
+    assert.equal(await hasTab(page), true, 'the tab was inserted')
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('ProseMirror')), true, 'focus stayed in the editor')
+  })
+
+  await check(`${pass.name}: Escape then Tab leaves the editor from inside a list (the item is not moved)`, async () => {
+    await mount(page, [{ type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'one' }] }] }, { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'two' }] }] }] }])
+    await withNeighbours(page)
+    await page.evaluate(() => window.ed.tiptap.commands.focus('end'))
+    await settle(page)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Tab')
+    assert.equal(await activeId(page), 'after')
+    assert.equal((await json(page))[0].content.length, 2, 'still two items on one level')
+  })
+
+  await check(`${pass.name}: tabKey "focus": Tab and Shift-Tab move the focus out and insert nothing`, async () => {
+    await page.evaluate(() => {
+      window.ed?.destroy()
+      window.ed = DDT.createDocumentEditor({ element: document.getElementById('app'), tabKey: 'focus' })
+      window.ed.layoutNow()
+    })
+    await withNeighbours(page)
+    await page.evaluate(() => window.ed.tiptap.commands.focus('end'))
+    await settle(page)
+    await page.keyboard.type('a')
+    await page.keyboard.press('Tab')
+    assert.equal(await activeId(page), 'after')
+    assert.equal(await hasTab(page), false)
+    await page.evaluate(() => window.ed.tiptap.commands.focus('end'))
+    await settle(page)
+    await page.keyboard.press('Shift+Tab')
+    assert.equal(await activeId(page), 'before')
   })
 
   await check(`${pass.name}: Shift-Enter makes a line break inside the paragraph`, async () => {

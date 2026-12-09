@@ -1,6 +1,7 @@
 import type { AnyExtension, Editor } from '@tiptap/core'
 import type { DocumentJson, PageLayout, ParagraphIndentMm, ThaiInputMode } from '../spec/index.js'
 import type { ThaiInputCheckOptions } from './extensions/thaiInputCheck.js'
+import type { TabKeyMode } from './extensions/tabStops.js'
 
 export interface DocumentEditorOptions {
   /** Element the editor and its paper are rendered into. Its contents are replaced. */
@@ -33,6 +34,12 @@ export interface DocumentEditorOptions {
    * Default `'strict'` (on). `'basic'` is milder, `false` switches it off. See docs/THAI-INPUT.md.
    */
   thaiInputCheck?: false | ThaiInputMode | Partial<ThaiInputCheckOptions>
+  /**
+   * What the Tab key does. `'tab'` (default, like Word): inserts a tab stop (in a list it indents the item, in a table it moves to the
+   * next cell). `'focus'`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, pressing Escape
+   * and then Tab (or Shift+Tab) leaves the editor, so the keyboard is never trapped.
+   */
+  tabKey?: TabKeyMode
   onChange?: (value: DocumentJson) => void
   onLayoutChange?: (layout: PageLayout) => void
   onPagesChange?: (pageCount: number) => void

@@ -119,7 +119,6 @@ The target is the latest stable version of each browser. Internet Explorer and o
 - The automated browser tests run in Chromium, Firefox and WebKit (`DDT_BROWSER`), see Browser support above. Not tested by hand: a real Thai input method on a phone or on Windows.
 - Text composed by an input method inside the browser is not checked by the Thai input check.
 - Spell checking is the browser's own and has no toolbar button (`spellcheck` option, off by default). Chrome underlines no misspelled word, English ones included, in a paragraph that contains Thai text (seen in Chrome-based browsers on macOS, also in a plain editable box without this library). To be looked at after 1.0.0.
-- After select-all (Ctrl/Cmd+A), the bullet list, numbered list and block quote keys and buttons switch the block on, but a second press does not switch it off again (it works with any other selection).
 - Keyboard shortcuts are tested with real key presses in Chromium (as a Windows page and as a Mac page) and in CI on Linux, Windows and macOS. A browser can keep a few combinations for itself (Ctrl+Shift+J opens the developer tools in Chrome on Windows), which a page cannot take.
 
 ## Fonts and test data

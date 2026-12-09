@@ -1,6 +1,6 @@
 # Demos
 
-_Last edited: 2026-12-07 13:46 (Asia/Bangkok)_
+_Last edited: 2026-12-09 17:50 (Asia/Bangkok)_
 
 There are 4 demo folders (5 pages) and one hosted copy of the main page. Each one has a different job, so you do not need to read all of them:
 
@@ -101,10 +101,11 @@ npm run demo:go
 
 ## The hosted demo (claude.ai)
 
-The hosted demo is the main demo, not a separate page: `demo/html/index.html` with two changes made by hand when it is published, so the one file can run on its own:
+The hosted demo is the main demo, not a separate page: `demo/html/index.html` with three changes made by hand when it is published, so the one file can run on its own:
 
 1. `<script src="./vendor/docs-designer-template.global.js"></script>` is replaced by `<script>` + the contents of `dist/standalone/docs-designer-template.global.js` + `</script>`.
 2. `__VERSION__` is replaced by the version from `package.json` (`serve.mjs` does the same when you run it locally).
+3. A `<meta name="claude:search" content="...">` tag is added right after `<title>`: two to four plain sentences about the page (under 600 characters). The hosting platform asks for it on every page it publishes. It is only for the hosted copy, so it is not in `demo/html/index.html`; reuse the text of the description tag there.
 
 Anything you see in the hosted demo therefore also runs from a clone of this repository with `npm run demo:html`. Change the demo here first, then publish it again.
 
