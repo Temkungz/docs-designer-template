@@ -76,7 +76,7 @@
           <li>The first menu sets the text style: a normal paragraph or Heading 1 to 6.</li>
           <li>The A with a coloured bar sets the text colour; the code button marks inline code.</li>
           <li>Use the bullet and numbered list buttons, the two indent buttons, the block quote and the horizontal line button.</li>
-          <li>The table button inserts a 3 &times; 3 table; inside a table the same menu adds and removes rows and columns and merges cells.</li>
+          <li>The table button inserts a 3 &times; 3 table; inside a table the same menu adds and removes rows and columns. To merge cells, first select two or more: drag across them like normal text, or click one and Shift+click another (Shift+arrow keys work too). The selected cells turn blue and &ldquo;Merge cells&rdquo; can be pressed. &ldquo;Split cell&rdquo; works on a cell you merged before.</li>
           <li>The page with a number switches the page numbers at the foot of every page on and off (the <code>show-page-numbers</code> attribute follows the button).</li>
           <li>Click in a paragraph and look at the top ruler: the two markers are its indent, one in each row. The top one moves only the first line (drag it left of the lower one for a hanging indent), the lower one moves the whole paragraph. While you drag, a dashed line runs down the page and a label shows the distance. Click a marker without dragging (or focus it and press Enter) to type an exact distance, then press Enter. You can also focus a marker and use the arrow keys.</li>
           <li>Rest the pointer on a ruler marker or margin handle to see its name. Your page can replace the texts with <code>rulerOptions</code>.</li>
@@ -161,6 +161,7 @@
                 'ข้อความภาษาไทยจะถูกกระจายให้เต็มความกว้างของหน้ากระดาษ '.repeat(4),
                 [font('"Sarabun", sans-serif', 16)]) ] },
             { type: 'heading', attrs: { level: 2 }, content: [T('Headings, lists, quotes and colour')] },
+            ...[3, 4, 5, 6].map((level) => ({ type: 'heading', attrs: { level }, content: [T('Heading ' + level)] })),
             P(T('Text colour: '), T('red', [color('#d93025')]), T(', '), T('green', [color('#188038')]), T(' and '), T('blue', [color('#1a73e8')]),
               T('. Inline code looks like '), T('createToolbar()', [{ type: 'code' }]), T('.')),
             { type: 'bulletList', content: [item('Bullet list: press the button, or type "- " at the start of a line'), item('Tab (or the indent buttons) moves an item one level in'), item('Shift+Tab moves it back out')] },
@@ -174,7 +175,7 @@
               row('tableCell', 'Heading 1-6', 'Text style menu', shortcutLabel('heading1', platform) + ' to ' + shortcutLabel('heading6', platform).slice(-1)),
               row('tableCell', 'Table', 'Table menu', 'Tab moves to the next cell'),
             ] },
-            { type: 'paragraph', content: [T('Click in a table, then open the table menu to add or delete rows and columns, merge cells or delete the table.')] },
+            { type: 'paragraph', content: [T('Click in a table, then open the table menu to add or delete rows and columns or delete the table. To merge cells, drag across them like normal text (or Shift+click) so they turn blue, then choose Merge cells; Split cell undoes a merge.')] },
             { type: 'paragraph', content: [T('Thai input check: type ก then press the tone mark ้ several times, only one appears.')] },
             { type: 'paragraph', content: [T('Try the font menu, the line spacing and margin menus, undo / redo, and the eye icon for read-only view.')] },
           ],

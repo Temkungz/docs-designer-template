@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDocumentEditor, type DocumentEditor } from '../../src/core/index.js'
 import { createToolbar as createToolbarRaw, DEFAULT_FONTS, type Toolbar, type ToolbarOptions } from '../../src/toolbar/index.js'
 import { registerToolbar, DocsDesignerTemplateElement } from '../../src/element/index.js'
+import { CellSelection } from '@tiptap/pm/tables'
 import { stubRangeRects } from './jsdom-layout-stub.js'
 
 stubRangeRects()
@@ -854,6 +855,52 @@ describe('createToolbar: blocks, lists, colour, indent and tables', () => {
     click(menuItem(openMenu('Table'), 'Delete table'))
     await tick()
     expect(types()).not.toContain('table')
+  })
+
+  it('merges and splits cells: merge needs two or more selected cells, split only works on a merged cell', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.tiptap.commands.setTextSelection(2)
+    click(menuItem(openMenu('Table'), 'Insert table (3 × 3)'))
+    await tick()
+    const cellPositions = (): number[] => {
+      const out: number[] = []
+      editor.tiptap.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') out.push(pos)
+      })
+      return out
+    }
+    const firstRow = (): { type: string; attrs?: { colspan?: number } }[] =>
+      (editor.tiptap.getJSON().content!.find((n) => n.type === 'table') as { content: { content: never[] }[] }).content[0]!.content
+    const selectCells = (from: number, to: number): void => {
+      const { state, view } = editor.tiptap
+      view.dispatch(state.tr.setSelection(CellSelection.create(state.doc, from, to)))
+    }
+    const state = (): { merge: boolean; split: boolean } => {
+      const panel = openMenu('Table')
+      const out = { merge: !menuItem(panel, 'Merge cells').disabled, split: !menuItem(panel, 'Split cell').disabled }
+      click(button('Table')) // close the menu again
+      return out
+    }
+
+    // The caret is in one cell: nothing to merge, nothing merged to split.
+    expect(state()).toEqual({ merge: false, split: false })
+
+    // Two cells selected (what a drag or Shift+click across them makes): merge is on, split is off.
+    const [a, b] = cellPositions() as [number, number]
+    selectCells(a, b)
+    expect(state()).toEqual({ merge: true, split: false })
+    click(menuItem(openMenu('Table'), 'Merge cells'))
+    await tick()
+    expect(firstRow().length).toBe(2)
+    expect(firstRow()[0]!.attrs?.colspan).toBe(2)
+
+    // The caret in the merged cell: split is on, merge is off.
+    editor.tiptap.commands.setTextSelection(cellPositions()[0]! + 2)
+    expect(state()).toEqual({ merge: false, split: true })
+    click(menuItem(openMenu('Table'), 'Split cell'))
+    await tick()
+    expect(firstRow().length).toBe(3)
+    expect(firstRow().every((cell) => (cell.attrs?.colspan ?? 1) === 1)).toBe(true)
   })
 
   it('disables the new controls until the person has focused the text, and in view mode', async () => {

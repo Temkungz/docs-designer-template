@@ -432,11 +432,12 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | (none) | `rulerOptions` | Your own texts for the ruler tooltips and accessible names, and the indent marker behaviour: `{ labels, indentLabels, indentGuide, indentValueInput, formatIndentValue }` (section 10). |
 | `ruler-indent="false"` | `rulerIndent` (default `true`) | The two paragraph indent markers (first line, whole paragraph) on the ruler above the page. On by default; `ruler-indent="false"` leaves them out. |
 | `tab-key="tab\|focus"` | `tabKey` (`'tab' \| 'focus'`) | What the Tab key does in the page. `tab` (default, like Word): Tab inserts a tab stop (in a list it indents the item, in a table it moves to the next cell). `focus`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, **Escape then Tab** (or Shift+Tab) leaves the editor, so a keyboard user is never trapped (WCAG 2.1.2). Changing it rebuilds the editor from its content. |
+| `editor-label="..."` | `editorLabel` | The accessible name of the page, announced by screen readers. Default `Document editor`. Changing it rebuilds the editor from its content. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 
 Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
-Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout), `pageschange` (`detail` = the page count), `ready`.
+Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `pageschange` (`detail` = the page count), `ready`.
 
 Lifecycle: removing the element from the DOM destroys the editor (no leaked listeners or `<style>`); putting it back creates a new editor from the latest content.
 
@@ -452,7 +453,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
@@ -463,6 +464,8 @@ import { createDocumentEditor } from 'docs-designer-template'
 const ed = createDocumentEditor({ element: document.getElementById('app'), value: null, onChange: (v) => console.log(v) })
 // ed.getValue() / ed.setValue() / ed.setLayout() / ed.destroy() ...
 ```
+
+Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey` and `editorLabel` (the accessible name of the page); the full list is the type `DocumentEditorOptions`.
 
 ---
 
@@ -516,7 +519,12 @@ element.rulerOptions = {                       // React: <DocsDesigner ruler rul
 
 **Margin handle colours.** The margin handles are thin lines (2px) in grey. Change them with CSS on the ruler or any parent: `--ddt-ruler-handle` (colour), `--ddt-ruler-handle-active` (while hovered or dragged) and `--ddt-ruler-handle-width` (thickness). For example `--ddt-ruler-handle: #3b82f6; --ddt-ruler-handle-width: 4px;` gives a thicker blue handle.
 
-**Indent markers.** The ruler above the page has two paragraph indent markers, one in each row so they never overlap and each is easy to grab: the **top** marker (pointing down) moves only the first line, the **bottom** marker (pointing up) moves the whole paragraph, every line together. To make a hanging indent (a number or a dash that sticks out, with the lines under it lined up), drag the top marker to the left of the bottom one: there is no separate marker for it. They stand at the indent of the paragraph the caret is in (of the first paragraph, when several are selected) and follow the caret. Drag a marker, or focus it (Tab) and press the arrow keys (1 mm; Shift: 5 mm; while dragging, Alt snaps to 0.1 mm instead of 0.5 mm). Escape cancels a drag. The paragraph changes when you let go, as one undo step; a selection of several paragraphs gets the same indent on all of them. The two indent buttons of the toolbar change the same numbers, so the markers follow them.
+**Selected table cells.** Cells selected by dragging across them, by Shift+click or with Shift+arrow keys are shaded with the browser's own selection colour at 30 % opacity (not printed). Change the colour with CSS on the editor or any parent: `--ddt-cell-selection`, for example `--ddt-cell-selection: rgba(255, 200, 0, .35);`. Merge cells in the table menu needs two or more selected cells.
+
+**Heading sizes.** H1 to H6 are 1.6, 1.35, 1.15, 1.1, 1.05 and 1 times the body size. Change any of them with CSS on the editor or any parent: `--ddt-h1-size` ... `--ddt-h6-size`, for example `--ddt-h4-size: 1.2em;`.
+
+**Indent markers.** The ruler above the page has two paragraph indent markers, one in each row so they never overlap and each is easy to grab: the **top** marker (pointing down) moves only the first line, the **bottom** marker (pointing up) moves the whole paragraph, every line together. To make a hanging indent (a number or a dash that sticks out, with the lines under it lined up), drag the top marker to the left of the bottom one: there is no separate marker for it. They stand at the indent of the paragraph the caret is in (of the first paragraph, when several are selected) and follow the caret. Drag a marker, or focus it (Tab) and press the arrow keys (1 mm; Shift: 5 mm; while dragging, Alt snaps to 0.1 mm instead of 0.5 mm). Escape cancels a drag. The paragraph changes when you let go, as one undo step; a selection of several paragraphs gets the same indent on all of them. The two indent buttons of the toolbar change the same numbers, so the markers follow them. The markers are hidden while the caret is in a list, a block quote or a table cell, because those blocks have an indent of their own.
+The markers, the indent buttons and `setParagraphIndent()` share one limit: no line starts left of the left margin or closer than 10 mm to the right margin. A value outside it is adjusted.
 They are on by default; `ruler-indent="false"` (React: `rulerIndent={false}`) leaves them out. Read or set the indent in code with `getParagraphIndent()` and `setParagraphIndent({ leftMm, firstLineMm })` (negative `firstLineMm` = hanging indent). With `createRuler` on its own they are off; switch them on with `indent: true`, tell the ruler what to show with `ruler.setIndent({ leftMm, firstLineMm })` (`null` hides them) and listen with `onIndentChange(indent, final)` (many calls with `final === false` while dragging, one with `final === true` at the end; keyboard steps and typed distances are final at once). The vertical ruler has no markers. While the indent is 0 the markers stand on the left margin handle: grab the margin handle just beside them (about 5 px each side), or focus it and use the arrow keys.
 
 While you drag a marker you see where the text will go before you let go:
@@ -564,6 +572,7 @@ the padding, border, size limit and clipping of the boxes around it, so the page
 It is on by default. To switch it off and print the whole web page (the pages still break like on screen), set `print-only="false"` on the tag, `printOnly: false` in
 `createDocumentEditor`, or `printOnly={false}` on `<DocsDesigner>`. Then style the rest of the page yourself with `@media print { ... }`.
 If a page has several editors with this switch on, they all print, one after the other, and nothing else does.
+Give those editors the same page margins: each writes its own `@page` rule and the browser applies one of them to the whole printout, so with different margins the printed page count does not match the screen.
 It needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121 or newer); an older browser prints the whole web page.
 
 ---

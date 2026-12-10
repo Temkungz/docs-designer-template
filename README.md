@@ -111,7 +111,8 @@ The target is the latest stable version of each browser. Internet Explorer and o
 ## Known limits
 
 - Paper is A4 only (`setLayout({ size: 'Letter' })` is forced back to A4).
-- A table row taller than one page cannot be split; its text overflows into the gap between pages.
+- A table row taller than one page cannot be split; its text overflows into the gap between pages. The same holds for rows tied together by a merged cell that spans rows: they move to the next page as one block.
+- Several editors on one web page should use the same page margins. Each writes its own `@page` rule and the browser applies one of them to the whole printout, so with different margins the printed page count does not match the screen.
 - Font sizes of 150 pt and above (the API allows 400 pt) can put a page break in the wrong place.
 - Printing outputs only the A4 pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
 - Printed page counts match the screen in the automated test (headless Chromium) and in one real Print to PDF on macOS. Check a print of your own documents in your target browsers;

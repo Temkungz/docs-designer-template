@@ -18,7 +18,7 @@ import type { ThaiInputMode } from '../../spec/index.js'
 export { ParagraphAlignment, TEXT_ALIGNMENTS, normalizeTextAlign, textAlignStyle, type TextAlignment } from './paragraphAlignment.js'
 export { FontSize, FONT_SIZE_MIN_PT, FONT_SIZE_MAX_PT, FONT_SIZE_PRESETS_PT, normalizeFontSizePt } from './fontSize.js'
 export { TextStyleExtras, normalizeColor, normalizeFontFamily } from './textStyle.js'
-export { TabStop, ParagraphIndent, INDENT_STEP_MM, INDENT_MAX_MM, TAB_WIDTH_EM, type TabKeyMode, type TabStopOptions } from './tabStops.js'
+export { TabStop, ParagraphIndent, INDENT_STEP_MM, INDENT_MAX_MM, TAB_WIDTH_EM, type TabKeyMode, type TabStopOptions, type ParagraphIndentOptions } from './tabStops.js'
 export { ParaId, assignParaIds, planParaIds, deriveParaId, type ParaIdBlock } from './paraId.js'
 export { UnknownBlock, UnknownInline } from './unknown.js'
 export { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
@@ -33,6 +33,8 @@ export interface CreateExtensionsOptions {
   thaiInputCheck?: false | ThaiInputMode | Partial<ThaiInputCheckOptions>
   /** What the Tab key does: `'tab'` (default) inserts a tab stop, `'focus'` moves the focus out. Escape then Tab always leaves. */
   tabKey?: TabKeyMode
+  /** Width of the text area in mm, read each time an indent command runs. Without it the only indent limit is `INDENT_MAX_MM`. */
+  contentWidthMm?: () => number
 }
 
 /** The complete, ordered list of Tiptap extensions that define the document schema and behaviour. */
@@ -49,7 +51,7 @@ export function createExtensions(options: CreateExtensionsOptions = {}): AnyExte
     FontSize,
     TextStyleExtras,
     TabStop.configure({ tabKey: options.tabKey ?? 'tab' }),
-    ParagraphIndent,
+    options.contentWidthMm ? ParagraphIndent.configure({ contentWidthMm: options.contentWidthMm }) : ParagraphIndent,
     ParaId,
     UnknownBlock,
     UnknownInline,

@@ -77,6 +77,53 @@ await check('<docs-designer-template ruler> written BEFORE the script still show
   assert.deepEqual(shown, { before: false, after: true })
 })
 
+await check('a merged cell that spans rows is never cut by a page break: the rows it covers stay together (B15)', async () => {
+  // A table (header row, one row whose first cell spans two rows, one more row) placed after `lines` short paragraphs. Sweeping `lines`
+  // moves the page edge through the table, so some value puts the edge between the two rows the merged cell covers.
+  const cell = (text, attrs = {}) => ({ type: 'tableCell', attrs, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+  const table = {
+    type: 'table',
+    content: [
+      { type: 'tableRow', content: ['A', 'B', 'C'].map((t) => ({ ...cell(t), type: 'tableHeader' })) },
+      { type: 'tableRow', content: [cell('merged', { rowspan: 2 }), cell('b1'), cell('c1')] },
+      { type: 'tableRow', content: [cell('b2'), cell('c2')] },
+    ],
+  }
+  let cutInside = 0
+  let tablesSplitByAPageBreak = 0
+  for (let lines = 28; lines <= 40; lines++) {
+    const doc = makeDoc([...Array.from({ length: lines }, (_, i) => `line ${i + 1}`), table, 'after'])
+    await page.evaluate((doc) => {
+      window.ed?.destroy()
+      window.ed = DDT.createDocumentEditor({ element: document.getElementById('app'), value: doc })
+    }, doc)
+    await settle()
+    const seen = await page.evaluate(() => {
+      const spacers = [...document.querySelectorAll('.ProseMirror table .ddt-pagebreak')]
+      const spans = [...document.querySelectorAll('.ProseMirror table td[rowspan], .ProseMirror table th[rowspan]')]
+      const cut = spacers.filter((sp) => {
+        const s = sp.getBoundingClientRect()
+        return spans.some((c) => {
+          const r = c.getBoundingClientRect()
+          return s.top > r.top + 1 && s.top < r.bottom - 1
+        })
+      }).length
+      // Every real row must start at the left edge of the table or right after the merged cell, never shifted into its column.
+      const rows = [...document.querySelectorAll('.ProseMirror table tr:not(.ddt-pagebreak)')]
+      const lefts = rows.map((r) => [...r.children].map((c) => Math.round(c.getBoundingClientRect().left)))
+      const third = lefts[2]
+      return { cut, spacers: spacers.length, lefts: third, secondRowLeft: lefts[1] }
+    })
+    cutInside += seen.cut
+    if (seen.spacers) tablesSplitByAPageBreak++
+    // Row 3 has two cells: they sit in the 2nd and 3rd column, i.e. where row 2's 2nd and 3rd cells sit.
+    assert.deepEqual(seen.lefts, seen.secondRowLeft.slice(1), `lines=${lines}: the last row is shifted`)
+  }
+  assert.equal(cutInside, 0, 'a page break was drawn inside the merged cell')
+  assert.ok(tablesSplitByAPageBreak > 0, 'the sweep never put a page break in the table, so it proved nothing')
+  await page.evaluate(() => window.ed.destroy())
+})
+
 await check('no page errors', async () => {
   assert.deepEqual(errors, [])
 })

@@ -92,7 +92,8 @@ function createDropdown(
     if (items.length === 0) return
     event.preventDefault()
     const at = items.indexOf(doc.activeElement as HTMLButtonElement)
-    const next = event.key === 'ArrowDown' ? (at + 1) % items.length : (at - 1 + items.length) % items.length
+    // With nothing focused yet (`at` = -1), ArrowDown starts at the first entry and ArrowUp at the last.
+    const next = event.key === 'ArrowDown' ? (at + 1) % items.length : at <= 0 ? items.length - 1 : at - 1
     items[next]?.focus()
   }
 
@@ -169,7 +170,17 @@ function createDropdown(
     doc.removeEventListener('keydown', onKey, true)
   }
 
-  trigger.addEventListener('click', () => (isOpen ? close() : open()))
+  trigger.addEventListener('click', (event) => {
+    if (isOpen) return close()
+    open()
+    // Opened with the keyboard (Enter or Space report no click count): the focus goes into the menu.
+    if (event.detail === 0) panel.querySelector<HTMLButtonElement>('.ddt-tb-item:not(:disabled)')?.focus()
+  })
+  // Tabbing out closes the menu. Without a `relatedTarget` the focus did not go to another control (a click on the panel itself, or
+  // the panel replacing its content), so the menu stays; clicks outside are handled by `onOutside`.
+  root.addEventListener('focusout', (event) => {
+    if (event.relatedTarget && !root.contains(event.relatedTarget as Node)) close()
+  })
   return { root, trigger, close, destroy: close }
 }
 
@@ -187,8 +198,11 @@ function describeMargins(m: PageMarginsMm): string {
   return `${m.top} / ${m.right} / ${m.bottom} / ${m.left}`
 }
 
-/** A labelled number field for the "Custom" form of a menu. The editor is updated while typing, values are clamped by the editor. */
-function numberField(doc: Document, label: string, value: number, min: number, max: number, step: number, onValue: (value: number) => void): HTMLElement {
+/**
+ * A labelled number field for the "Custom" form of a menu. The editor is updated while typing, values are clamped to `min` / `max`;
+ * `read` gives the value in use, which the field shows again after Enter or when it is left.
+ */
+function numberField(doc: Document, label: string, read: () => number, min: number, max: number, step: number, onValue: (value: number) => void): HTMLElement {
   const row = doc.createElement('label')
   row.className = 'ddt-tb-field'
   const caption = doc.createElement('span')
@@ -198,7 +212,12 @@ function numberField(doc: Document, label: string, value: number, min: number, m
   input.min = String(min)
   input.max = String(max)
   input.step = String(step)
-  input.value = String(value)
+  const showValueInUse = (): void => {
+    input.value = String(read())
+  }
+  showValueInUse()
+  input.addEventListener('change', showValueInUse)
+  input.addEventListener('blur', showValueInUse)
   input.addEventListener('input', () => {
     const next = Number(input.value)
     if (input.value !== '' && Number.isFinite(next)) onValue(Math.min(max, Math.max(min, next)))
@@ -727,7 +746,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
               checked: !isPreset,
               fill: (panel) =>
                 panel.appendChild(
-                  numberField(doc, labels.customLineSpacing, editor.getLayout().lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, 0.05, (value) => editor.setLayout({ lineHeight: value })),
+                  numberField(doc, labels.customLineSpacing, () => editor.getLayout().lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, 0.05, (value) => editor.setLayout({ lineHeight: value })),
                 ),
             })
             return out
@@ -769,7 +788,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
                 ]
                 for (const [side, label] of sides) {
                   panel.appendChild(
-                    numberField(doc, label, editor.getLayout().marginsMm[side], PAGE_MARGIN_MIN_MM, PAGE_MARGIN_MAX_MM, 0.5, (value) => editor.setLayout({ marginsMm: { ...editor.getLayout().marginsMm, [side]: value } })),
+                    numberField(doc, label, () => editor.getLayout().marginsMm[side], PAGE_MARGIN_MIN_MM, PAGE_MARGIN_MAX_MM, 0.5, (value) => editor.setLayout({ marginsMm: { ...editor.getLayout().marginsMm, [side]: value } })),
                   )
                 }
               },

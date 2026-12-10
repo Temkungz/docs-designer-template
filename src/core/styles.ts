@@ -20,16 +20,21 @@ export const BASE_CSS = `
 .ddt-pagecard{position:absolute;left:0;right:0;background:#fff;box-shadow:0 10px 28px rgba(15,23,42,.14)}
 .ddt-host{position:relative;z-index:1}
 .ddt-host .ProseMirror{outline:none;color:#111;background:transparent;font-family:'TH Sarabun New','THSarabunNew','Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif;font-size:16pt;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;font-variant-ligatures:none;-webkit-font-smoothing:antialiased}
-.ddt-host .ProseMirror p,.ddt-host .ProseMirror h1,.ddt-host .ProseMirror h2,.ddt-host .ProseMirror h3,.ddt-host .ProseMirror li{margin:0}
+.ddt-host .ProseMirror p,.ddt-host .ProseMirror h1,.ddt-host .ProseMirror h2,.ddt-host .ProseMirror h3,.ddt-host .ProseMirror h4,.ddt-host .ProseMirror h5,.ddt-host .ProseMirror h6,.ddt-host .ProseMirror li{margin:0}
 .ddt-host .ProseMirror p{min-height:1em}
 .ddt-host .ProseMirror p+p{margin-top:0}
-.ddt-host .ProseMirror h1{font-size:1.6em;font-weight:700}
-.ddt-host .ProseMirror h2{font-size:1.35em;font-weight:700}
-.ddt-host .ProseMirror h3{font-size:1.15em;font-weight:700}
+.ddt-host .ProseMirror h1{font-size:var(--ddt-h1-size,1.6em);font-weight:700}
+.ddt-host .ProseMirror h2{font-size:var(--ddt-h2-size,1.35em);font-weight:700}
+.ddt-host .ProseMirror h3{font-size:var(--ddt-h3-size,1.15em);font-weight:700}
+.ddt-host .ProseMirror h4{font-size:var(--ddt-h4-size,1.1em);font-weight:700}
+.ddt-host .ProseMirror h5{font-size:var(--ddt-h5-size,1.05em);font-weight:700}
+.ddt-host .ProseMirror h6{font-size:var(--ddt-h6-size,1em);font-weight:700}
 .ddt-host .ProseMirror ul,.ddt-host .ProseMirror ol{margin:0;padding-left:1.6em}
 .ddt-host .ProseMirror table{border-collapse:collapse;width:100%;table-layout:fixed}
 .ddt-host .ProseMirror td,.ddt-host .ProseMirror th{border:1px solid #444;padding:2px 6px;vertical-align:top}
 .ddt-host .ProseMirror th{font-weight:700;background:#f3f4f6}
+.ddt-host .ProseMirror .selectedCell{position:relative}
+.ddt-host .ProseMirror .selectedCell::after{content:'';position:absolute;inset:0;background:var(--ddt-cell-selection,color-mix(in srgb,Highlight 30%,transparent));pointer-events:none}
 .ddt-host .ProseMirror blockquote{margin:0;padding-left:12px;border-left:3px solid #bbb}
 .ddt-host .ProseMirror [data-unknown-type]{display:inline-block;padding:0 4px;border:1px dashed #999;border-radius:3px;color:#666;font-size:.7em}
 .ddt-pagebreak{display:block;margin:0;padding:0;border:0;pointer-events:none;user-select:none;-webkit-user-select:none}
@@ -43,6 +48,7 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 .ddt-host .ProseMirror{padding:0!important;min-height:0!important}
 .ddt-pagebreak,.ddt-pb-fill{display:block!important;width:auto!important;height:0!important;break-after:page;page-break-after:always}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
+.ddt-host .ProseMirror .selectedCell::after{display:none}
 .ddt-cards,.ddt-pagenum{display:none}
 }
 ${PRINT_ONLY_CSS}

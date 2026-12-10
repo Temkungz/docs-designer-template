@@ -191,6 +191,60 @@ await check('the table menu inserts a table and edits the one in the sample', as
   assert.equal(await tables(), before)
 })
 
+await check('table cells: dragging or Shift+clicking selects them (drawn highlighted), Merge cells joins them, Split cell undoes it', async () => {
+  const cell = (i) => page.locator('#editor .ProseMirror tr:not(.ddt-pagebreak) > :is(td, th)').nth(i)
+  const tableMenu = async () => {
+    await page.click(btn('Table'))
+    const on = async (name) => !(await page.isDisabled(`.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("${name}")`))
+    const out = { merge: await on('Merge cells'), split: await on('Split cell') }
+    await page.keyboard.press('Escape')
+    return out
+  }
+  const selected = () => page.locator('#editor .ProseMirror .selectedCell').count()
+  const merged = async () => (json(await value()).match(/"colspan":2/g) ?? []).length
+  await cell(0).scrollIntoViewIfNeeded()
+  // One cell: nothing to merge, nothing merged to split.
+  await cell(0).click()
+  assert.deepEqual(await tableMenu(), { merge: false, split: false })
+  // Drag from one cell into the next, the way text is selected.
+  const a = await cell(0).boundingBox()
+  const b = await cell(1).boundingBox()
+  await page.mouse.move(a.x + 10, a.y + a.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 })
+  await page.mouse.up()
+  await settle()
+  assert.equal(await selected(), 2, 'both cells are selected')
+  const shade = await page.evaluate(() => {
+    const cs = getComputedStyle(document.querySelector('#editor .ProseMirror .selectedCell'), '::after')
+    return { content: cs.content, background: cs.backgroundColor }
+  })
+  assert.notEqual(shade.content, 'none', 'the selected cell draws a highlight')
+  assert.notEqual(shade.background, 'rgba(0, 0, 0, 0)', 'the highlight has a colour')
+  // The colour can be changed with the CSS property --ddt-cell-selection.
+  const custom = await page.evaluate(() => {
+    const host = document.getElementById('editor')
+    host.style.setProperty('--ddt-cell-selection', 'rgb(255, 0, 0)')
+    const colour = getComputedStyle(document.querySelector('#editor .ProseMirror .selectedCell'), '::after').backgroundColor
+    host.style.removeProperty('--ddt-cell-selection')
+    return colour
+  })
+  assert.equal(custom, 'rgb(255, 0, 0)')
+  assert.deepEqual(await tableMenu(), { merge: true, split: false })
+  // Shift+click makes the same selection.
+  await cell(0).click()
+  await cell(1).click({ modifiers: ['Shift'] })
+  await settle()
+  assert.equal(await selected(), 2, 'Shift+click selects the cells too')
+  const before = await merged()
+  await pick('Table', 'Merge cells')
+  assert.equal(await merged(), before + 1)
+  await cell(0).click()
+  assert.deepEqual(await tableMenu(), { merge: false, split: true })
+  await pick('Table', 'Split cell')
+  assert.equal(await merged(), before)
+})
+
 await check('font family and font size menus write into the document', async () => {
   await page.click('.ProseMirror p:last-child')
   await page.keyboard.press('Control+End')

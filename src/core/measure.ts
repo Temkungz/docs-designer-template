@@ -139,24 +139,37 @@ export function measureDocument(view: EditorView, originY: number, scale = 1): M
       return
     }
     if (name === 'table') {
+      // A cell with rowspan > 1 ties the rows it covers together: a page break between two of them would put the
+      // spacer row inside the cell (the rows below shift one column left). Such rows form ONE unit, so the break
+      // can only come before a row that no cell above reaches into.
+      let pending: number[] = []
+      const groups: { pos: number; node: PMNode; el: HTMLElement; top: number; bottom: number }[] = []
       node.forEach((row, offset) => {
         const rowPos = pos + 1 + offset
         const el = view.nodeDOM(rowPos) as HTMLElement | null
         if (!el || !(el instanceof HTMLElement)) return
         const r = el.getBoundingClientRect()
+        const covered = pending.some((n) => n > 0)
+        const next = pending.map((n) => Math.max(0, n - 1))
+        let col = 0
+        row.forEach((cell) => {
+          while ((pending[col] ?? 0) > 0) col++
+          const span = (cell.attrs.colspan as number | undefined) ?? 1
+          const rows = (cell.attrs.rowspan as number | undefined) ?? 1
+          for (let k = 0; k < span; k++) next[col + k] = Math.max(next[col + k] ?? 0, rows - 1)
+          col += span
+        })
+        pending = next
+        const last = groups[groups.length - 1]
+        if (covered && last) last.bottom = r.bottom
+        else groups.push({ pos: rowPos, node: row, el, top: r.top, bottom: r.bottom })
+      })
+      for (const g of groups) {
         addBlock(
-          {
-            blockPos: rowPos,
-            node: row,
-            el,
-            kind: 'row',
-            lineTops: [r.top],
-            lineBottoms: [r.bottom],
-            columns: countColumns(row),
-          },
+          { blockPos: g.pos, node: g.node, el: g.el, kind: 'row', lineTops: [g.top], lineBottoms: [g.bottom], columns: countColumns(g.node) },
           false,
         )
-      })
+      }
       return
     }
     // Any other block (image, rule, opaque node, ...) is atomic.

@@ -39,6 +39,8 @@ export interface DocsDesignerProps {
    * always leaves it. Changing it rebuilds the editor from its current content.
    */
   tabKey?: TabKeyMode
+  /** Accessible name of the page for screen readers. Default `'Document editor'`. Changing it rebuilds the editor from its current content. */
+  editorLabel?: string
   /** Extra Tiptap extensions. Read when the editor is created only. */
   extensions?: AnyExtension[]
   /**
@@ -118,7 +120,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab' } = props
+  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', editorLabel } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const rulerHostRef = useRef<HTMLDivElement | null>(null)
@@ -141,12 +143,20 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   // The spell checking setting now (`setSpellcheck` changes it at run time); a rebuild of the editor keeps it.
   const spellcheckRef = useRef(props.spellcheck ?? false)
   const toolbarApiRef = useRef<{ update(): void } | null>(null)
+  const syncRulers = (): void => {
+    const editor = editorRef.current
+    if (editor) rulerRef.current?.setLayout(editor.getLayout())
+    sideRulerRef.current?.update()
+  }
 
   useImperativeHandle(
     ref,
     (): DocsDesignerHandle => ({
       getValue: () => editorRef.current?.getValue() ?? snapshotRef.current ?? propsRef.current.value ?? emptyDocument(propsRef.current.layout),
-      setValue: (value) => editorRef.current?.setValue(value),
+      setValue: (value) => {
+        editorRef.current?.setValue(value)
+        syncRulers()
+      },
       getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout({ ...(propsRef.current.value?.layout ?? {}), ...(propsRef.current.layout ?? {}) }),
       setLayout: (patch) => editorRef.current?.setLayout(patch),
       getPageCount: () => editorRef.current?.getPageCount() ?? 1,
@@ -204,14 +214,14 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       printOnly,
       thaiInputCheck,
       tabKey,
+      editorLabel,
       extensions: initial.extensions,
       onChange: (value) => {
         emittedRef.current = value
         propsRef.current.onChange?.(value)
       },
       onLayoutChange: (layout) => {
-        rulerRef.current?.setLayout(editor.getLayout())
-        sideRulerRef.current?.update()
+        syncRulers()
         propsRef.current.onLayoutChange?.(layout)
       },
       onPagesChange: (count) => {
@@ -229,7 +239,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, printOnly, thaiInputCheck, tabKey])
+  }, [showPageNumbers, printOnly, thaiInputCheck, tabKey, editorLabel])
 
   const { value, layout, editable } = props
 
@@ -241,6 +251,8 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     if (deepEqual(value, editor.getValue())) return
     editor.setValue(value)
     if (layout) editor.setLayout(layout)
+    // setValue() reports no layout change, so the rulers are told here.
+    syncRulers()
     // Another document: the side ruler goes back to page 1.
     sideRulerRef.current?.reset()
   }, [value])
@@ -288,7 +300,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       toolbarApiRef.current = null
       toolbar.destroy()
     }
-  }, [wantToolbar, showPageNumbers, printOnly, thaiInputCheck, tabKey])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiInputCheck, tabKey, editorLabel])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
   const wantRuler = Boolean(props.ruler) && editableNow
@@ -330,7 +342,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiInputCheck, tabKey])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiInputCheck, tabKey, editorLabel])
 
   return createElement(
     Fragment,

@@ -96,6 +96,46 @@ describe('DocumentEditor.getParagraphIndent / setParagraphIndent', () => {
   })
 })
 
+describe('indent commands keep the paragraph on the page (B3, B4)', () => {
+  // A4 with 20 mm side margins: 170 mm of text, so an indent may reach 160 mm.
+  function setup(attrs?: Record<string, unknown>): DocumentEditor {
+    const page = document.createElement('div')
+    document.body.append(page)
+    const editor = createDocumentEditor({ element: page, value: doc([p('a', attrs)]) })
+    caretIn(editor, 0)
+    return editor
+  }
+
+  it('setParagraphIndent never starts a line left of the margin or past the text area', () => {
+    const editor = setup()
+    editor.setParagraphIndent({ leftMm: 0, firstLineMm: -50 })
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 0, firstLineMm: 0 })
+    editor.setParagraphIndent({ leftMm: 500, firstLineMm: 20 })
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 160, firstLineMm: 0 })
+    editor.tiptap.commands.setHangingIndent(500)
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 160, firstLineMm: -160 })
+    editor.destroy()
+  })
+
+  it('the limit follows the margins in use', () => {
+    const editor = setup()
+    editor.setLayout({ marginsMm: { top: 20, right: 60, bottom: 20, left: 60 } })
+    for (let i = 0; i < 20; i++) editor.tiptap.commands.increaseIndent()
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 80, firstLineMm: 0 })
+    editor.destroy()
+  })
+
+  it('increase stops where the first line reaches the limit, decrease where a hanging first line reaches the margin', () => {
+    const editor = setup({ indentFirstLineMm: 20 })
+    for (let i = 0; i < 20; i++) editor.tiptap.commands.increaseIndent()
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 140, firstLineMm: 20 })
+    editor.setParagraphIndent({ leftMm: 20, firstLineMm: -20 })
+    editor.tiptap.commands.decreaseIndent()
+    expect(editor.getParagraphIndent()).toEqual({ leftMm: 20, firstLineMm: -20 })
+    editor.destroy()
+  })
+})
+
 describe('createIndentRuler', () => {
   function setup(indent = true): { editor: DocumentEditor; host: HTMLElement; ruler: ReturnType<typeof createIndentRuler> } {
     const page = document.createElement('div')

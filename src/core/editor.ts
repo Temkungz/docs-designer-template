@@ -2,6 +2,8 @@ import { Editor } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import {
   PAGE_GAP_PX,
+  PAGE_SIZES_MM,
+  contentSizeMm,
   mmToPx,
   normalizeLayout,
   normalizeParagraphIndent,
@@ -24,9 +26,20 @@ let instanceCounter = 0
 const PAGE_NUMBER_BOTTOM_MM = 10
 const PAGE_NUMBER_LINE_PX = 16
 
-/** The attributes of the editable area that switch the browser's own spell checking (and auto-correct) on or off. */
-function spellcheckAttributes(on: boolean): Record<string, string> {
-  return on ? { spellcheck: 'true' } : { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }
+/** The accessible name of the page when the `editorLabel` option is not given. */
+const DEFAULT_EDITOR_LABEL = 'Document editor'
+
+/**
+ * All attributes of the editable area, as one object: Tiptap replaces them as a whole whenever an option changes (so `role`, which it
+ * only adds at creation, is repeated here). The last ones switch the browser's own spell checking (and auto-correct) on or off.
+ */
+function editorAttributes(label: string, spellcheck: boolean): Record<string, string> {
+  return {
+    role: 'textbox',
+    'aria-label': label,
+    'aria-multiline': 'true',
+    ...(spellcheck ? { spellcheck: 'true' } : { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
+  }
 }
 
 function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }): PageLayout {
@@ -49,6 +62,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   let showPageNumbers = options.showPageNumbers ?? false
   let spellcheck = options.spellcheck ?? false
   const printOnly = options.printOnly ?? true
+  const editorLabel = options.editorLabel?.trim() || DEFAULT_EDITOR_LABEL
   const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
 
@@ -124,7 +138,12 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const tiptap = new Editor({
     element: host,
     extensions: [
-      ...createExtensions({ extra: options.extensions ?? [], thaiInputCheck: options.thaiInputCheck, tabKey: options.tabKey }),
+      ...createExtensions({
+        extra: options.extensions ?? [],
+        thaiInputCheck: options.thaiInputCheck,
+        tabKey: options.tabKey,
+        contentWidthMm: () => contentSizeMm(layout.marginsMm, PAGE_SIZES_MM[layout.size]).width,
+      }),
       Pagination.configure({
         getMetrics: () => pageMetricsPx(layout),
         onPages: (count) => {
@@ -138,7 +157,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     content: contentToEditor(initial.content),
     editable: options.editable ?? true,
     editorProps: {
-      attributes: spellcheckAttributes(spellcheck),
+      attributes: editorAttributes(editorLabel, spellcheck),
     },
     onUpdate: () => {
       if (!destroyed) options.onChange?.(getValue())
@@ -178,11 +197,13 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     },
     getLayout: () => ({ ...layout, marginsMm: { ...layout.marginsMm } }),
     setLayout(patch) {
+      // Both sides come from normalizeLayout(), so equal layouts serialise equally.
+      const before = JSON.stringify(layout)
       layout = mergeLayout(layout, patch)
       applyLayout()
       requestRelayout(tiptap.view)
       getPaginationController(tiptap.view)?.flush()
-      options.onLayoutChange?.({ ...layout, marginsMm: { ...layout.marginsMm } })
+      if (JSON.stringify(layout) !== before) options.onLayoutChange?.({ ...layout, marginsMm: { ...layout.marginsMm } })
     },
     getPageCount: () => pageCount,
     getShowPageNumbers: () => showPageNumbers,
@@ -200,7 +221,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       if (next === spellcheck) return
       spellcheck = next
       // ProseMirror writes the new attributes to the editable area; the browser starts or stops its checker by itself.
-      tiptap.setOptions({ editorProps: { ...tiptap.options.editorProps, attributes: spellcheckAttributes(next) } })
+      tiptap.setOptions({ editorProps: { ...tiptap.options.editorProps, attributes: editorAttributes(editorLabel, next) } })
       options.onSpellcheckChange?.(next)
     },
     getParagraphIndent() {

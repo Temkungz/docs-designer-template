@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-09 18:35 (Asia/Bangkok) - matches version 0.9.2_
+_Last edited: 2026-12-10 19:30 (Asia/Bangkok) - matches version 0.11.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -16,13 +16,15 @@ How to read the tables:
 
 | Feature | Source | Button | Without a button | Demo | Tests |
 | --- | --- | --- | --- | --- | --- |
-| A4 page, margins, line height (`layout`) | ours | margins and line spacing menus | `setLayout()`, `layout` attribute | yes | unit + browser |
+| A4 page, margins, line height (`layout`) | ours | margins and line spacing menus | `setLayout()`, `layout` attribute; the `layoutchange` event fires only when the layout really changes | yes | unit + browser |
 | Automatic page breaks (widow/orphan control, keep headings with the next line, table rows move as a unit, breaks inside long paragraphs) | ours | - | automatic | yes | unit + browser |
 | Page numbers `n / N` (off by default; on / off at run time) | ours | yes (page with a number; follows the `show-page-numbers` attribute both ways) | `showPageNumbers` option / `show-page-numbers` attribute, `setShowPageNumbers()` | yes (switched on, with the button) | unit + browser |
-| Print only the A4 pages (Ctrl/Cmd+P) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
+| Print only the A4 pages (Ctrl/Cmd+P). Several editors on one web page need the same margins (one set of margins applies to the whole printout) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
 | View mode and edit mode | ours | eye / pencil switch | `setEditable()`, `mode` / `editable` attribute | yes | unit + browser |
 | Document JSON `doc@1`, unknown nodes kept unchanged | ours | - | `getValue()` / `setValue()`, `value` | yes (live JSON box) | unit |
 | Tab key mode and keyboard way out (Escape, then Tab) | ours | - | `tabKey` option (`tab` default, `focus`) / `tab-key` attribute; Escape then Tab always leaves the editor | yes ("Try it" list; press Esc, then Tab) | unit + browser |
+| Accessible name of the page for screen readers (`role="textbox"`, multiline) | ours | - | `editorLabel` option (default `Document editor`) / `editor-label` attribute | yes (the default name) | unit + browser |
+| Toolbar menus from the keyboard: Enter or Space opens a menu on its first entry, arrows move, Escape closes, Tab out closes | ours | - | automatic | yes | browser |
 | Thai input sequence check (WTT 2.0) | ours | - | `thaiInputCheck` option (`strict` default, `basic`, `false`) | yes | unit + browser |
 | Spell checking in the page (off by default; on / off at run time, from code only). The checking is done by the browser, not by this library. Known problem, planned after 1.0.0: Chrome checks no word of a paragraph that contains Thai text | ours (the switch) / browser (the checking) | no (removed in 0.5.0) | `spellcheck: true` option, `spell-check` attribute, `setSpellcheck()` | no | unit (the attribute of the editable area) |
 
@@ -43,13 +45,13 @@ How to read the tables:
 | --- | --- | --- | --- | --- | --- |
 | Align left, centre, right, Thai distribute (justify) | ours | yes | Ctrl/Cmd+Shift+L, E, R, J; `setTextAlign()` | yes | unit |
 | Line spacing | ours | yes (menu, custom value) | `setLayout({ lineHeight })` | yes | unit |
-| Tab character and paragraph indent (left, first line, hanging) | ours | indent buttons (left indent; in a list they move the item one level), and the two indent markers on the top ruler (see Rulers). Tab character: no | Tab / Shift+Tab, `insertTab()`, `increaseIndent()`, `setParagraphIndent()`, `getParagraphIndent()` | yes (an indented paragraph; click in it and look at the ruler) | commands + fixtures + unit + browser |
-| Headings H1-H6 | Tiptap | yes (text style menu: Paragraph, Heading 1-6) | Ctrl/Cmd+Alt+1..6, typing `# ` ... `###### `, `toggleHeading()` | yes (H1 and H2) | fixtures + unit + browser |
+| Tab character and paragraph indent (left, first line, hanging). Every line stays between the left margin and 10 mm before the right margin | ours | indent buttons (left indent; in a list they move the item one level), and the two indent markers on the top ruler (see Rulers). Tab character: no | Tab / Shift+Tab, `insertTab()`, `increaseIndent()`, `setParagraphIndent()`, `getParagraphIndent()` | yes (an indented paragraph; click in it and look at the ruler) | commands + fixtures + unit + browser |
+| Headings H1-H6, sizes 1.6, 1.35, 1.15, 1.1, 1.05 and 1 times the body size | Tiptap (sizes: ours) | yes (text style menu: Paragraph, Heading 1-6) | Ctrl/Cmd+Alt+1..6, typing `# ` ... `###### `, `toggleHeading()`; CSS `--ddt-h1-size` ... `--ddt-h6-size` | yes (H1-H6) | fixtures + unit + browser |
 | Bullet list and numbered list | Tiptap | yes (two buttons) | Ctrl/Cmd+Shift+8 and 7, typing `- ` or `1. `, Tab / Shift+Tab to change the level, `toggleBulletList()` | yes | fixtures + unit + browser |
 | Block quote | Tiptap | yes | Ctrl/Cmd+Shift+B, typing `> `, `toggleBlockquote()` | yes | fixtures + unit + browser |
 | Horizontal line | Tiptap | yes | typing `---`, `setHorizontalRule()` | yes | fixtures + unit + browser |
 | Line break inside a paragraph | Tiptap | no | Shift+Enter | no | document loading + browser (key press) |
-| Table (rows, columns, header row, merge cells) | Tiptap | yes (table menu), see "Tables" below | Tab / Shift+Tab between cells, the Tiptap table commands | yes | fixtures + commands + unit + browser |
+| Table (rows, columns, header row, merge cells) | Tiptap | yes (table menu), see "Tables" below | Tab / Shift+Tab between cells, the Tiptap table commands; CSS `--ddt-cell-selection` (colour of selected cells) | yes | fixtures + commands + unit + browser |
 | Undo and redo | Tiptap | yes | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y | yes | unit + browser |
 
 ## Rulers
@@ -58,7 +60,7 @@ How to read the tables:
 | --- | --- | --- | --- | --- | --- |
 | Horizontal and vertical ruler, drag the margin handles (mouse, touch, keyboard), units cm / mm / in / pt. The handles are thin grey lines on the grey margin zones | ours | - | `ruler`, `ruler-unit`, `ruler-parts` attributes, `createRuler()`; CSS `--ddt-ruler-handle`, `--ddt-ruler-handle-active`, `--ddt-ruler-handle-width` | yes | unit + browser |
 | Hover tooltips with the name of every margin handle and indent marker; every text can be replaced | ours | - | on with `ruler`; `rulerOptions` property / prop, `createRuler({ labels, indentLabels })` | yes (rest the pointer on a handle) | unit + browser |
-| Paragraph indent markers on the top ruler, in two rows that never overlap: first line (top) and whole paragraph (bottom). Click in a paragraph and the markers show its indent; drag one (or focus it and use the arrow keys, Shift = 5 mm), and the paragraph changes in one undo step. Drag the top marker left of the bottom one for a hanging indent | ours | - | on by default with `ruler`; `ruler-indent="false"` / `rulerIndent={false}` leaves them out; `createRuler({ indent: true, onIndentChange })` and `setIndent()` on a ruler of your own | yes | unit + browser |
+| Paragraph indent markers on the top ruler, in two rows that never overlap: first line (top) and whole paragraph (bottom). Click in a paragraph and the markers show its indent; drag one (or focus it and use the arrow keys, Shift = 5 mm), and the paragraph changes in one undo step. Drag the top marker left of the bottom one for a hanging indent. The markers are hidden in lists, block quotes and table cells, which have an indent of their own | ours | - | on by default with `ruler`; `ruler-indent="false"` / `rulerIndent={false}` leaves them out; `createRuler({ indent: true, onIndentChange })` and `setIndent()` on a ruler of your own | yes | unit + browser |
 | While an indent marker is dragged: a dashed guide line runs from it down the page, and a label shows its name and distance in the unit of the ruler (for example `First line indent 1.25 cm`) | ours | - | on with the markers; `rulerOptions.indentGuide: false` switches the line off; `rulerOptions.formatIndentValue` and `indentLabels` change the label text; CSS `--ddt-ruler-guide`; `createRuler({ indentGuide, guideArea, formatIndentValue })` | yes | unit + browser |
 | Type an exact indent: click a marker without dragging (or press Enter on a focused marker), type the distance (`1.25`, `1,25`, `12 mm`, `0.5"`) and press Enter; Escape or a click elsewhere cancels | ours | - | on with the markers; `rulerOptions.indentValueInput: false` switches it off; `createRuler({ indentValueInput })`; `parseIndentValue()` and `formatIndentValue()` | yes | unit + browser |
 
@@ -107,6 +109,8 @@ The list is `DEFAULT_SHORTCUTS` (exported, with `shortcutLabel(id)`, `formatShor
 The table button opens a menu: **Insert table (3 x 3)** (with a header row), then, while the caret is in a table, **Add row below**, **Add column to the right**, **Delete row**, **Delete column**,
 **Merge cells**, **Split cell**, **Header row on / off** and **Delete table**. An entry that does not apply is greyed out (for example everything but "Insert" outside a table).
 
+**Merge cells** needs two or more cells selected first, so with the caret in one cell it is greyed out. Select cells by dragging across them like normal text, by clicking one cell and Shift+clicking another (a rectangle of cells), or with Shift+arrow keys from the end of a cell's text; the selected cells are drawn in the browser's own selection colour (change it with the CSS property `--ddt-cell-selection`). **Split cell** only undoes a merge: it is available when the caret is in a merged cell, and greyed out in a normal cell (it does not cut a normal cell into several, as Word does). A merged cell that would be cut by a page break moves with all the rows it covers to the next page.
+
 Inside a table: Tab moves to the next cell (and adds a row after the last cell), Shift+Tab goes back. Every other Tiptap table command (`addRowBefore`, `addColumnBefore`, `toggleHeaderColumn`, ...)
 is available through `editor.tiptap.commands` or `editor.tiptap.chain()`, so you can add a button of your own for it:
 
@@ -124,7 +128,7 @@ el.toolbarOptions = {
 }
 ```
 
-Known limit: a table row taller than one page cannot be split (see "Known limits" in the README).
+Known limit: a table row taller than one page cannot be split, and neither can rows tied together by a merged cell (see "Known limits" in the README).
 
 ## Not included
 

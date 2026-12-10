@@ -11,6 +11,56 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.11.0 - 2026-12-10
+
+The low-severity findings of the v0.8.0 test pass are fixed, together with the medium one about indents leaving the page (minor: new option `editorLabel`, new CSS properties for the heading sizes).
+
+### Added
+
+- Option `editorLabel` (element attribute `editor-label` / property `editorLabel`, React prop `editorLabel`): the accessible name of the page that screen readers announce. Default `Document editor`.
+- CSS custom properties `--ddt-h1-size` to `--ddt-h6-size`: the size of each heading level. Set them on the editor or any parent.
+- `createExtensions()` option `contentWidthMm` and the `ParagraphIndent` option of the same name: the width of the text area the indent commands keep paragraphs inside (`createDocumentEditor` passes it).
+
+### Changed
+
+- `increaseIndent()`, `decreaseIndent()` (the indent buttons), `setParagraphIndent()` and `setHangingIndent()` now keep every line between the left margin and 10 mm before the right margin, the same limit as the ruler's indent markers. A value outside it is adjusted: for example a first line of -50 mm on a paragraph without a left indent becomes 0. Indents already stored in a document are not rewritten when it is loaded.
+- `layoutchange` / `onLayoutChange` fires only when the layout is different afterwards, not for a `setLayout()` with the values already in use.
+- H4, H5 and H6 are 1.1, 1.05 and 1 times the body size (H1 to H3 are unchanged) and have no space above or below, like H1 to H3. A document with these headings can break into pages differently than before.
+- The ruler's indent markers are hidden while the caret is in a list, a block quote or a table cell.
+- Demo: the sample document shows headings 1 to 6, so every heading size can be seen.
+- Docs: `README.md`, `docs/FEATURES.md` and `docs/USAGE.md` say that several editors on one web page should use the same page margins, because only one editor's margins apply when the page is printed.
+- Docs: `docs/FEATURES.md` and `docs/USAGE.md` describe the heading size properties, the indent limit, where the indent markers are hidden, `editorLabel`, the menu keys and when `layoutchange` fires.
+- Tests: new `tests/browser/audit-low.spec.mjs`; unit tests for the indent limit, `editorLabel` and the React rulers.
+
+### Fixed
+
+- H5 and H6 were smaller than body text and H4 the same size, because only H1 to H3 were styled.
+- Increase indent could push a paragraph off the paper (up to 200 mm), and `setParagraphIndent()` accepted values that did the same.
+- In lists, block quotes and tables the indent markers stood beside the real start of the text, because the markers do not count the block's own indent.
+- Toolbar menus: ArrowUp with no entry focused went to the second to last entry; Enter or Space on a menu button now moves the focus into the menu; the menu now closes when Tab moves the focus out of it.
+- Toolbar "Custom" margins and line spacing: after Enter or leaving the field it shows the value in use, not the out-of-range number typed.
+- The editable area had no accessible name and no `aria-multiline`, and lost `role="textbox"` after switching to view mode and back (or changing spell checking).
+- React: the rulers now show the margins of a document loaded later through the `value` prop or `ref.setValue()`.
+
+## 0.10.0 - 2026-12-09
+
+Selected table cells are now drawn highlighted (and the colour can be changed), and a merged cell no longer breaks the table at a page edge (minor: new CSS property).
+
+### Added
+
+- CSS custom property `--ddt-cell-selection`: the colour drawn over table cells that are selected (drag across cells, Shift+click, Shift+arrow keys). Default: the browser's own selection colour (`Highlight`) at 30 % opacity, so it looks like normal text selection. Set it on the editor or any parent, for example `--ddt-cell-selection: rgba(255, 200, 0, .35)`. The shading is not printed.
+
+### Fixed
+
+- Table: cells selected by dragging across them, by Shift+click or by Shift+arrow keys were not drawn at all, so a drag looked as if nothing was selected and "Merge cells" looked impossible to use. They are now shaded (see Added). Cause: Tiptap's table extension only marks the selected cells with the class `selectedCell` and ships no style for it.
+- Table: merging cells that span a page break (a merged cell with `rowspan` over a row on the next page) put the page-break spacer inside the merged cell: the stored document was right, but on screen the rows below moved one column to the left and the merged cell stretched across the break. Rows that a merged cell ties together are now measured as one block, so the page break comes before the whole group (they move to the next page together). A group taller than one page cannot be split, like a row taller than one page.
+
+### Changed
+
+- Demo: the "Try it" list and the sample paragraph under the table tell how to select cells (drag across them like text, Shift+click, Shift+arrows) before "Merge cells", and that "Split cell" only undoes a merge.
+- Docs: `docs/FEATURES.md` ("Tables") explains when Merge cells and Split cell can be pressed and how to select cells; `docs/USAGE.md` documents `--ddt-cell-selection`; the known limit about table rows in `README.md` and `docs/FEATURES.md` covers merged cells.
+- Tests: a unit test of the table menu (merge needs a multi-cell selection, split only works on a merged cell); `tests/browser/element-demo.spec.mjs` drags and Shift+clicks cells in the demo, checks the highlight and its CSS property, merges and splits; `tests/browser/regressions.spec.mjs` sweeps a table with a merged cell across the page edge. Checked in Chromium and WebKit.
+
 ## 0.9.2 - 2026-12-09
 
 After select-all, the list and block quote toggles switch off again (patch: bug fix).

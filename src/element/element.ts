@@ -52,7 +52,8 @@ function parseJsonAttr(name: string, text: string | null): unknown {
  * `spell-check` (boolean, off by default; the browser's own spell checking and auto-correct in the page),
  * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the A4 pages), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `ruler-parts` (`both` (default) | `top` | `side`: which rulers `ruler` shows), `ruler-indent` (on by default; `ruler-indent="false"` hides the paragraph indent markers of the top ruler), `toolbar` (boolean),
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
- * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor).
+ * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
+ * `editor-label` (the accessible name of the page for screen readers, default `Document editor`).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
  */
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
@@ -75,7 +76,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -98,6 +99,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _printOnly = true
   private _thaiInputCheck: false | ThaiInputMode = 'strict'
   private _tabKey: TabKeyMode = 'tab'
+  private _editorLabel: string | null = null
   private _wantRuler = false
   private _rulerUnit: RulerUnit = 'cm'
   private _rulerParts: RulerParts = 'both'
@@ -195,6 +197,22 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const mode: TabKeyMode = next === 'focus' ? 'focus' : 'tab'
     if (mode === this._tabKey) return
     this._tabKey = mode
+    if (this._editor) {
+      this._pendingValue = this._editor.getValue()
+      this._pendingLayout = undefined
+      this._destroyEditor()
+      this._createEditor()
+    }
+  }
+
+  /** Accessible name of the page (attribute `editor-label`); `null` = the default. Changing it rebuilds the editor from its content. */
+  get editorLabel(): string | null {
+    return this._editorLabel
+  }
+  set editorLabel(next: string | null | undefined) {
+    const label = next ?? null
+    if (label === this._editorLabel) return
+    this._editorLabel = label
     if (this._editor) {
       this._pendingValue = this._editor.getValue()
       this._pendingLayout = undefined
@@ -402,6 +420,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('printOnly')
     this._upgradeProperty('thaiInputCheck')
     this._upgradeProperty('tabKey')
+    this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
     this._upgradeProperty('rulerIndent')
@@ -454,6 +473,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'tab-key':
         this.tabKey = next === 'focus' ? 'focus' : 'tab'
+        break
+      case 'editor-label':
+        this.editorLabel = next
         break
       case 'ruler-unit':
         this.rulerUnit = normalizeRulerUnit(next)
@@ -568,6 +590,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       printOnly: this._printOnly,
       thaiInputCheck: this._thaiInputCheck,
       tabKey: this._tabKey,
+      editorLabel: this._editorLabel ?? undefined,
       onChange: (value) => this._emit('change', value),
       onLayoutChange: (layout) => {
         this._syncRuler()

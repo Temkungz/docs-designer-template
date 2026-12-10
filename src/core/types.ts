@@ -40,6 +40,8 @@ export interface DocumentEditorOptions {
    * and then Tab (or Shift+Tab) leaves the editor, so the keyboard is never trapped.
    */
   tabKey?: TabKeyMode
+  /** Accessible name of the page (`aria-label` of the editable area), read by screen readers. Default `'Document editor'`. */
+  editorLabel?: string
   onChange?: (value: DocumentJson) => void
   onLayoutChange?: (layout: PageLayout) => void
   onPagesChange?: (pageCount: number) => void
@@ -51,7 +53,7 @@ export interface DocumentEditor {
   /** Replaces the whole document (does NOT fire onChange). */
   setValue(value: DocumentJson): void
   getLayout(): PageLayout
-  /** Merges into the layout, re-paginates and fires onLayoutChange. */
+  /** Merges into the layout and re-paginates; fires onLayoutChange when the layout is different afterwards. */
   setLayout(patch: Partial<PageLayout>): void
   getPageCount(): number
   /** Whether the page numbers are drawn (on screen and in print). */

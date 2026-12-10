@@ -364,6 +364,23 @@ export function normalizeParagraphIndent(value: Partial<ParagraphIndentMm> | nul
   return { leftMm: tidy(leftMm), firstLineMm: tidy(firstLineMm) }
 }
 
+/** The furthest an indent may reach (mm from the left margin) in a text area `contentWidthMm` wide. */
+export function maxIndentMm(contentWidthMm: number): number {
+  return Math.max(0, Math.min(MAX_INDENT_MM, contentWidthMm - MIN_INDENT_TEXT_MM))
+}
+
+/**
+ * Keeps a paragraph on the page: neither the first line nor the other lines start left of the left margin or past
+ * {@link maxIndentMm}. The distance between the first line and the other lines is kept where it fits.
+ */
+export function clampParagraphIndent(indent: Partial<ParagraphIndentMm> | null | undefined, contentWidthMm: number): ParagraphIndentMm {
+  const { leftMm, firstLineMm } = normalizeParagraphIndent(indent)
+  const limit = maxIndentMm(contentWidthMm)
+  const left = Math.min(limit, leftMm)
+  const firstAt = Math.min(limit, Math.max(0, left + firstLineMm))
+  return normalizeParagraphIndent({ leftMm: left, firstLineMm: firstAt - left })
+}
+
 export function paragraphIndentEqual(a: ParagraphIndentMm, b: ParagraphIndentMm): boolean {
   return a.leftMm === b.leftMm && a.firstLineMm === b.firstLineMm
 }
@@ -419,7 +436,7 @@ export function resolveIndentMove(input: ResolveIndentMoveInput): ParagraphInden
   const { marker, deltaMm, contentWidthMm, stepMm = MARGIN_STEP_MM } = input
   const start = normalizeParagraphIndent(input.startMm)
   const delta = Number.isFinite(deltaMm) ? deltaMm : 0
-  const limit = Math.max(0, Math.min(MAX_INDENT_MM, contentWidthMm - MIN_INDENT_TEXT_MM))
+  const limit = maxIndentMm(contentWidthMm)
   const snap = (n: number): number => snapMm(n, stepMm)
   const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n))
   const firstStart = start.leftMm + start.firstLineMm

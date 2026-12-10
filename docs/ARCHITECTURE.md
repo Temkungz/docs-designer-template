@@ -1,5 +1,7 @@
 # Architecture
 
+_Last edited: 2026-12-10 19:32 (Asia/Bangkok)_
+
 Goal: a Word-like A4 page + ruler editor that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
 
@@ -46,6 +48,12 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
    hides every element that neither contains nor belongs to the editor, and resets the box styling of the elements that contain it.
 
 The decorations are not part of the document, so `getValue()` is never polluted by layout.
+
+## Paragraph indent limit
+
+One rule, in `src/spec/ruler.ts` (`maxIndentMm`, `clampParagraphIndent`): no line starts left of the left margin or closer than 10 mm to the right margin.
+The ruler's markers and the editor's indent commands both use it; `createDocumentEditor` tells the commands the current text width (`contentWidthMm`).
+It applies when an indent is changed, not when a document is loaded.
 
 ## Demos
 

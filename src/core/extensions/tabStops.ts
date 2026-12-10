@@ -1,7 +1,8 @@
 import { Extension, Node, mergeAttributes } from '@tiptap/core'
+import type { Node as PMNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { TEXT_BLOCK_TYPES, updateTextBlocks } from './blockAttrs.js'
-import { MAX_INDENT_MM } from '../../spec/index.js'
+import { MAX_INDENT_MM, clampParagraphIndent, resolveIndentMove, type ParagraphIndentMm } from '../../spec/index.js'
 import { clamp, parseCssLengthMm, round2 } from './css.js'
 
 /** Word's default tab / indent step is 0.5 inch. */
@@ -27,6 +28,24 @@ const tabEscapeKey = new PluginKey('ddtTabEscape')
 const normalizeIndent = (value: unknown, min: number): number | null => {
   const n = typeof value === 'number' ? value : Number.NaN
   return Number.isFinite(n) ? round2(clamp(n, min, INDENT_MAX_MM)) : null
+}
+
+const indentOf = (node: PMNode): ParagraphIndentMm => ({
+  leftMm: (node.attrs.indentLeftMm as number | null) ?? 0,
+  firstLineMm: (node.attrs.indentFirstLineMm as number | null) ?? 0,
+})
+
+const indentAttrs = (indent: ParagraphIndentMm): Record<string, unknown> => ({
+  indentLeftMm: indent.leftMm || null,
+  indentFirstLineMm: indent.firstLineMm || null,
+})
+
+export interface ParagraphIndentOptions {
+  /**
+   * Width of the text area (page width minus the side margins) in mm. The indent commands keep paragraphs inside it, like the ruler's
+   * indent markers do. `createDocumentEditor` passes the current page layout; on its own the only limit is `INDENT_MAX_MM`.
+   */
+  contentWidthMm: () => number
 }
 
 declare module '@tiptap/core' {
@@ -141,8 +160,12 @@ export const TabStop = Node.create<TabStopOptions>({
  * Left indent (`indentLeftMm`) and first-line indent (`indentFirstLineMm`, negative = hanging)
  * for paragraphs and headings, plus the commands the toolbar/ruler use to change them.
  */
-export const ParagraphIndent = Extension.create({
+export const ParagraphIndent = Extension.create<ParagraphIndentOptions>({
   name: 'paragraphIndent',
+
+  addOptions() {
+    return { contentWidthMm: () => Number.POSITIVE_INFINITY }
+  },
 
   addGlobalAttributes() {
     return [
@@ -177,6 +200,12 @@ export const ParagraphIndent = Extension.create({
   },
 
   addCommands() {
+    // The indent buttons move the whole paragraph by the same rule as the ruler's "left" marker.
+    const step = (node: PMNode, deltaMm: number): ParagraphIndentMm => {
+      const contentWidthMm = this.options.contentWidthMm()
+      const moved = resolveIndentMove({ marker: 'left', startMm: indentOf(node), deltaMm, contentWidthMm, stepMm: 0 })
+      return clampParagraphIndent(moved, contentWidthMm)
+    }
     return {
       insertTab:
         () =>
@@ -186,11 +215,16 @@ export const ParagraphIndent = Extension.create({
       setParagraphIndent:
         ({ leftMm, firstLineMm }) =>
         ({ tr, dispatch }) => {
-          const patch: Record<string, unknown> = {}
-          if (leftMm !== undefined) patch.indentLeftMm = normalizeIndent(leftMm, 0) || null
-          if (firstLineMm !== undefined) patch.indentFirstLineMm = normalizeIndent(firstLineMm, -INDENT_MAX_MM) || null
           const { from, to } = tr.selection
-          return updateTextBlocks(tr, from, to, () => (dispatch ? patch : null))
+          return updateTextBlocks(tr, from, to, (node) => {
+            if (!dispatch) return null
+            const current = indentOf(node)
+            const wanted = {
+              leftMm: leftMm === undefined ? current.leftMm : leftMm,
+              firstLineMm: firstLineMm === undefined ? current.firstLineMm : firstLineMm,
+            }
+            return indentAttrs(clampParagraphIndent(wanted, this.options.contentWidthMm()))
+          })
         },
 
       setHangingIndent:
@@ -204,20 +238,14 @@ export const ParagraphIndent = Extension.create({
         () =>
         ({ tr, dispatch }) => {
           const { from, to } = tr.selection
-          return updateTextBlocks(tr, from, to, (node) =>
-            dispatch ? { indentLeftMm: normalizeIndent(((node.attrs.indentLeftMm as number | null) ?? 0) + INDENT_STEP_MM, 0) } : null,
-          )
+          return updateTextBlocks(tr, from, to, (node) => (dispatch ? indentAttrs(step(node, INDENT_STEP_MM)) : null))
         },
 
       decreaseIndent:
         () =>
         ({ tr, dispatch }) => {
           const { from, to } = tr.selection
-          return updateTextBlocks(tr, from, to, (node) => {
-            if (!dispatch) return null
-            const next = normalizeIndent(((node.attrs.indentLeftMm as number | null) ?? 0) - INDENT_STEP_MM, 0)
-            return { indentLeftMm: next || null }
-          })
+          return updateTextBlocks(tr, from, to, (node) => (dispatch ? indentAttrs(step(node, -INDENT_STEP_MM)) : null))
         },
 
       unsetParagraphIndent:

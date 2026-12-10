@@ -41,6 +41,15 @@ describe('DocsDesigner', () => {
     expect(container.firstElementChild?.className).toBe('c')
   })
 
+  it('editorLabel names the page, and a new label keeps the text', async () => {
+    const label = (): string | null => container.querySelector('.ProseMirror')!.getAttribute('aria-label')
+    await render(createElement(DocsDesigner, { value: doc('hi') }))
+    expect(label()).toBe('Document editor')
+    await render(createElement(DocsDesigner, { value: doc('hi'), editorLabel: 'สัญญา' }))
+    expect(label()).toBe('สัญญา')
+    expect(container.querySelector('.ProseMirror')!.textContent).toContain('hi')
+  })
+
   it('removes its DOM and its <style data-ddt-print> on unmount', async () => {
     await render(createElement(StrictMode, null, createElement(DocsDesigner, {})))
     await act(async () => root.render(createElement('span')))
@@ -294,6 +303,18 @@ describe('DocsDesigner ruler prop', () => {
     })
     expect(ref.current!.getLayout().marginsMm.top).toBeGreaterThan(before)
     expect(onLayoutChange).toHaveBeenCalled()
+  })
+
+  it('the rulers follow the margins of a document loaded later (value prop or ref setValue)', async () => {
+    const wide = (left: number): DocumentJson => ({ ...doc('x'), layout: { ...doc('x').layout, marginsMm: { top: 20, right: 20, bottom: 20, left } } })
+    const shown = (): string | null => container.querySelector('.ddt-ruler--horizontal [data-edge="left"]')!.getAttribute('aria-valuenow')
+    const ref = createRef<DocsDesignerHandle>()
+    await render(createElement(DocsDesigner, { ref, value: doc('hi'), ruler: true }))
+    expect(shown()).toBe('20')
+    await render(createElement(DocsDesigner, { ref, value: wide(40), ruler: true }))
+    expect(shown()).toBe('40')
+    await act(async () => ref.current!.setValue(wide(30)))
+    expect(shown()).toBe('30')
   })
 
   it('leaves no ruler behind on unmount', async () => {
