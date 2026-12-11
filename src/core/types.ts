@@ -1,5 +1,5 @@
 import type { AnyExtension, Editor } from '@tiptap/core'
-import type { DocumentJson, PageLayout, ParagraphIndentMm, ThaiInputMode } from '../spec/index.js'
+import type { DocumentJson, InvalidDataReport, PageLayout, ParagraphIndentMm, ThaiInputMode } from '../spec/index.js'
 import type { ThaiInputCheckOptions } from './extensions/thaiInputCheck.js'
 import type { TabKeyMode } from './extensions/tabStops.js'
 
@@ -42,6 +42,11 @@ export interface DocumentEditorOptions {
   tabKey?: TabKeyMode
   /** Accessible name of the page (`aria-label` of the editable area), read by screen readers. Default `'Document editor'`. */
   editorLabel?: string
+  /**
+   * Called when a value, a layout or an option could not be used as given: at creation, in `setValue` and in `setLayout`.
+   * Without it the same report goes to `console.warn` (`warnInvalidData`).
+   */
+  onInvalidData?: (report: InvalidDataReport) => void
   onChange?: (value: DocumentJson) => void
   onLayoutChange?: (layout: PageLayout) => void
   onPagesChange?: (pageCount: number) => void
@@ -50,7 +55,10 @@ export interface DocumentEditorOptions {
 
 export interface DocumentEditor {
   getValue(): DocumentJson
-  /** Replaces the whole document (does NOT fire onChange). */
+  /**
+   * Replaces the whole document (does NOT fire onChange). Parts that cannot be used are reported (`onInvalidData`); a value that holds
+   * no document at all (not an object, no `content`) is reported, leaves the current document and throws `InvalidDataError`.
+   */
   setValue(value: DocumentJson): void
   getLayout(): PageLayout
   /** Merges into the layout and re-paginates; fires onLayoutChange when the layout is different afterwards. */

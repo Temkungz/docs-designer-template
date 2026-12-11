@@ -82,6 +82,7 @@
           <li>Rest the pointer on a ruler marker or margin handle to see its name. Your page can replace the texts with <code>rulerOptions</code>.</li>
           <li>Tab inserts a tab. To leave the editor with the keyboard, press Escape and then Tab (Shift+Tab goes backward). The <code>tab-key="focus"</code> attribute makes a plain Tab leave it.</li>
           <li>The vertical ruler beside the page stays on the page you are editing and moves to another page when you click there; drag its handles to change the top and bottom margins.</li>
+          <li>Break the JSON below on purpose (for example a top margin of <code>-5</code>) and press &ldquo;Load JSON&rdquo;: the line under the button names what was wrong. A value with no document in it, such as <code>"oops"</code>, is refused and your text stays.</li>
         </ul>
         <h2>Keyboard shortcuts</h2>
         <p id="os-note"></p>
@@ -193,15 +194,30 @@
       el.addEventListener('change', show)
       el.addEventListener('layoutchange', show)
       el.addEventListener('pageschange', (e) => (document.getElementById('pages').textContent = 'Pages: ' + e.detail))
+      // A value or layout the editor cannot use as it is. preventDefault() replaces the console warning with a message of your own.
+      el.addEventListener('invaliddata', (e) => {
+        e.preventDefault()
+        const done = e.detail.code === 'rejected' ? 'Not loaded, the document is unchanged' : 'Loaded with problems'
+        status.textContent = done + ': ' + e.detail.errors.join('; ')
+      })
 
       document.getElementById('load').addEventListener('click', () => {
+        status.textContent = ''
+        let data
         try {
-          el.value = JSON.parse(jsonBox.value)
-          status.textContent = 'Loaded.'
-          show()
+          data = JSON.parse(jsonBox.value)
         } catch (err) {
           status.textContent = 'Not valid JSON: ' + err.message
+          return
         }
+        try {
+          el.value = data
+        } catch (err) {
+          if (err.name !== 'InvalidDataError') throw err
+          return // the invaliddata listener has said why
+        }
+        if (status.textContent === '') status.textContent = 'Loaded.'
+        if (data) show()
       })
     </script>
   </body>

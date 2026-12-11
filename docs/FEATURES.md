@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-10 19:30 (Asia/Bangkok) - matches version 0.11.0_
+_Last edited: 2026-12-11 02:31 (Asia/Bangkok) - matches version 0.12.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -19,9 +19,10 @@ How to read the tables:
 | A4 page, margins, line height (`layout`) | ours | margins and line spacing menus | `setLayout()`, `layout` attribute; the `layoutchange` event fires only when the layout really changes | yes | unit + browser |
 | Automatic page breaks (widow/orphan control, keep headings with the next line, table rows move as a unit, breaks inside long paragraphs) | ours | - | automatic | yes | unit + browser |
 | Page numbers `n / N` (off by default; on / off at run time) | ours | yes (page with a number; follows the `show-page-numbers` attribute both ways) | `showPageNumbers` option / `show-page-numbers` attribute, `setShowPageNumbers()` | yes (switched on, with the button) | unit + browser |
-| Print only the A4 pages (Ctrl/Cmd+P). Several editors on one web page need the same margins (one set of margins applies to the whole printout) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
+| Print only the A4 pages (Ctrl/Cmd+P). Several editors on one web page each start on a new sheet; their own margins apply in Chrome and Edge, not in Safari (see README, Known limits) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
 | View mode and edit mode | ours | eye / pencil switch | `setEditable()`, `mode` / `editable` attribute | yes | unit + browser |
 | Document JSON `doc@1`, unknown nodes kept unchanged | ours | - | `getValue()` / `setValue()`, `value` | yes (live JSON box) | unit |
+| Report of data that cannot be used as given (document, layout, options), with nothing lost silently | ours | - | `onInvalidData` option / prop, `invaliddata` event; console warning by default | yes ("Load JSON" with a wrong value) | unit + browser |
 | Tab key mode and keyboard way out (Escape, then Tab) | ours | - | `tabKey` option (`tab` default, `focus`) / `tab-key` attribute; Escape then Tab always leaves the editor | yes ("Try it" list; press Esc, then Tab) | unit + browser |
 | Accessible name of the page for screen readers (`role="textbox"`, multiline) | ours | - | `editorLabel` option (default `Document editor`) / `editor-label` attribute | yes (the default name) | unit + browser |
 | Toolbar menus from the keyboard: Enter or Space opens a menu on its first entry, arrows move, Escape closes, Tab out closes | ours | - | automatic | yes | browser |

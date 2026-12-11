@@ -372,6 +372,37 @@ The simple rules for the backend:
 3. When sending it back: return the same string.
 4. If you want detailed validation, do it in the frontend (`validateDocument` from `docs-designer-template`), not in the backend.
 
+### When the data is wrong
+
+The editor never guesses silently. If a value, a layout or an option cannot be used as given, you get a report:
+
+```js
+editor.addEventListener('invaliddata', (event) => {
+  event.preventDefault() // only if you show your own message; without it the report is also written to the console
+  const { code, errors } = event.detail
+  // errors: ["layout.marginsMm.top: -5 is outside 5 to 60, used 5", ...]
+})
+```
+
+React: the prop `onInvalidData`. `createDocumentEditor`: the option `onInvalidData`. (These two replace the console warning.)
+
+| `code` | Meaning | What you see |
+| --- | --- | --- |
+| `repaired` | The data was used, with the listed parts changed, left out or locked | The document, with a grey locked box where a block sits in a place the editor does not allow. `getValue()` returns that block exactly as it came |
+| `rejected` | There is no document in it: not an object, or no `content` | When creating: an empty page. Later: the current document stays |
+| `invalid-json` | An attribute did not hold JSON | The attribute is ignored |
+
+| How the data comes in | `repaired` | `rejected` |
+| --- | --- | --- |
+| Creation (`createDocumentEditor`, element before it is in the page, React at mount) | report | report, empty page |
+| `setValue()`, `element.value =`, `ref.setValue()` | report | report, then throws `InvalidDataError` |
+| `value` attribute, React `value` prop | report | report, nothing is thrown |
+| `setLayout()`, `layout` | report (a value that is not a number keeps the current one) | - |
+
+`null` / `undefined`, plain Tiptap JSON (`{ type: 'doc' }`) and a layout with only some values are all normal and are not reported.
+
+> If you save automatically: after a `rejected` report at creation the page is empty. Do not save that over your stored document.
+
 A framework-independent frontend example:
 
 ```js
@@ -437,7 +468,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 
 Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
-Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `pageschange` (`detail` = the page count), `ready`.
+Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `pageschange` (`detail` = the page count), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
 
 Lifecycle: removing the element from the DOM destroys the editor (no leaked listeners or `<style>`); putting it back creates a new editor from the latest content.
 
@@ -453,7 +484,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
@@ -465,7 +496,7 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 // ed.getValue() / ed.setValue() / ed.setLayout() / ed.destroy() ...
 ```
 
-Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey` and `editorLabel` (the accessible name of the page); the full list is the type `DocumentEditorOptions`.
+Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
 
 ---
 
@@ -572,7 +603,9 @@ the padding, border, size limit and clipping of the boxes around it, so the page
 It is on by default. To switch it off and print the whole web page (the pages still break like on screen), set `print-only="false"` on the tag, `printOnly: false` in
 `createDocumentEditor`, or `printOnly={false}` on `<DocsDesigner>`. Then style the rest of the page yourself with `@media print { ... }`.
 If a page has several editors with this switch on, they all print, one after the other, and nothing else does.
-Give those editors the same page margins: each writes its own `@page` rule and the browser applies one of them to the whole printout, so with different margins the printed page count does not match the screen.
+Each of them starts on a new sheet (undo with CSS: `.ddt-root{page:auto!important;break-before:auto!important}`).
+In Chrome and Edge each also prints with its own page margins. The WebKit engine of Safari uses the margins of the last editor for all of them, so give them the same margins
+if your users print from Safari; Firefox has not been tried. Printed page numbers count the whole print job.
 It needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121 or newer); an older browser prints the whole web page.
 
 ---

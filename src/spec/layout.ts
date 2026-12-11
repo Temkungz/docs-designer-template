@@ -52,30 +52,53 @@ export const DEFAULT_LAYOUT: PageLayout = {
 
 const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value))
 
+/** A number, or a string that holds one; everything else is NaN. */
+const toNumber = (value: unknown): number => (typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN)
+
 export function clampMarginMm(value: unknown, fallback: number): number {
-  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN
+  const n = toNumber(value)
   return Number.isFinite(n) ? clamp(n, PAGE_MARGIN_MIN_MM, PAGE_MARGIN_MAX_MM) : fallback
 }
 
 export function clampLineHeight(value: unknown, fallback: number): number {
-  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN
+  const n = toNumber(value)
   return Number.isFinite(n) ? clamp(n, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX) : fallback
 }
 
-/** Fills in defaults and clamps every value. Never throws; always returns a valid layout. */
-export function normalizeLayout(input: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> } = {}): PageLayout {
-  const size: PageSizeName = typeof input.size === 'string' && Object.hasOwn(PAGE_SIZES_MM, input.size) ? input.size : DEFAULT_LAYOUT.size
-  const m: Partial<PageMarginsMm> = input.marginsMm ?? {}
-  const d = DEFAULT_LAYOUT.marginsMm
+/**
+ * Fills in what is missing from `fallback` (the default layout) and clamps every value. Never throws; always returns a valid layout.
+ * `report` hears about every value that was given but could not be used as it is (a missing value is not a problem).
+ */
+export function normalizeLayout(
+  input: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> } = {},
+  report?: (problem: string) => void,
+  fallback: PageLayout = DEFAULT_LAYOUT,
+): PageLayout {
+  const number = (path: string, value: unknown, min: number, max: number, otherwise: number): number => {
+    if (value === undefined) return otherwise
+    const n = toNumber(value)
+    if (!Number.isFinite(n)) {
+      report?.(`${path}: not a number, ignored`)
+      return otherwise
+    }
+    const used = clamp(n, min, max)
+    if (used !== n) report?.(`${path}: ${n} is outside ${min} to ${max}, used ${used}`)
+    return used
+  }
+  let size = fallback.size
+  if (input.size !== undefined) {
+    if (typeof input.size === 'string' && Object.hasOwn(PAGE_SIZES_MM, input.size)) size = input.size
+    else report?.(`layout.size: must be one of ${Object.keys(PAGE_SIZES_MM).join(', ')}, ignored`)
+  }
+  let margins: Partial<PageMarginsMm> = {}
+  if (typeof input.marginsMm === 'object' && input.marginsMm !== null) margins = input.marginsMm
+  else if (input.marginsMm !== undefined) report?.('layout.marginsMm: must be an object, ignored')
+  const side = (name: keyof PageMarginsMm): number =>
+    number(`layout.marginsMm.${name}`, margins[name], PAGE_MARGIN_MIN_MM, PAGE_MARGIN_MAX_MM, fallback.marginsMm[name])
   return {
     size,
-    marginsMm: {
-      top: clampMarginMm(m.top, d.top),
-      right: clampMarginMm(m.right, d.right),
-      bottom: clampMarginMm(m.bottom, d.bottom),
-      left: clampMarginMm(m.left, d.left),
-    },
-    lineHeight: clampLineHeight(input.lineHeight, DEFAULT_LAYOUT.lineHeight),
+    marginsMm: { top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') },
+    lineHeight: number('layout.lineHeight', input.lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, fallback.lineHeight),
   }
 }
 

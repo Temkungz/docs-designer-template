@@ -1,8 +1,8 @@
 import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
 import type { AnyExtension, Editor } from '@tiptap/core'
-import { createDocumentEditor, type DocumentEditor, type TabKeyMode } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode } from '../core/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
 import { createRuler } from '../ruler/index.js'
 import { createIndentRuler } from '../element/indent-ruler.js'
@@ -66,6 +66,11 @@ export interface DocsDesignerProps {
   rulerOptions?: RulerTextOptions
   /** Called when the user presses the view / edit switch of the toolbar. The component also applies the mode to the editor. */
   onModeChange?: (mode: ToolbarMode) => void
+  /**
+   * Called when the `value` or `layout` you passed (or `ref.setValue` / `ref.setLayout`) could not be used as given. Without it the
+   * report goes to `console.warn`. A bad `value` prop is reported and never throws into your React tree.
+   */
+  onInvalidData?: (report: InvalidDataReport) => void
   onChange?: (value: DocumentJson) => void
   onLayoutChange?: (layout: PageLayout) => void
   onPagesChange?: (pageCount: number) => void
@@ -137,6 +142,19 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   // The last value this component emitted through onChange (reference). Parents echo it back as `value`.
   const emittedRef = useRef<DocumentJson | null>(null)
   const lastPagesRef = useRef(-1)
+  // A `value` / `layout` prop with problems never equals what the editor holds: remember it, so it is loaded and reported once.
+  const reportsRef = useRef<InvalidDataReport[]>([])
+  const badValueRef = useRef<unknown>(undefined)
+  const badLayoutRef = useRef<unknown>(undefined)
+  const quietRef = useRef(false)
+  const applyLayoutProp = (editor: DocumentEditor, patch: Partial<PageLayout>): void => {
+    const known = deepEqual(patch, badLayoutRef.current)
+    quietRef.current = known
+    reportsRef.current = []
+    editor.setLayout(patch)
+    quietRef.current = false
+    if (!known) badLayoutRef.current = reportsRef.current.length > 0 ? patch : undefined
+  }
   // The page numbers setting now (the toolbar button changes it at run time) and the prop it was last taken from.
   const pageNumbersRef = useRef(showPageNumbers)
   const pageNumbersPropRef = useRef(showPageNumbers)
@@ -196,6 +214,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     // A new `showPageNumbers` prop wins; otherwise a rebuild (printOnly changed, StrictMode) keeps what the toolbar button chose.
     if (pageNumbersPropRef.current !== showPageNumbers) pageNumbersRef.current = showPageNumbers
     pageNumbersPropRef.current = showPageNumbers
+    reportsRef.current = []
     const editor = createDocumentEditor({
       element: container,
       value: snapshotRef.current ?? initial.value,
@@ -216,6 +235,11 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       tabKey,
       editorLabel,
       extensions: initial.extensions,
+      onInvalidData: (report) => {
+        if (quietRef.current) return
+        reportsRef.current.push(report)
+        ;(propsRef.current.onInvalidData ?? warnInvalidData)(report)
+      },
       onChange: (value) => {
         emittedRef.current = value
         propsRef.current.onChange?.(value)
@@ -233,6 +257,9 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       onReady: () => propsRef.current.onReady?.(),
     })
     editorRef.current = editor
+    const problems = reportsRef.current.flatMap((report) => report.errors)
+    if (problems.some((problem) => !problem.startsWith('options.'))) badValueRef.current = initial.value
+    if (problems.some((problem) => problem.startsWith('options.layout'))) badLayoutRef.current = initial.layout
     return () => {
       snapshotRef.current = editor.getValue()
       editorRef.current = null
@@ -248,9 +275,18 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     const editor = editorRef.current
     if (!editor || value === undefined || value === null) return
     if (value === emittedRef.current) return
-    if (deepEqual(value, editor.getValue())) return
-    editor.setValue(value)
-    if (layout) editor.setLayout(layout)
+    if (deepEqual(value, editor.getValue()) || deepEqual(value, badValueRef.current)) return
+    reportsRef.current = []
+    try {
+      editor.setValue(value)
+    } catch (error) {
+      // Reported through onInvalidData; thrown out of an effect it would take the whole React tree down.
+      if ((error as Error).name !== 'InvalidDataError') throw error
+      badValueRef.current = value
+      return
+    }
+    badValueRef.current = reportsRef.current.length > 0 ? value : undefined
+    if (layout) applyLayoutProp(editor, layout)
     // setValue() reports no layout change, so the rulers are told here.
     syncRulers()
     // Another document: the side ruler goes back to page 1.
@@ -261,7 +297,8 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     const editor = editorRef.current
     if (!editor || !layout) return
     if (isSubsetOf(layout as Record<string, unknown>, editor.getLayout() as unknown as Record<string, unknown>)) return
-    editor.setLayout(layout)
+    if (deepEqual(layout, badLayoutRef.current)) return
+    applyLayoutProp(editor, layout)
   }, [layout])
 
   // The prop is applied at run time (no rebuild).

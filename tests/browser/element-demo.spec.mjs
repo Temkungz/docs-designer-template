@@ -269,6 +269,23 @@ await check('margin presets and line spacing change the layout and refresh the J
   assert.deepEqual([wide.top, wide.left, wide.right, wide.bottom], [25.4, 50.8, 50.8, 25.4])
 })
 
+await check('Load JSON names what is wrong: a bad value is repaired and listed, an unusable one is refused and the text stays', async () => {
+  const load = async (text) => {
+    await page.fill('#json', text)
+    await page.click('#load')
+    return page.textContent('#status')
+  }
+  const original = await value()
+  const repaired = { ...original, layout: { ...original.layout, marginsMm: { ...original.layout.marginsMm, top: -5 } } }
+  assert.match(await load(json(repaired)), /Loaded with problems: layout\.marginsMm\.top: -5 is outside 5 to 60, used 5/)
+  assert.equal((await value()).layout.marginsMm.top, 5)
+  const before = json(await value())
+  assert.match(await load('"oops"'), /Not loaded, the document is unchanged: document: must be an object/)
+  assert.equal(json(await value()), before)
+  assert.match(await load('{oops'), /^Not valid JSON:/)
+  assert.equal(await load(json(original)), 'Loaded.')
+})
+
 await check('the page counter follows a long document', async () => {
   const long = makeDoc(Array.from({ length: 70 }, (_, i) => `\u0e22\u0e48\u0e2d\u0e2b\u0e19\u0e49\u0e32\u0e17\u0e35\u0e48 ${i} ` + '\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u0e17\u0e14\u0e2a\u0e2d\u0e1a\u0e01\u0e32\u0e23\u0e41\u0e1a\u0e48\u0e07\u0e2b\u0e19\u0e49\u0e32 '.repeat(12)))
   await page.evaluate((d) => (document.getElementById('editor').value = d), long)

@@ -56,10 +56,12 @@ describe('light DOM and lifecycle', () => {
     el.value = doc('hello')
     document.body.append(el)
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+    expect(document.head.querySelectorAll('style[data-ddt-print-fallback]').length).toBe(1)
     el.remove()
     expect(el.editor).toBeNull()
     expect(el.querySelector('.ProseMirror')).toBeNull()
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(0)
+    expect(document.head.querySelectorAll('style[data-ddt-print-fallback]').length).toBe(0)
     expect(textOf(el.value)).toContain('hello')
     document.body.append(el)
     expect(el.editor).not.toBeNull()
@@ -92,11 +94,12 @@ describe('value', () => {
     expect(textOf(el.getValue())).toContain('second')
   })
 
-  it('ignores an attribute that is not valid JSON (and warns)', () => {
+  it('ignores an attribute that is not valid JSON (and warns)', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const el = create()
     el.setAttribute('value', '{nope')
     document.body.append(el)
+    await Promise.resolve()
     expect(warn).toHaveBeenCalled()
     expect(el.getValue().version).toBe('doc@1')
     warn.mockRestore()
@@ -184,6 +187,7 @@ describe('layout, page numbers, events', () => {
     expect(el.querySelectorAll('.ddt-pagenum').length).toBe(0)
     expect(textOf(el.getValue())).toContain('keep me')
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+    expect(document.head.querySelectorAll('style[data-ddt-print-fallback]').length).toBe(1)
   })
 
   it('print-only is on by default; print-only="false" turns it off and on again, keeping the content', () => {
@@ -202,6 +206,7 @@ describe('layout, page numbers, events', () => {
     el.printOnly = false
     expect(el.querySelector('.ddt-root')!.hasAttribute('data-ddt-print-only')).toBe(false)
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+    expect(document.head.querySelectorAll('style[data-ddt-print-fallback]').length).toBe(1)
   })
 
   it('fires ready once after connect', async () => {

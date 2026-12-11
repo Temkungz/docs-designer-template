@@ -1,4 +1,4 @@
-import { Editor } from '@tiptap/core'
+import { Editor, getSchema } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import {
   PAGE_GAP_PX,
@@ -9,14 +9,15 @@ import {
   normalizeParagraphIndent,
   pageMetricsPx,
   type DocumentJson,
+  type InvalidDataReport,
   type PageLayout,
   type PageMarginsMm,
 } from '../spec/index.js'
 import { createExtensions } from './extensions/index.js'
 import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
-import { contentFromEditor, contentToEditor, emptyDocument, toDocument } from './content-io.js'
+import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
-import { ensureBaseStyles, printPageRule } from './styles.js'
+import { ensureBaseStyles, printPageRules } from './styles.js'
 import type { DocumentEditor, DocumentEditorOptions } from './types.js'
 import { DOCUMENT_VERSION } from '../spec/index.js'
 
@@ -42,12 +43,25 @@ function editorAttributes(label: string, spellcheck: boolean): Record<string, st
   }
 }
 
-function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }): PageLayout {
-  return normalizeLayout({
-    ...base,
-    ...patch,
-    marginsMm: { ...base.marginsMm, ...(patch.marginsMm ?? {}) },
-  })
+/** `base` with the values of `patch` on top. A value that cannot be used keeps the one of `base` and is reported. */
+function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }, report: (problem: string) => void): PageLayout {
+  const margins = patch.marginsMm
+  const merged = margins === undefined || (typeof margins === 'object' && margins !== null) ? { ...base.marginsMm, ...margins } : margins
+  return normalizeLayout({ ...base, ...patch, marginsMm: merged }, report, base)
+}
+
+/** Options with a fixed set of values; plain JavaScript can pass anything. */
+function checkedOptions(options: DocumentEditorOptions, report: (problem: string) => void): Pick<DocumentEditorOptions, 'tabKey' | 'thaiInputCheck'> {
+  let { tabKey, thaiInputCheck } = options
+  if (tabKey !== undefined && tabKey !== 'tab' && tabKey !== 'focus') {
+    report("options.tabKey: must be 'tab' or 'focus', used 'tab'")
+    tabKey = 'tab'
+  }
+  if (thaiInputCheck !== undefined && thaiInputCheck !== false && thaiInputCheck !== 'strict' && thaiInputCheck !== 'basic' && typeof thaiInputCheck !== 'object') {
+    report("options.thaiInputCheck: must be 'strict', 'basic' or false, used 'strict'")
+    thaiInputCheck = 'strict'
+  }
+  return { tabKey, thaiInputCheck }
 }
 
 export function createDocumentEditor(options: DocumentEditorOptions): DocumentEditor {
@@ -55,8 +69,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const doc = element.ownerDocument
   ensureBaseStyles(doc)
 
-  const initial = options.value ? toDocument(options.value) : emptyDocument()
-  let layout = mergeLayout(normalizeLayout(initial.layout), options.layout ?? {})
+  const reportInvalid = (report: InvalidDataReport): void => (options.onInvalidData ?? warnInvalidData)(report)
+  const optionErrors: string[] = []
+  const checked = checkedOptions(options, (problem) => optionErrors.push(problem))
+  let layout: PageLayout
   let pageCount = 1
   let destroyed = false
   let showPageNumbers = options.showPageNumbers ?? false
@@ -88,6 +104,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const printStyle = doc.createElement('style')
   printStyle.setAttribute('data-ddt-print', id)
   doc.head.appendChild(printStyle)
+  // The unnamed rule goes in front of every editor's named rule (see printPageRules).
+  const fallbackStyle = doc.createElement('style')
+  fallbackStyle.setAttribute('data-ddt-print-fallback', id)
+  doc.head.insertBefore(fallbackStyle, doc.head.querySelector('style[data-ddt-print]'))
 
   const getPm = (): HTMLElement | null => host.querySelector<HTMLElement>('.ProseMirror')
 
@@ -103,7 +123,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       pm.style.minHeight = `${paperHeight}px`
       pm.style.lineHeight = String(layout.lineHeight)
     }
-    printStyle.textContent = printPageRule(layout, showPageNumbers)
+    const rules = printPageRules(layout, showPageNumbers, id)
+    fallbackStyle.textContent = rules.fallback
+    printStyle.textContent = rules.named
     renderCards()
     renderPageNumbers()
   }
@@ -135,26 +157,30 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     }
   }
 
+  const extensions = [
+    ...createExtensions({
+      extra: options.extensions ?? [],
+      thaiInputCheck: checked.thaiInputCheck,
+      tabKey: checked.tabKey,
+      contentWidthMm: () => contentSizeMm(layout.marginsMm, PAGE_SIZES_MM[layout.size]).width,
+    }),
+    Pagination.configure({
+      getMetrics: () => pageMetricsPx(layout),
+      onPages: (count) => {
+        pageCount = count
+        applyLayout()
+        options.onPagesChange?.(count)
+      },
+      widowControl: true,
+    }),
+  ]
+  const initial = loadDocument(options.value, getSchema(extensions))
+  layout = mergeLayout(initial.document.layout, options.layout ?? {}, (problem) => optionErrors.push(`options.${problem}`))
+
   const tiptap = new Editor({
     element: host,
-    extensions: [
-      ...createExtensions({
-        extra: options.extensions ?? [],
-        thaiInputCheck: options.thaiInputCheck,
-        tabKey: options.tabKey,
-        contentWidthMm: () => contentSizeMm(layout.marginsMm, PAGE_SIZES_MM[layout.size]).width,
-      }),
-      Pagination.configure({
-        getMetrics: () => pageMetricsPx(layout),
-        onPages: (count) => {
-          pageCount = count
-          applyLayout()
-          options.onPagesChange?.(count)
-        },
-        widowControl: true,
-      }),
-    ],
-    content: contentToEditor(initial.content),
+    extensions,
+    content: initial.content,
     editable: options.editable ?? true,
     editorProps: {
       attributes: editorAttributes(editorLabel, spellcheck),
@@ -171,6 +197,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   })
 
   applyLayout()
+  // One report for the whole creation: what was wrong with the value and with the options.
+  if (initial.report || optionErrors.length > 0) {
+    reportInvalid({ code: initial.report?.code ?? 'repaired', errors: [...(initial.report?.errors ?? []), ...optionErrors] })
+  }
   queueMicrotask(() => {
     if (!destroyed) options.onReady?.()
   })
@@ -178,31 +208,41 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const api: DocumentEditor = {
     getValue,
     setValue(value) {
-      const next = toDocument(value)
+      const next = loadDocument(value, tiptap.schema)
+      const rejected = (cause?: unknown): Error =>
+        Object.assign(new Error('docs-designer-template: setValue() was rejected, the document is unchanged', { cause }), { name: 'InvalidDataError' })
+      // A value that holds no document must not replace the current one by an empty page.
+      if (next.report?.code === 'rejected') {
+        reportInvalid(next.report)
+        throw rejected()
+      }
       const previousLayout = layout
-      layout = mergeLayout(normalizeLayout(next.layout), {})
-      // Loading a document is not an edit: it must not be undoable (Ctrl+Z would blank the page), and a document
-      // the schema rejects must leave the current one untouched instead of replacing it by an empty page.
+      layout = next.document.layout
+      // Loading a document is not an edit: it must not be undoable (Ctrl+Z would blank the page).
       let ok: boolean
       try {
-        ok = tiptap.chain().setMeta('addToHistory', false).setContent(contentToEditor(next.content), false, undefined, { errorOnInvalidContent: true }).run()
+        ok = tiptap.chain().setMeta('addToHistory', false).setContent(next.content, false, undefined, { errorOnInvalidContent: true }).run()
       } catch (error) {
         layout = previousLayout
-        throw new Error('docs-designer-template: setValue() was rejected, the document is unchanged', { cause: error })
+        reportInvalid({ code: 'rejected', errors: ['content: the editor could not load it'] })
+        throw rejected(error)
       }
       if (!ok) layout = previousLayout
       applyLayout()
       requestRelayout(tiptap.view)
       getPaginationController(tiptap.view)?.flush()
+      if (next.report) reportInvalid(next.report)
     },
     getLayout: () => ({ ...layout, marginsMm: { ...layout.marginsMm } }),
     setLayout(patch) {
       // Both sides come from normalizeLayout(), so equal layouts serialise equally.
       const before = JSON.stringify(layout)
-      layout = mergeLayout(layout, patch)
+      const errors: string[] = []
+      layout = mergeLayout(layout, patch, (problem) => errors.push(problem))
       applyLayout()
       requestRelayout(tiptap.view)
       getPaginationController(tiptap.view)?.flush()
+      if (errors.length > 0) reportInvalid({ code: 'repaired', errors })
       if (JSON.stringify(layout) !== before) options.onLayoutChange?.({ ...layout, marginsMm: { ...layout.marginsMm } })
     },
     getPageCount: () => pageCount,
@@ -258,6 +298,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       destroyed = true
       tiptap.destroy()
       printStyle.remove()
+      fallbackStyle.remove()
       root.remove()
     },
   }

@@ -1,6 +1,6 @@
 # Architecture
 
-_Last edited: 2026-12-10 19:32 (Asia/Bangkok)_
+_Last edited: 2026-12-11 02:31 (Asia/Bangkok)_
 
 Goal: a Word-like A4 page + ruler editor that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
@@ -25,6 +25,11 @@ The backend only stores JSON; it never runs this code.
 `content` is Tiptap/ProseMirror JSON. Node types the library does not know are kept (as opaque
 `unknownBlock` / `unknownInline` nodes) and written back unchanged. Limits: unknown *marks* and unknown *attributes* on known nodes are dropped (the text stays), and unknown top-level keys of the document wrapper are not kept.
 
+A value gets into the editor in one place, `loadDocument` (`src/core/content-io.ts`), at creation and in `setValue`:
+`unreadableReason` (is there a document at all?), then `normalizeDocument` with a collector for what it had to change, then a check against the editor schema.
+A top-level block the schema does not allow where it is becomes an opaque node, so the editor document stays valid and the block is saved unchanged.
+Whatever repairs data also reports it (`InvalidDataReport`, `src/spec`); element and React only pass the report on.
+
 ## How pagination works (single editor, in-flow page breaks)
 
 Unlike a design that mirrors one editor per page, we keep **one** contenteditable so typing, selection,
@@ -44,6 +49,9 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
 6. Printing: every spacer becomes a real CSS page break (`break-after: page`) and the page margins become an `@page` rule
    (`size: A4` plus the layout margins, built in `src/core/styles.ts`), so the printed page boundaries equal the on-screen ones.
    Page numbers are printed through the margin boxes of the same `@page` rule.
+   Each editor writes two rules (`printPageRules`): a named page (`@page ddt-N`, used by its root with `printOnly`) and an unnamed fallback.
+   Every fallback `<style>` is inserted before every named one, because Chromium applies `@page` rules in document order: an unnamed rule
+   coming later overrides a named one.
    With the `printOnly` option (default on) the root is marked `data-ddt-print-only` and one `@media print` block (`PRINT_ONLY_CSS`, `:has()` based)
    hides every element that neither contains nor belongs to the editor, and resets the box styling of the elements that contain it.
 

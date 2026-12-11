@@ -68,10 +68,23 @@ export function ensureBaseStyles(doc: Document): void {
   injected = true
 }
 
-export function printPageRule(layout: PageLayout, pageNumbers = false): string {
+/**
+ * The print rules of one editor, in two parts that go into two `<style>` elements. `named` is the editor's own `@page` (CSS named pages):
+ * several editors on one web page then each print with their own margins and start on a new sheet. `fallback` is the unnamed `@page`
+ * for a browser without named pages (the last editor's wins) and for `printOnly: false`.
+ * Every `fallback` must stand before every `named` rule in the document: Chromium applies `@page` rules in order, an unnamed rule that
+ * comes later would override a named one. A host undoes the named page and the new sheet with `.ddt-root{page:auto!important;break-before:auto!important}`.
+ */
+export function printPageRules(layout: PageLayout, pageNumbers: boolean, id: string): { fallback: string; named: string } {
   const m = layout.marginsMm
+  const sheet = `size:A4;margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;`
   // Page numbers are printed by the browser into the bottom right corner of the margin ("n / N"); a browser without
   // support for page margin boxes ignores the rule and prints the page without a number.
   const numbers = pageNumbers ? '@bottom-right{content:counter(page) " / " counter(pages);font:10pt system-ui,sans-serif;color:#333;vertical-align:top;padding-top:2mm}' : ''
-  return `@media print{@page{size:A4;margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;${numbers}}}`
+  return {
+    fallback: `@media print{@page{${sheet}${numbers}}}`,
+    // A named page also gets what the unnamed rules say, so an editor without numbers has to take them out again.
+    // Only with `printOnly`: a host that prints its whole web page keeps one flow, without a forced sheet before the editor.
+    named: `@media print{@page ${id}{${sheet}${numbers || '@bottom-right{content:none}'}}[data-ddt-id="${id}"][data-ddt-print-only]{page:${id};break-before:page}}`,
+  }
 }

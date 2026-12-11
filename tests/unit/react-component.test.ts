@@ -38,6 +38,7 @@ describe('DocsDesigner', () => {
     expect(container.querySelectorAll('.ProseMirror').length).toBe(1)
     expect(container.querySelectorAll('.ddt-root').length).toBe(1)
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+    expect(document.head.querySelectorAll('style[data-ddt-print-fallback]').length).toBe(1)
     expect(container.firstElementChild?.className).toBe('c')
   })
 
@@ -55,6 +56,7 @@ describe('DocsDesigner', () => {
     await act(async () => root.render(createElement('span')))
     expect(document.querySelector('.ProseMirror')).toBeNull()
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(0)
+    expect(document.head.querySelectorAll('style[data-ddt-print-fallback]').length).toBe(0)
   })
 
   it('ref handle exposes the editor API; onChange fires on edits', async () => {
@@ -153,6 +155,7 @@ describe('DocsDesigner', () => {
     expect(container.querySelectorAll('.ddt-pagenum').length).toBe(0)
     expect(JSON.stringify(ref.current?.getValue())).toContain('kept')
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+    expect(document.head.querySelectorAll('style[data-ddt-print-fallback]').length).toBe(1)
   })
 })
 
@@ -168,6 +171,7 @@ describe('DocsDesigner printOnly prop', () => {
     expect(container.querySelector('.ddt-root')?.hasAttribute('data-ddt-print-only')).toBe(false)
     expect(JSON.stringify(ref.current?.getValue())).toContain('kept')
     expect(document.head.querySelectorAll('style[data-ddt-print]').length).toBe(1)
+    expect(document.head.querySelectorAll('style[data-ddt-print-fallback]').length).toBe(1)
   })
 })
 

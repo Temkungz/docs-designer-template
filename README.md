@@ -112,7 +112,9 @@ The target is the latest stable version of each browser. Internet Explorer and o
 
 - Paper is A4 only (`setLayout({ size: 'Letter' })` is forced back to A4).
 - A table row taller than one page cannot be split; its text overflows into the gap between pages. The same holds for rows tied together by a merged cell that spans rows: they move to the next page as one block.
-- Several editors on one web page should use the same page margins. Each writes its own `@page` rule and the browser applies one of them to the whole printout, so with different margins the printed page count does not match the screen.
+- Several editors with **different page margins** on one web page: Chrome and Edge print each with its own margins. The WebKit engine of Safari prints all of them with the margins of the last editor, so give them the same margins if your users print from Safari. Firefox has not been tried here (according to browser compatibility data it supports the CSS feature used, named pages).
+- Safari printing of long paragraphs: in a test with the WebKit engine of macOS 27 (a small print program, not the Safari app), a page break that falls inside a paragraph was not applied, so such a document can print differently from the screen. Breaks between paragraphs were kept.
+- Printed page numbers count the whole print job: with several editors on one web page the second one does not start again at 1.
 - Font sizes of 150 pt and above (the API allows 400 pt) can put a page break in the wrong place.
 - Printing outputs only the A4 pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
 - Printed page counts match the screen in the automated test (headless Chromium) and in one real Print to PDF on macOS. Check a print of your own documents in your target browsers;

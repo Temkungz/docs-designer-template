@@ -1,5 +1,5 @@
-import { createDocumentEditor, type DocumentEditor, type TabKeyMode } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode } from '../core/index.js'
+import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
 import { createSideRuler, type SideRuler } from './side-ruler.js'
 import { createIndentRuler } from './indent-ruler.js'
@@ -14,6 +14,8 @@ export interface DocsDesignerEventMap {
   layoutchange: CustomEvent<PageLayout>
   pageschange: CustomEvent<number>
   ready: CustomEvent<undefined>
+  /** A value, a layout or an attribute could not be used as given. `preventDefault()` stops the console warning. */
+  invaliddata: CustomEvent<InvalidDataReport>
 }
 
 export const DEFAULT_TAG_NAME = 'docs-designer-template'
@@ -32,17 +34,6 @@ const emptyValue = (layout?: Partial<PageLayout>): DocumentJson => ({
 
 const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().toLowerCase() === 'false'
 
-function parseJsonAttr(name: string, text: string | null): unknown {
-  if (text === null || text.trim() === '') return null
-  try {
-    return JSON.parse(text)
-  } catch (error) {
-    console.warn(`<${DEFAULT_TAG_NAME}>: attribute "${name}" is not valid JSON and was ignored.`, error)
-    return undefined
-  }
-}
-
-
 /**
  * `<docs-designer-template>`: a Word-like A4 editor as a Web Component.
  *
@@ -58,7 +49,7 @@ function parseJsonAttr(name: string, text: string | null): unknown {
  */
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export interface DocsDesignerTemplateElement {
-  // Typed `detail` for the four custom events (declaration merging: no runtime code).
+  // Typed `detail` for the custom events (declaration merging: no runtime code).
   addEventListener<K extends keyof DocsDesignerEventMap>(
     type: K,
     listener: (this: DocsDesignerTemplateElement, ev: DocsDesignerEventMap[K]) => unknown,
@@ -444,13 +435,21 @@ export class DocsDesignerTemplateElement extends BaseElement {
   attributeChangedCallback(name: string, _old: string | null, next: string | null): void {
     switch (name) {
       case 'value': {
-        const parsed = parseJsonAttr(name, next)
-        if (parsed !== undefined) this.value = parsed as DocumentJson | null
+        const parsed = this._parseJsonAttr(name, next)
+        if (parsed === undefined) break
+        try {
+          this.value = parsed as DocumentJson | null
+        } catch (error) {
+          // Already reported. An error thrown here could not be caught by whoever set the attribute.
+          if ((error as Error).name !== 'InvalidDataError') throw error
+        }
         break
       }
       case 'layout': {
-        const parsed = parseJsonAttr(name, next)
-        if (parsed && typeof parsed === 'object') this.setLayout(parsed as Partial<PageLayout>)
+        const parsed = this._parseJsonAttr(name, next)
+        if (parsed === undefined || parsed === null) break
+        if (typeof parsed === 'object' && !Array.isArray(parsed)) this.setLayout(parsed as Partial<PageLayout>)
+        else this._invalidData({ code: 'rejected', errors: ['attribute "layout": must be a JSON object, ignored'] })
         break
       }
       case 'mode':
@@ -498,6 +497,27 @@ export class DocsDesignerTemplateElement extends BaseElement {
   }
 
   // ---- internals --------------------------------------------------------------------------------------------
+
+  /** `null` for an empty attribute, `undefined` when it is not JSON (reported). */
+  private _parseJsonAttr(name: string, text: string | null): unknown {
+    if (text === null || text.trim() === '') return null
+    try {
+      return JSON.parse(text)
+    } catch (error) {
+      this._invalidData({ code: 'invalid-json', errors: [`attribute "${name}": not valid JSON, ignored (${(error as Error).message})`] })
+      return undefined
+    }
+  }
+
+  private _invalidData(report: InvalidDataReport): void {
+    const send = (): void => {
+      const event = new CustomEvent<InvalidDataReport>('invaliddata', { detail: report, bubbles: true, composed: true, cancelable: true })
+      if (this.dispatchEvent(event)) warnInvalidData(report, `<${this.localName}>`)
+    }
+    // While the editor is being created (or does not exist yet) the page may still be adding its listener.
+    if (this._editor) send()
+    else queueMicrotask(send)
+  }
 
   /** A property set on the element before the class was registered shadows the accessor; move it back. */
   private _upgradeProperty(prop: string): void {
@@ -591,6 +611,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       thaiInputCheck: this._thaiInputCheck,
       tabKey: this._tabKey,
       editorLabel: this._editorLabel ?? undefined,
+      onInvalidData: (report) => this._invalidData(report),
       onChange: (value) => this._emit('change', value),
       onLayoutChange: (layout) => {
         this._syncRuler()

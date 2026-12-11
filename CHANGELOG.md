@@ -11,6 +11,32 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.12.0 - 2026-12-11
+
+The last three open findings of the v0.8.0 test pass (minor: new option `onInvalidData`, new event `invaliddata`, changed `setValue` and print behaviour).
+
+### Added
+
+- Option `onInvalidData` (element event `invaliddata`, React prop `onInvalidData`): a report `{ code, errors }` whenever a value, a layout or an option cannot be used as given, naming the place and what was done. Without a handler (or without `preventDefault()` on the event) the same report goes to `console.warn`. Exports `warnInvalidData` and the type `InvalidDataReport`.
+- `normalizeDocument()` and `normalizeLayout()` take an optional `report` function; `normalizeLayout()` also takes the layout to fall back to. New helper `unreadableReason()`.
+
+### Changed
+
+- `setValue()` with a value that holds no document (a string, a number, no `content`) now reports it, keeps the current document and throws `InvalidDataError`. Before, it silently replaced the document with an empty page.
+- `setValue()` with blocks in places the editor does not allow (for example text outside a paragraph) no longer throws: the rest loads, those blocks are kept locked and saved unchanged, and they are reported.
+- A bad `value` attribute no longer ends in an uncaught page error, and a bad React `value` prop no longer throws out of the component.
+- Printing with `printOnly` (default): every editor starts on a new sheet. Undo with CSS `.ddt-root{page:auto!important;break-before:auto!important}`.
+- Demo: "Load JSON" shows what the editor reports, and the "Try it" list says how to try it.
+- Docs: `README.md`, `docs/USAGE.md`, `docs/FEATURES.md` and `docs/ARCHITECTURE.md` describe the reports and what printing does in each browser engine.
+- Tests: `tests/unit/invalid-data.test.ts`, `tests/browser/invalid-data.spec.mjs` (Chromium and WebKit) and `tests/browser/print-editors.spec.mjs` (Chromium).
+
+### Fixed
+
+- Creating an editor with blocks in places the editor does not allow no longer gives an invalid editor document.
+- Out-of-range or unreadable layout values and unknown `tabKey` / `thaiInputCheck` values are no longer accepted silently.
+- A `setLayout()` value that is not a number keeps the current value instead of resetting it to the default.
+- Several editors with different page margins on one web page now print each with its own margins in Chromium (CSS named pages). The WebKit engine of Safari does not apply them, see Known limits in `README.md`.
+
 ## 0.11.0 - 2026-12-10
 
 The low-severity findings of the v0.8.0 test pass are fixed, together with the medium one about indents leaving the page (minor: new option `editorLabel`, new CSS properties for the heading sizes).

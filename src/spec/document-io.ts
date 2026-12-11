@@ -4,7 +4,8 @@
  *  - `toEditorContent`   : stored JSON -> JSON the editor schema can load
  *                          (anything the editor does not know becomes an opaque "unknown" node)
  *  - `fromEditorContent` : editor JSON -> stored JSON (opaque nodes are restored byte for byte)
- *  - `normalizeDocument` : any input -> a valid `doc@1` document (never throws)
+ *  - `normalizeDocument` : any input -> a valid `doc@1` document (never throws); it can report what it had to change
+ *  - `unreadableReason`  : why an input holds no document at all, if so
  *  - `validateDocument`  : any input -> list of human readable problems
  */
 import { DOCUMENT_VERSION, type DocumentJson, type JsonNode } from './document.js'
@@ -12,7 +13,6 @@ import {
   PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM,
   normalizeLayout,
   type PageLayout,
-  type PageMarginsMm,
 } from './layout.js'
 import { PAGE_SIZES_MM } from './units.js'
 
@@ -178,9 +178,29 @@ function emptyContent(): JsonNode {
   return { type: 'doc', content: [{ type: 'paragraph' }] }
 }
 
+/** What a load tells about the data it was given. */
+export interface InvalidDataReport {
+  /**
+   * `rejected`: nothing could be read, the document was not replaced. `repaired`: it was used, with the parts listed in `errors`
+   * changed, left out or locked. `invalid-json`: an attribute did not hold JSON and was ignored.
+   */
+  code: 'rejected' | 'repaired' | 'invalid-json'
+  /** One line per problem: where, what is wrong and what was done. */
+  errors: string[]
+}
+
+type Report = (problem: string) => void
+
 /** Keeps only structurally valid nodes (string `type`, array `content`, string `text`, object `attrs`). */
-function sanitizeNode(value: unknown, depth: number): JsonNode | null {
-  if (!isPlainObject(value) || typeof value.type !== 'string' || value.type === '' || depth > MAX_DEPTH) return null
+function sanitizeNode(value: unknown, depth: number, path: string, report?: Report): JsonNode | null {
+  if (!isPlainObject(value) || typeof value.type !== 'string' || value.type === '') {
+    report?.(`${path}: not a node (it needs a "type"), left out`)
+    return null
+  }
+  if (depth > MAX_DEPTH) {
+    report?.(`${path}: nested deeper than ${MAX_DEPTH} levels, left out`)
+    return null
+  }
   const out: JsonNode = { type: value.type }
   for (const key of Object.keys(value)) {
     const v = value[key]
@@ -188,14 +208,15 @@ function sanitizeNode(value: unknown, depth: number): JsonNode | null {
     if (key === 'content') {
       if (Array.isArray(v)) {
         const children: JsonNode[] = []
-        for (const child of v) {
-          const clean = sanitizeNode(child, depth + 1)
+        v.forEach((child, i) => {
+          const clean = sanitizeNode(child, depth + 1, `${path}.content[${i}]`, report)
           if (clean) children.push(clean)
-        }
+        })
         out.content = children
-      }
+      } else if (v !== null) report?.(`${path}.content: must be an array, left out`)
     } else if (key === 'attrs') {
       if (isPlainObject(v)) out.attrs = cloneJson(v)
+      else if (v !== null) report?.(`${path}.attrs: must be an object, left out`)
     } else if (key === 'marks') {
       if (Array.isArray(v)) {
         const marks: Mark[] = []
@@ -204,10 +225,10 @@ function sanitizeNode(value: unknown, depth: number): JsonNode | null {
             const mark: Mark = { type: m.type }
             if (isPlainObject(m.attrs)) mark.attrs = cloneJson(m.attrs)
             marks.push(mark)
-          }
+          } else report?.(`${path}.marks: a mark without a "type", left out`)
         }
         if (marks.length > 0) out.marks = marks
-      }
+      } else if (v !== null) report?.(`${path}.marks: must be an array, left out`)
     } else if (key === 'text') {
       if (typeof v === 'string') out.text = v
     } else {
@@ -215,21 +236,37 @@ function sanitizeNode(value: unknown, depth: number): JsonNode | null {
     }
   }
   // ProseMirror refuses empty text nodes (and would throw away the whole document), so drop them here.
-  if (out.type === 'text' && (typeof out.text !== 'string' || out.text === '')) return null
+  if (out.type === 'text' && (typeof out.text !== 'string' || out.text === '')) {
+    if (value.text !== '') report?.(`${path}.text: a text node needs a string, left out`)
+    return null
+  }
   return out
 }
 
-function normalizeContent(value: unknown): JsonNode {
+function normalizeContent(value: unknown, report?: Report): JsonNode {
   try {
     if (Array.isArray(value)) value = { type: 'doc', content: value }
-    const node = sanitizeNode(value, 0)
+    const node = sanitizeNode(value, 0, 'content', report)
     if (!node) return emptyContent()
     const doc: JsonNode = node.type === 'doc' ? node : { type: 'doc', content: [node] }
     if (!doc.content || doc.content.length === 0) doc.content = [{ type: 'paragraph' }]
     return doc
   } catch {
+    report?.('content: could not be read, an empty page is used')
     return emptyContent()
   }
+}
+
+/** Plain Tiptap/ProseMirror JSON passed directly (no wrapper around it). */
+const isBareDoc = (input: Record<string, unknown>): boolean => input.type === 'doc' && input.version === undefined && input.layout === undefined
+
+/** Why nothing at all can be read from `input` (it would only give an empty page), or `null`. `null` / `undefined` mean "empty" on purpose. */
+export function unreadableReason(input: unknown): string | null {
+  if (input === null || input === undefined) return null
+  if (!isPlainObject(input)) return `document: must be an object${typeof input === 'string' ? ' (parse a JSON string first)' : ''}`
+  const content = isBareDoc(input) ? input : input.content
+  if (Array.isArray(content) || (isPlainObject(content) && typeof content.type === 'string' && content.type !== '')) return null
+  return content === undefined ? 'content: is missing' : 'content: must be a document node (it needs a "type")'
 }
 
 /**
@@ -239,26 +276,25 @@ function normalizeContent(value: unknown): JsonNode {
  *  - plain editor JSON (`{ type: 'doc', ... }`) is wrapped into a `doc@1` document
  *  - a missing `version` is filled in, `layout` is completed and clamped by `normalizeLayout`
  *  - `content` that is not an object (or has no usable nodes) becomes one empty paragraph
+ *
+ * `report` hears about everything that was given but could not be kept as it is.
  */
-export function normalizeDocument(input: unknown): DocumentJson {
+export function normalizeDocument(input: unknown, report?: Report): DocumentJson {
   if (!isPlainObject(input)) {
+    if (input !== null && input !== undefined) report?.('document: must be an object')
     return { version: DOCUMENT_VERSION, layout: normalizeLayout(), content: emptyContent() }
   }
-  // Plain Tiptap/ProseMirror JSON passed directly (no wrapper around it).
-  if (input.type === 'doc' && input.version === undefined && input.layout === undefined) {
-    return { version: DOCUMENT_VERSION, layout: normalizeLayout(), content: normalizeContent(input) }
+  if (isBareDoc(input)) {
+    return { version: DOCUMENT_VERSION, layout: normalizeLayout(), content: normalizeContent(input, report) }
   }
-  const layoutInput: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> } = {}
-  if (isPlainObject(input.layout)) {
-    const l = input.layout
-    if (typeof l.size === 'string') layoutInput.size = l.size as PageLayout['size']
-    if (isPlainObject(l.marginsMm)) layoutInput.marginsMm = l.marginsMm as unknown as PageMarginsMm // missing sides are filled in by normalizeLayout
-    if (l.lineHeight !== undefined) layoutInput.lineHeight = l.lineHeight as number
+  if (input.version !== undefined && input.version !== DOCUMENT_VERSION) {
+    report?.(`version: expected "${DOCUMENT_VERSION}", read as that`)
   }
+  if (input.layout !== undefined && !isPlainObject(input.layout)) report?.('layout: must be an object, ignored')
   return {
     version: DOCUMENT_VERSION,
-    layout: normalizeLayout(layoutInput),
-    content: normalizeContent(input.content),
+    layout: normalizeLayout(isPlainObject(input.layout) ? (input.layout as Partial<PageLayout>) : {}, report),
+    content: normalizeContent(input.content, report),
   }
 }
 
