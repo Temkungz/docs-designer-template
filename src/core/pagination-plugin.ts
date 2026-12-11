@@ -24,7 +24,8 @@ export const paginationKey = new PluginKey<PaginationState>('ddtPagination')
 export interface PaginationOptions {
   getMetrics: () => PageMetricsPx
   onPages: (pageCount: number) => void
-  widowControl: boolean
+  /** Read on every layout, it is part of the page layout. */
+  widowControl: () => boolean
 }
 
 function widgetFor(b: ResolvedBreak): Decoration {
@@ -102,7 +103,7 @@ export const Pagination = Extension.create<PaginationOptions>({
         throw new Error('Pagination: getMetrics not configured')
       },
       onPages: () => {},
-      widowControl: true,
+      widowControl: () => true,
     }
   },
 
@@ -182,7 +183,7 @@ export const Pagination = Extension.create<PaginationOptions>({
             const result = computePageBreaks(
               measured.units,
               { contentHeight: metrics.contentHeight, pitch: metrics.pitch },
-              { widowControl: options.widowControl },
+              { widowControl: options.widowControl() },
             )
             const resolved: ResolvedBreak[] = []
             for (const b of result.breaks) {

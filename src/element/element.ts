@@ -1,4 +1,5 @@
 import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode } from '../core/index.js'
+import { invalidDataIssue, invalidDataReport } from '../spec/invalid-data.js'
 import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
 import { createSideRuler, type SideRuler } from './side-ruler.js'
@@ -449,7 +450,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
         const parsed = this._parseJsonAttr(name, next)
         if (parsed === undefined || parsed === null) break
         if (typeof parsed === 'object' && !Array.isArray(parsed)) this.setLayout(parsed as Partial<PageLayout>)
-        else this._invalidData({ code: 'rejected', errors: ['attribute "layout": must be a JSON object, ignored'] })
+        else this._invalidData(invalidDataReport('rejected', [invalidDataIssue('attribute-not-an-object', 'attribute "layout"')]))
         break
       }
       case 'mode':
@@ -504,7 +505,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     try {
       return JSON.parse(text)
     } catch (error) {
-      this._invalidData({ code: 'invalid-json', errors: [`attribute "${name}": not valid JSON, ignored (${(error as Error).message})`] })
+      this._invalidData(invalidDataReport('invalid-json', [invalidDataIssue('invalid-json', `attribute "${name}"`, { detail: (error as Error).message })]))
       return undefined
     }
   }

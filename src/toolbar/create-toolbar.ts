@@ -47,7 +47,7 @@ function mountToolbarStyles(doc: Document): () => void {
 
 type Entry =
   | { kind: 'heading'; label: string }
-  | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string; disabled?: boolean; swatch?: string }
+  | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string; disabled?: boolean; swatch?: string; toggle?: boolean }
   /** A menu entry that, when chosen, fills the panel with fields of its own (`fill`) instead of closing it. */
   | { kind: 'form'; label: string; checked: boolean; fill: (panel: HTMLElement) => void }
 
@@ -127,6 +127,7 @@ function createDropdown(
         panel.appendChild(item)
         continue
       }
+      if (entry.toggle) item.setAttribute('role', 'menuitemcheckbox')
       item.setAttribute('aria-checked', String(entry.checked))
       if (entry.disabled) item.disabled = true
       const tick = doc.createElement('span')
@@ -749,10 +750,12 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
                   numberField(doc, labels.customLineSpacing, () => editor.getLayout().lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, 0.05, (value) => editor.setLayout({ lineHeight: value })),
                 ),
             })
+            out.push({ kind: 'item', value: 'widowControl', label: labels.widowControl, checked: editor.getLayout().widowControl !== false, toggle: true })
             return out
           },
           (value) => {
-            editor.setLayout({ lineHeight: Number(value) })
+            if (value === 'widowControl') editor.setLayout({ widowControl: editor.getLayout().widowControl === false })
+            else editor.setLayout({ lineHeight: Number(value) })
             editor.focus()
           },
         )

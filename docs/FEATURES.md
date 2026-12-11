@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-11 02:31 (Asia/Bangkok) - matches version 0.12.0_
+_Last edited: 2026-12-11 13:09 (Asia/Bangkok) - matches version 0.14.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -17,12 +17,13 @@ How to read the tables:
 | Feature | Source | Button | Without a button | Demo | Tests |
 | --- | --- | --- | --- | --- | --- |
 | A4 page, margins, line height (`layout`) | ours | margins and line spacing menus | `setLayout()`, `layout` attribute; the `layoutchange` event fires only when the layout really changes | yes | unit + browser |
-| Automatic page breaks (widow/orphan control, keep headings with the next line, table rows move as a unit, breaks inside long paragraphs) | ours | - | automatic | yes | unit + browser |
+| Automatic page breaks (headings kept whole and with the next line, table rows move as a unit, breaks inside long paragraphs) | ours | - | automatic | yes | unit + browser |
+| Prevent single lines at page breaks (widow / orphan control, on by default) | ours | in the line spacing menu | `setLayout({ widowControl: false })` to switch it off, `layout` attribute / prop | yes (the menu, and a "Try it" line) | unit + browser |
 | Page numbers `n / N` (off by default; on / off at run time) | ours | yes (page with a number; follows the `show-page-numbers` attribute both ways) | `showPageNumbers` option / `show-page-numbers` attribute, `setShowPageNumbers()` | yes (switched on, with the button) | unit + browser |
-| Print only the A4 pages (Ctrl/Cmd+P). Several editors on one web page each start on a new sheet; their own margins apply in Chrome and Edge, not in Safari (see README, Known limits) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
+| Print only the A4 pages (Ctrl/Cmd+P). Several editors on one web page each start on a new sheet; their own margins and page numbers apply in Chrome and Edge, not in Safari (see README, Known limits) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
 | View mode and edit mode | ours | eye / pencil switch | `setEditable()`, `mode` / `editable` attribute | yes | unit + browser |
 | Document JSON `doc@1`, unknown nodes kept unchanged | ours | - | `getValue()` / `setValue()`, `value` | yes (live JSON box) | unit |
-| Report of data that cannot be used as given (document, layout, options), with nothing lost silently | ours | - | `onInvalidData` option / prop, `invaliddata` event; console warning by default | yes ("Load JSON" with a wrong value) | unit + browser |
+| Report of data that cannot be used as given (document structure, marks, layout, options), each problem with a code to translate (`formatInvalidDataIssue`). Unknown attributes are still dropped without a report | ours | - | `onInvalidData` option / prop, `invaliddata` event; console warning by default | yes ("Load JSON" with a wrong value) | unit + browser |
 | Tab key mode and keyboard way out (Escape, then Tab) | ours | - | `tabKey` option (`tab` default, `focus`) / `tab-key` attribute; Escape then Tab always leaves the editor | yes ("Try it" list; press Esc, then Tab) | unit + browser |
 | Accessible name of the page for screen readers (`role="textbox"`, multiline) | ours | - | `editorLabel` option (default `Document editor`) / `editor-label` attribute | yes (the default name) | unit + browser |
 | Toolbar menus from the keyboard: Enter or Space opens a menu on its first entry, arrows move, Escape closes, Tab out closes | ours | - | automatic | yes | browser |
@@ -139,5 +140,5 @@ Template variables, signatures and anything tied to a database are out of scope 
 ## Making it your own
 
 - Toolbar: choose, order and replace buttons (`items`, your own buttons with `CustomToolbarItem`), fonts, icons, labels, sizes, margin presets. See "Toolbar and ruler" in [USAGE.md](USAGE.md).
-- Editor: add your own Tiptap extensions with the `extensions` option (they are appended to the built-in ones).
+- Editor: add your own Tiptap extensions with the `extensions` option (they are appended to the built-in ones). Their nodes and marks load and save like the built-in ones. The demo does not show this: it needs a build step.
 - Use only what you need: the core editor, the ruler, the toolbar, the Web Component and the React adapter are separate imports.

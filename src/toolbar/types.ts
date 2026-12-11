@@ -155,6 +155,8 @@ export interface ToolbarLabels {
   marginBottom: string
   marginLeft: string
   customLineSpacing: string
+  /** The switch under the line spacing values (`layout.widowControl`). */
+  widowControl: string
   groupThai: string
   groupInternational: string
   view: string
@@ -209,6 +211,7 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   marginBottom: 'Bottom (mm)',
   marginLeft: 'Left (mm)',
   customLineSpacing: 'Line spacing (0.8 \u2013 3)',
+  widowControl: 'Prevent single lines at page breaks',
   groupThai: 'Thai fonts',
   groupInternational: 'International fonts',
   view: 'View (read only)',

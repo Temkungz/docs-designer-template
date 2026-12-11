@@ -1,6 +1,6 @@
 # Architecture
 
-_Last edited: 2026-12-11 02:31 (Asia/Bangkok)_
+_Last edited: 2026-12-11 13:09 (Asia/Bangkok)_
 
 Goal: a Word-like A4 page + ruler editor that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
@@ -22,13 +22,15 @@ The backend only stores JSON; it never runs this code.
 { "version": "doc@1", "layout": { "size": "A4", "marginsMm": {...}, "lineHeight": 1.3 }, "content": { "type": "doc", "content": [...] } }
 ```
 
-`content` is Tiptap/ProseMirror JSON. Node types the library does not know are kept (as opaque
-`unknownBlock` / `unknownInline` nodes) and written back unchanged. Limits: unknown *marks* and unknown *attributes* on known nodes are dropped (the text stays), and unknown top-level keys of the document wrapper are not kept.
+`content` is Tiptap/ProseMirror JSON. "Known" means known to the schema of this editor, so nodes and marks of a host's own `extensions` are loaded as themselves.
+Other node types are kept (as opaque `unknownBlock` / `unknownInline` nodes) and written back unchanged. Limits: other *marks* are removed and reported,
+unknown *attributes* on known nodes are dropped (the text stays), and unknown top-level keys of the document wrapper are not kept.
 
 A value gets into the editor in one place, `loadDocument` (`src/core/content-io.ts`), at creation and in `setValue`:
-`unreadableReason` (is there a document at all?), then `normalizeDocument` with a collector for what it had to change, then a check against the editor schema.
+`unreadableIssue` (is there a document at all?), then `normalizeDocument` with a collector for what it had to change, then `toEditorContent` with the types of the editor schema, then a check against that schema.
 A top-level block the schema does not allow where it is becomes an opaque node, so the editor document stays valid and the block is saved unchanged.
-Whatever repairs data also reports it (`InvalidDataReport`, `src/spec`); element and React only pass the report on.
+Whatever repairs data also reports it (`InvalidDataReport`); element and React only pass the report on. Every problem is a code, a path and values (`src/spec/invalid-data.ts`),
+and its English sentence comes from the one list there, so `errors` and `issues` cannot disagree. Code that needs to know where a problem was reads `path`, never the sentence.
 
 ## How pagination works (single editor, in-flow page breaks)
 
@@ -41,14 +43,17 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
 2. After every change, a plugin measures the laid-out document **without** page spacers (natural positions).
 3. A pure function (`spec/pagination`) walks the measured lines top to bottom and decides, greedily,
    where each page ends: a line that does not fit in the remaining page height moves to the next page.
-   Blocks that must not be split (images, table rows, headings kept with the next line) move as a unit.
+   Blocks that must not be split (images, table rows, headings) move as a unit; a heading also stays with the next line.
+   By default (`layout.widowControl` unless `false`) the word processor rule also applies: no single line of a paragraph alone, so a line
+   that wraps past a page end moves the line before along. Switched off, lines already on a page stay there while the user types.
 4. For each break the plugin adds a ProseMirror *widget decoration* ("spacer", a block-level box)
    right before the first line of the next page. Its height = rest of the current page + bottom margin + gap + top margin,
    so the next line lands exactly at the top of the next page's content area.
 5. Page count = breaks + 1. Page numbers are drawn as overlays.
 6. Printing: every spacer becomes a real CSS page break (`break-after: page`) and the page margins become an `@page` rule
    (`size: A4` plus the layout margins, built in `src/core/styles.ts`), so the printed page boundaries equal the on-screen ones.
-   Page numbers are printed through the margin boxes of the same `@page` rule.
+   Page numbers are printed through the margin boxes of the same `@page` rule. `counter(page)` counts the whole print job, so while more than one
+   `printOnly` editor is on the web page, each named page counts with a counter of its own and prints the editor's page count (`createDocumentEditor` rewrites the rules of all of them when one comes or goes).
    Each editor writes two rules (`printPageRules`): a named page (`@page ddt-N`, used by its root with `printOnly`) and an unnamed fallback.
    Every fallback `<style>` is inserted before every named one, because Chromium applies `@page` rules in document order: an unnamed rule
    coming later overrides a named one.
@@ -71,6 +76,8 @@ Purpose of each, step-by-step run guide and how the hosted copy is made from the
 ## Public API
 
 See `src/core/types.ts` (`createDocumentEditor`, `DocumentEditor`), `src/ruler` (`createRuler`) and `src/toolbar` (`createToolbar`, `ToolbarOptions`).
+For reports of wrong data, `src/spec/index.ts` exports `formatInvalidDataIssue`, `INVALID_DATA_MESSAGES` and the types `InvalidDataReport`, `InvalidDataIssue`, `InvalidDataIssueCode`;
+the functions that build reports stay inside the library.
 
 The element and the toolbar/ruler know each other only through hooks (`registerRuler`, `registerToolbar`), so a project that imports only `docs-designer-template/element`
 stays free of both. `docs-designer-template/full` and the standalone file register all of it.

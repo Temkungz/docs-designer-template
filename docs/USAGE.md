@@ -365,6 +365,10 @@ The JSON shape (format version `doc@1`):
 }
 ```
 
+No single line of a paragraph is left alone at the bottom or top of a page, like in a word processor (**on by default**). That is why a line typed past
+the end of a page takes the line before it along. To keep lines where they are, switch it off: untick "Prevent single lines at page breaks" in the line spacing
+menu of the toolbar, or call `setLayout({ widowControl: false })`. The document then holds `"widowControl": false` in its `layout`; without the key the rule is on.
+
 The simple rules for the backend:
 
 1. **Store it as a string. Do not edit it or interpret it** (a `TEXT`, `JSON` or `JSONB` column all work, and no field inside `content` needs to be understood).
@@ -374,13 +378,14 @@ The simple rules for the backend:
 
 ### When the data is wrong
 
-The editor never guesses silently. If a value, a layout or an option cannot be used as given, you get a report:
+If a value, a layout or an option cannot be used as given, you get a report (one exception: unknown attributes are dropped without one, see below):
 
 ```js
 editor.addEventListener('invaliddata', (event) => {
   event.preventDefault() // only if you show your own message; without it the report is also written to the console
-  const { code, errors } = event.detail
+  const { code, errors, issues } = event.detail
   // errors: ["layout.marginsMm.top: -5 is outside 5 to 60, used 5", ...]
+  // issues: [{ code: 'out-of-range', path: 'layout.marginsMm.top', params: { value: -5, min: 5, max: 60, used: 5 }, message: '...' }, ...]
 })
 ```
 
@@ -400,6 +405,47 @@ React: the prop `onInvalidData`. `createDocumentEditor`: the option `onInvalidDa
 | `setLayout()`, `layout` | report (a value that is not a number keeps the current one) | - |
 
 `null` / `undefined`, plain Tiptap JSON (`{ type: 'doc' }`) and a layout with only some values are all normal and are not reported.
+
+#### Showing the problems in your own language
+
+`errors` holds English sentences. `issues` holds the same problems in the same order as data: a `code` that stays the same between releases, the `path` (where it
+is), and `params` (the values in the sentence). Give your own texts to `formatInvalidDataIssue`; a code you leave out stays English.
+
+```js
+import { formatInvalidDataIssue } from 'docs-designer-template' // script tag: DocsDesignerTemplate.formatInvalidDataIssue
+
+const thai = { 'out-of-range': 'ค่า {value} อยู่นอกช่วง {min} ถึง {max} จึงใช้ {used}', 'unknown-mark': 'ไม่รู้จักรูปแบบ "{mark}" จึงเอาออก' }
+const lines = event.detail.issues.map((issue) => formatInvalidDataIssue(issue, thai))
+```
+
+| `issue.code` | `params` | English text |
+| --- | --- | --- |
+| `document-not-an-object` | - | `must be an object` |
+| `document-is-a-string` | - | `must be an object (parse a JSON string first)` |
+| `content-missing` | - | `is missing` |
+| `content-not-a-node` | - | `must be a document node (it needs a "type")` |
+| `content-unreadable` | - | `could not be read, an empty page is used` |
+| `wrong-version` | `expected` | `expected "{expected}", read as that` |
+| `not-a-node` | - | `not a node (it needs a "type"), left out` |
+| `too-deep` | `max` | `nested deeper than {max} levels, left out` |
+| `not-an-array` | - | `must be an array, left out` |
+| `attrs-not-an-object` | - | `must be an object, left out` |
+| `mark-without-type` | - | `a mark without a "type", left out` |
+| `text-not-a-string` | - | `a text node needs a string, left out` |
+| `unknown-mark` | `mark` | `the editor has no "{mark}" mark, removed` |
+| `repeated-mark` | `mark` | `a second "{mark}" mark on the same text, removed` |
+| `misplaced-block` | - | `does not fit the document structure, kept as a locked block` |
+| `load-failed` | - | `the editor could not load it` |
+| `not-an-object` | - | `must be an object, ignored` |
+| `not-a-number` | - | `not a number, ignored` |
+| `out-of-range` | `value`, `min`, `max`, `used` | `{value} is outside {min} to {max}, used {used}` |
+| `unknown-size` | `allowed` | `must be one of {allowed}, ignored` |
+| `not-a-boolean` | - | `must be true or false, ignored` |
+| `unknown-option-value` | `allowed`, `used` | `must be {allowed}, used {used}` |
+| `attribute-not-an-object` | - | `must be a JSON object, ignored` |
+| `invalid-json` | `detail` | `not valid JSON, ignored ({detail})` |
+
+`{name}` in a text is filled from `params`. The values in `params.allowed`, `params.used` of `unknown-option-value`, and `params.detail` of `invalid-json` (the browser's own message) are not translated.
 
 > If you save automatically: after a `rejected` report at creation the page is empty. Do not save that over your stored document.
 
@@ -437,9 +483,11 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 ```
 
 > `version: "doc@1"` is the version of the **JSON format**, not the npm version. If the format changes later, the library will still read old `doc@1` documents, and
-> **node types** the library does not know are written back unchanged, so they are not lost on the way. Limits you must know: unknown marks (for example `link`, `highlight`)
-> and unknown attributes on nodes the library does know **are dropped** (the text stays), and unknown keys next to `version`/`layout`/`content` are not kept.
-> If your system needs that data, store it separately outside this library's JSON.
+> **node types** the editor does not know are written back unchanged, so they are not lost on the way. Limits you must know: a **mark** the editor does not have
+> (for example `link`, `highlight`) **is removed** (the text stays) and reported as `unknown-mark`; unknown **attributes** on nodes the editor does know are dropped
+> without a report, and unknown keys next to `version`/`layout`/`content` are not kept.
+> Nodes and marks added by your own `extensions` option count as known: they load as themselves and are saved again. Load such a document with the same extensions;
+> an editor without them removes the marks, so do not save from it. If your system needs other data, store it separately outside this library's JSON.
 
 ---
 
@@ -450,7 +498,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | Attribute | Property | Meaning |
 | --- | --- | --- |
 | `value` (JSON string) | `value` (`DocumentJson \| null`) | The document. It may be set before the element is connected to the DOM (it is kept until the editor is created). |
-| `layout` (JSON string) | `layout` (set: `Partial<PageLayout>`, get: `PageLayout`) | Paper size, margins (mm) and line height. When set, it wins over the layout stored in the document at creation time. |
+| `layout` (JSON string) | `layout` (set: `Partial<PageLayout>`, get: `PageLayout`) | Paper size, margins (mm), line height and `widowControl` (see below). When set, it wins over the layout stored in the document at creation time. |
 | `mode="edit\|view"` | `mode` | `view` = read only. |
 | `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
 | `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). The toolbar's page numbers button flips it and the attribute follows. |
@@ -605,7 +653,9 @@ It is on by default. To switch it off and print the whole web page (the pages st
 If a page has several editors with this switch on, they all print, one after the other, and nothing else does.
 Each of them starts on a new sheet (undo with CSS: `.ddt-root{page:auto!important;break-before:auto!important}`).
 In Chrome and Edge each also prints with its own page margins. The WebKit engine of Safari uses the margins of the last editor for all of them, so give them the same margins
-if your users print from Safari; Firefox has not been tried. Printed page numbers count the whole print job.
+if your users print from Safari; Firefox has not been tried.
+Printed page numbers also start again at 1 for each editor in Chrome and Edge, like on screen. In other browsers, and with `printOnly: false`, they count the whole
+print job (printed page numbers have not been checked in Safari or Firefox).
 It needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121 or newer); an older browser prints the whole web page.
 
 ---

@@ -32,6 +32,22 @@ describe('computePageBreaks', () => {
     expect(r.breaks[0]?.spacer).toBe(30)
   })
 
+  it('without widow control moves only the line that does not fit: lines already on the page stay', () => {
+    const off = { widowControl: false }
+    expect(computePageBreaks(paragraphs([9, 2]), geo, off).breaks[0]?.unitIndex).toBe(10) // 2-line paragraph: line 1 only
+    expect(computePageBreaks(paragraphs([11]), geo, off).breaks[0]?.unitIndex).toBe(10) // long paragraph: last line only
+  })
+
+  it('still breaks a heading that is taller than a page, and the text after it', () => {
+    const r = computePageBreaks(paragraphs([12, 12], [0]), geo)
+    expect(r.breaks.map((b) => b.unitIndex)).toEqual([10, 20])
+  })
+
+  it('never cuts a heading in two', () => {
+    // 9 lines, then a 2-line heading whose second line does not fit
+    expect(computePageBreaks(paragraphs([9, 2, 3], [1]), geo).breaks[0]?.unitIndex).toBe(9)
+  })
+
   it('applies orphan control (never leaves 1 line at the bottom)', () => {
     // 9 lines of first block fill y 0-90; second block of 4 lines: line0 fits (90-100), line1 does not
     const r = computePageBreaks(paragraphs([9, 4]), geo)
@@ -43,11 +59,6 @@ describe('computePageBreaks', () => {
     // block of 11 lines: natural break after 10 lines leaves 1 line -> move break one line earlier
     const r = computePageBreaks(paragraphs([11]), geo)
     expect(r.breaks[0]?.unitIndex).toBe(9)
-  })
-
-  it('can disable widow control', () => {
-    const r = computePageBreaks(paragraphs([11]), geo, { widowControl: false })
-    expect(r.breaks[0]?.unitIndex).toBe(10)
   })
 
   it('keeps a heading with the next block', () => {

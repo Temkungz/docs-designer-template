@@ -6,7 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createDocumentEditor, type DocumentEditor } from '../../src/core/index.js'
 import { defineDocsDesignerTemplate, type DocsDesignerTemplateElement } from '../../src/element/element.js'
 import { DocsDesigner, type DocsDesignerHandle } from '../../src/react/index.js'
-import { normalizeDocument, unreadableReason, type DocumentJson, type InvalidDataReport } from '../../src/spec/index.js'
+import { normalizeDocument, unreadableReason, type DocumentJson, type InvalidDataReport, normalizeLayout, validateDocument } from '../../src/spec/index.js'
 import { stubRangeRects } from './jsdom-layout-stub.js'
 
 stubRangeRects()
@@ -269,5 +269,19 @@ describe('the React component', () => {
     await render({ ref, value: good, onInvalidData })
     expect(() => ref.current!.setValue('oops' as unknown as DocumentJson)).toThrow(/rejected/)
     expect(onInvalidData.mock.calls.map(([r]) => r.code)).toEqual(['rejected'])
+  })
+})
+
+describe('layout.widowControl', () => {
+  it('stays out of a layout that never had it, keeps what was given and reports anything but true / false', () => {
+    const errors: string[] = []
+    expect('widowControl' in normalizeLayout({}, (e) => errors.push(e))).toBe(false)
+    expect(normalizeLayout({ widowControl: true }).widowControl).toBe(true)
+    expect(errors).toEqual([])
+    expect(normalizeLayout({ widowControl: 'yes' as never }, (e) => errors.push(e)).widowControl).toBeUndefined()
+    expect(errors).toEqual(['layout.widowControl: must be true or false, ignored'])
+    const doc = { version: 'doc@1', layout: normalizeLayout({ widowControl: true }), content: { type: 'doc', content: [] } }
+    expect(validateDocument(doc).errors).not.toContain('layout.widowControl: must be true or false')
+    expect(validateDocument({ ...doc, layout: { ...doc.layout, widowControl: 1 } }).errors).toContain('layout.widowControl: must be true or false')
   })
 })

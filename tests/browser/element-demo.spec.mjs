@@ -269,6 +269,21 @@ await check('margin presets and line spacing change the layout and refresh the J
   assert.deepEqual([wide.top, wide.left, wide.right, wide.bottom], [25.4, 50.8, 50.8, 25.4])
 })
 
+await check('the line spacing menu has the single lines switch, on at first, and it is saved with the layout', async () => {
+  const item = page.getByRole('menuitemcheckbox', { name: 'Prevent single lines at page breaks' })
+  await page.evaluate(() => {
+    window.layoutEvents = []
+    document.querySelector('docs-designer-template').addEventListener('layoutchange', (e) => window.layoutEvents.push(e.detail.widowControl))
+  })
+  for (const expected of [false, true]) {
+    await page.getByRole('button', { name: 'Line spacing' }).click()
+    assert.equal(await item.getAttribute('aria-checked'), String(!expected))
+    await item.click()
+    assert.equal((await value()).layout.widowControl, expected)
+  }
+  assert.deepEqual(await page.evaluate(() => window.layoutEvents), [false, true])
+})
+
 await check('Load JSON names what is wrong: a bad value is repaired and listed, an unusable one is refused and the text stays', async () => {
   const load = async (text) => {
     await page.fill('#json', text)
@@ -277,7 +292,7 @@ await check('Load JSON names what is wrong: a bad value is repaired and listed, 
   }
   const original = await value()
   const repaired = { ...original, layout: { ...original.layout, marginsMm: { ...original.layout.marginsMm, top: -5 } } }
-  assert.match(await load(json(repaired)), /Loaded with problems: layout\.marginsMm\.top: -5 is outside 5 to 60, used 5/)
+  assert.match(await load(json(repaired)), /Loaded with problems: layout\.marginsMm\.top: -5 is outside 5 to 60, used 5 \[out-of-range\]/)
   assert.equal((await value()).layout.marginsMm.top, 5)
   const before = json(await value())
   assert.match(await load('"oops"'), /Not loaded, the document is unchanged: document: must be an object/)

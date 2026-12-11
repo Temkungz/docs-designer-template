@@ -1,7 +1,9 @@
 // Bridge to the spec-level document IO (kept in one place so the editor has one import).
 import type { Schema } from '@tiptap/pm/model'
-import { DEFAULT_LAYOUT, DOCUMENT_VERSION, UNKNOWN_BLOCK_TYPE, fromEditorContent, normalizeDocument, toEditorContent, unreadableReason } from '../spec/index.js'
-import type { DocumentJson, InvalidDataReport, JsonNode } from '../spec/index.js'
+import { DEFAULT_LAYOUT, DOCUMENT_VERSION, UNKNOWN_BLOCK_TYPE, fromEditorContent, normalizeDocument, toEditorContent } from '../spec/index.js'
+import { unreadableIssue } from '../spec/document-io.js'
+import { invalidDataIssue, invalidDataReport } from '../spec/invalid-data.js'
+import type { DocumentJson, InvalidDataIssue, InvalidDataReport, JsonNode, KnownTypes } from '../spec/index.js'
 
 const MAX_REPORTED = 50
 
@@ -10,6 +12,18 @@ export function emptyDocument(): DocumentJson {
     version: DOCUMENT_VERSION,
     layout: { ...DEFAULT_LAYOUT, marginsMm: { ...DEFAULT_LAYOUT.marginsMm } },
     content: { type: 'doc', content: [{ type: 'paragraph' }] },
+  }
+}
+
+/** What this editor has, the host's own extensions included. */
+function knownTypes(schema: Schema): KnownTypes {
+  const nodes = Object.values(schema.nodes)
+  const marks = Object.values(schema.marks)
+  return {
+    nodes: new Set(nodes.map((node) => node.name)),
+    marks: new Set(marks.map((mark) => mark.name)),
+    textblocks: new Set(nodes.filter((node) => node.inlineContent).map((node) => node.name)),
+    repeatableMarks: new Set(marks.filter((mark) => !mark.excludes(mark)).map((mark) => mark.name)),
   }
 }
 
@@ -26,11 +40,17 @@ const fits = (schema: Schema, json: JsonNode): boolean => {
  * A node of a known type in a place the schema does not allow (text outside a paragraph, a list item outside a list) would give an
  * invalid editor document. Such a top-level block is kept as an opaque node instead, so `getValue()` returns it exactly as it came in.
  */
-function lockMisplacedBlocks(original: JsonNode, converted: JsonNode, schema: Schema, errors: string[]): JsonNode {
+function lockMisplacedBlocks(original: JsonNode, converted: JsonNode, schema: Schema, issues: InvalidDataIssue[]): JsonNode {
   if (fits(schema, converted)) return converted
   const content = (converted.content ?? []).map((block, i) => {
     if (fits(schema, { type: 'doc', content: [block] })) return block
-    errors.push(`content.content[${i}]: does not fit the document structure, kept as a locked block`)
+    const path = `content.content[${i}]`
+    // The locked block keeps its JSON, so no mark was removed from it after all.
+    for (let at = issues.length - 1; at >= 0; at--) {
+      const issue = issues[at] as InvalidDataIssue
+      if (issue.path.startsWith(`${path}.`) && (issue.code === 'unknown-mark' || issue.code === 'repeated-mark')) issues.splice(at, 1)
+    }
+    issues.push(invalidDataIssue('misplaced-block', path))
     return { type: UNKNOWN_BLOCK_TYPE, attrs: { raw: original.content?.[i] ?? block } }
   })
   return { type: 'doc', content }
@@ -47,15 +67,16 @@ export interface LoadedDocument {
 
 /** The one way a value gets into the editor, at creation and in `setValue`. Never throws; `null` / `undefined` give an empty page. */
 export function loadDocument(input: unknown, schema: Schema): LoadedDocument {
-  const unreadable = unreadableReason(input)
+  const unreadable = unreadableIssue(input)
   if (unreadable) {
     const document = emptyDocument()
-    return { document, content: document.content, report: { code: 'rejected', errors: [unreadable] } }
+    return { document, content: document.content, report: invalidDataReport('rejected', [unreadable]) }
   }
-  const errors: string[] = []
-  const document = normalizeDocument(input, (problem) => errors.push(problem))
-  const content = lockMisplacedBlocks(document.content, toEditorContent(document.content), schema, errors)
-  return { document, content, report: errors.length > 0 ? { code: 'repaired', errors: errors.slice(0, MAX_REPORTED) } : null }
+  const issues: InvalidDataIssue[] = []
+  const collect = (_message: string, issue: InvalidDataIssue): void => void issues.push(issue)
+  const document = normalizeDocument(input, collect)
+  const content = lockMisplacedBlocks(document.content, toEditorContent(document.content, knownTypes(schema), collect), schema, issues)
+  return { document, content, report: issues.length > 0 ? invalidDataReport('repaired', issues.slice(0, MAX_REPORTED)) : null }
 }
 
 /** What happens to a report when the host gives no handler of its own. */

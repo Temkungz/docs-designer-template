@@ -89,15 +89,17 @@ export function computePageBreaks(
       continue
     }
 
-    // Try to move the break earlier (widow/orphan control, keep-with-next).
+    // Try to move the break earlier (heading kept whole, widow/orphan control, keep-with-next).
     let k = i
-    if (widowControl && u.lineCount > 1 && !forced.has(i)) {
+    if (u.lineCount > 1 && !forced.has(i)) {
       const l = u.lineIndex
       const count = u.lineCount
       const start = i - l
-      if (l === 1) k = start
-      else if (l === count - 1 && count >= 3) {
-        k = count - 2 < 2 ? start : i - 1
+      // A heading (its last line is marked keepWithNext) is never cut in two.
+      if (units[start + count - 1]?.keepWithNext) k = start
+      else if (widowControl) {
+        if (l === 1) k = start
+        else if (l === count - 1 && count >= 3) k = count - 2 < 2 ? start : i - 1
       }
     }
     for (;;) {
@@ -109,7 +111,7 @@ export function computePageBreaks(
       k = jb
     }
     const lastBreak = breaks.length ? (breaks[breaks.length - 1] as PageBreakResult).unitIndex : -1
-    if (k < i && k > lastBreak) {
+    if (k < i && k > lastBreak && !forced.has(k)) {
       while (breaks.length && (breaks[breaks.length - 1] as PageBreakResult).unitIndex >= k) breaks.pop()
       shift = shiftAt[k] as number
       forced.add(k)

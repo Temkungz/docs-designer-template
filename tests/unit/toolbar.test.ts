@@ -691,7 +691,7 @@ describe('createToolbar: margins and line spacing like a word processor', () => 
   it('has the line spacings 1, 1.15, 1.5, 2 and a Custom field that takes 0.8 to 3', () => {
     toolbar = createToolbar({ element: host, editor, items: ['lineSpacing'] })
     const panel = openMenu('Line spacing')
-    expect([...panel.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent!.trim())).toEqual(['1', '1.15', '1.5', '2', 'Custom…'])
+    expect([...panel.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent!.trim())).toEqual(['1', '1.15', '1.5', '2', 'Custom…', 'Prevent single lines at page breaks'])
     click(menuItem(panel, 'Custom…'))
     const input = panel.querySelector<HTMLInputElement>('.ddt-tb-field input')!
     input.value = '1.75'

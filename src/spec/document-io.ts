@@ -2,13 +2,14 @@
  * Pure (no DOM, no Tiptap) rules for loading and saving a document.
  *
  *  - `toEditorContent`   : stored JSON -> JSON the editor schema can load
- *                          (anything the editor does not know becomes an opaque "unknown" node)
+ *                          (a node the editor does not know becomes an opaque "unknown" node)
  *  - `fromEditorContent` : editor JSON -> stored JSON (opaque nodes are restored byte for byte)
  *  - `normalizeDocument` : any input -> a valid `doc@1` document (never throws); it can report what it had to change
  *  - `unreadableReason`  : why an input holds no document at all, if so
  *  - `validateDocument`  : any input -> list of human readable problems
  */
 import { DOCUMENT_VERSION, type DocumentJson, type JsonNode } from './document.js'
+import { invalidDataIssue, tell, type InvalidDataIssue, type ReportProblem } from './invalid-data.js'
 import {
   PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM,
   normalizeLayout,
@@ -45,6 +46,18 @@ export const UNKNOWN_INLINE_TYPE = 'unknownInline'
 
 /** Nodes whose children are inline (text-like). Everything else holds blocks. */
 const INLINE_CONTAINERS: ReadonlySet<string> = new Set(['paragraph', 'heading'])
+
+/** What the editor that loads a document knows. The default is the schema of `createExtensions()`. */
+export interface KnownTypes {
+  nodes: ReadonlySet<string>
+  marks: ReadonlySet<string>
+  /** Nodes whose children are inline. */
+  textblocks: ReadonlySet<string>
+  /** Marks that may sit on one text more than once (`excludes: ''`). */
+  repeatableMarks: ReadonlySet<string>
+}
+
+const BUILT_IN: KnownTypes = { nodes: KNOWN_NODE_TYPES, marks: KNOWN_MARK_TYPES, textblocks: INLINE_CONTAINERS, repeatableMarks: new Set() }
 
 /** Containers that only accept specific child types (the schema would reject anything else). */
 const STRICT_CHILDREN: Readonly<Record<string, ReadonlySet<string>>> = {
@@ -83,55 +96,67 @@ function opaqueNode(original: JsonNode, inline: boolean): JsonNode {
   }
 }
 
-function isUnknownType(type: unknown): boolean {
-  return typeof type !== 'string' || !KNOWN_NODE_TYPES.has(type)
-}
-
 /**
- * Replaces everything the editor schema does not know by an opaque `unknownBlock` / `unknownInline`
+ * Replaces every node the editor schema does not know by an opaque `unknownBlock` / `unknownInline`
  * node that carries the original JSON in `attrs.raw`. The input is never mutated.
+ *
+ * `known` is what this editor has, so nodes and marks added by a host's own extensions are loaded as themselves.
  *
  * - An unknown node inside a paragraph/heading becomes `unknownInline`, anywhere else `unknownBlock`.
  * - If an unknown node sits where the schema only allows specific children (a list, a table, a table
  *   row, the first child of a list item) the whole container becomes opaque so the document stays valid.
- * - Unknown marks are dropped and the text is kept (marks cannot be carried by an opaque node
- *   without making the text uneditable).
+ * - Unknown marks are removed, the text is kept (marks cannot be carried by an opaque node
+ *   without making the text uneditable), and `report` hears about each one.
  */
-export function toEditorContent(json: JsonNode): JsonNode {
-  return convert(json, false, 0) ?? opaqueNode(json, false)
+export function toEditorContent(json: JsonNode, known: KnownTypes = BUILT_IN, report?: ReportProblem): JsonNode {
+  const removed: InvalidDataIssue[] = []
+  const content = convert(json, false, 0, 'content', known, removed)
+  if (!content) return opaqueNode(json, false)
+  for (const issue of removed) report?.(issue.message, issue)
+  return content
 }
 
-/** Returns null when `node` cannot live in its parent (the caller then makes the parent opaque). */
-function convert(node: JsonNode, inInlineContext: boolean, depth: number): JsonNode | null {
-  if (depth > MAX_DEPTH || isUnknownType(node.type)) return opaqueNode(node, inInlineContext)
+/**
+ * Returns null when `node` cannot live in its parent (the caller then makes the parent opaque).
+ * `removed` collects the marks taken off; an opaque node keeps its JSON as it is, so what was noted inside it is forgotten again.
+ */
+function convert(node: JsonNode, inInlineContext: boolean, depth: number, path: string, known: KnownTypes, removed: InvalidDataIssue[]): JsonNode | null {
+  const noted = removed.length
+  const opaque = (): JsonNode => {
+    removed.length = noted
+    return opaqueNode(node, inInlineContext)
+  }
+  if (depth > MAX_DEPTH || typeof node.type !== 'string' || !known.nodes.has(node.type)) return opaque()
 
-  const type = node.type as string
+  const type = node.type
   const out: JsonNode = { ...cloneShallowWithoutChildren(node) }
 
-  if (type === 'text' && Array.isArray(node.marks)) {
-    // Unknown marks are dropped; a second mark of the same type is dropped too (the editor schema allows one per type).
+  if (Array.isArray(node.marks)) {
+    // A second mark of the same type is removed too, unless the mark allows it (the editor schema otherwise holds one per type).
     const seen = new Set<string>()
     const marks = node.marks.filter((m) => {
-      if (!isPlainObject(m) || typeof m.type !== 'string' || !KNOWN_MARK_TYPES.has(m.type) || seen.has(m.type)) return false
+      if (!isPlainObject(m) || typeof m.type !== 'string') return false
+      const code = !known.marks.has(m.type) ? 'unknown-mark' : seen.has(m.type) && !known.repeatableMarks.has(m.type) ? 'repeated-mark' : null
+      if (code) removed.push(invalidDataIssue(code, `${path}.marks`, { mark: m.type }))
       seen.add(m.type)
-      return true
+      return code === null
     })
     if (marks.length > 0) out.marks = cloneJson(marks)
     else delete out.marks
   }
 
   if (Array.isArray(node.content)) {
-    const childInline = INLINE_CONTAINERS.has(type)
+    const childInline = known.textblocks.has(type)
     const allowed = STRICT_CHILDREN[type]
     const children: JsonNode[] = []
-    for (const child of node.content) {
-      const converted = isPlainObject(child) ? convert(child, childInline, depth + 1) : null
-      if (!converted) return opaqueNode(node, inInlineContext)
-      if (allowed && !allowed.has(converted.type ?? '')) return opaqueNode(node, inInlineContext)
+    for (const [i, child] of node.content.entries()) {
+      const converted = isPlainObject(child) ? convert(child, childInline, depth + 1, `${path}.content[${i}]`, known, removed) : null
+      if (!converted) return opaque()
+      if (allowed && !allowed.has(converted.type ?? '')) return opaque()
       children.push(converted)
     }
     // A list item must start with a paragraph.
-    if (type === 'listItem' && children[0] && children[0].type !== 'paragraph') return opaqueNode(node, inInlineContext)
+    if (type === 'listItem' && children[0] && children[0].type !== 'paragraph') return opaque()
     out.content = children
   }
   return out
@@ -178,27 +203,14 @@ function emptyContent(): JsonNode {
   return { type: 'doc', content: [{ type: 'paragraph' }] }
 }
 
-/** What a load tells about the data it was given. */
-export interface InvalidDataReport {
-  /**
-   * `rejected`: nothing could be read, the document was not replaced. `repaired`: it was used, with the parts listed in `errors`
-   * changed, left out or locked. `invalid-json`: an attribute did not hold JSON and was ignored.
-   */
-  code: 'rejected' | 'repaired' | 'invalid-json'
-  /** One line per problem: where, what is wrong and what was done. */
-  errors: string[]
-}
-
-type Report = (problem: string) => void
-
 /** Keeps only structurally valid nodes (string `type`, array `content`, string `text`, object `attrs`). */
-function sanitizeNode(value: unknown, depth: number, path: string, report?: Report): JsonNode | null {
+function sanitizeNode(value: unknown, depth: number, path: string, report?: ReportProblem): JsonNode | null {
   if (!isPlainObject(value) || typeof value.type !== 'string' || value.type === '') {
-    report?.(`${path}: not a node (it needs a "type"), left out`)
+    tell(report, 'not-a-node', path)
     return null
   }
   if (depth > MAX_DEPTH) {
-    report?.(`${path}: nested deeper than ${MAX_DEPTH} levels, left out`)
+    tell(report, 'too-deep', path, { max: MAX_DEPTH })
     return null
   }
   const out: JsonNode = { type: value.type }
@@ -213,10 +225,10 @@ function sanitizeNode(value: unknown, depth: number, path: string, report?: Repo
           if (clean) children.push(clean)
         })
         out.content = children
-      } else if (v !== null) report?.(`${path}.content: must be an array, left out`)
+      } else if (v !== null) tell(report, 'not-an-array', `${path}.content`)
     } else if (key === 'attrs') {
       if (isPlainObject(v)) out.attrs = cloneJson(v)
-      else if (v !== null) report?.(`${path}.attrs: must be an object, left out`)
+      else if (v !== null) tell(report, 'attrs-not-an-object', `${path}.attrs`)
     } else if (key === 'marks') {
       if (Array.isArray(v)) {
         const marks: Mark[] = []
@@ -225,10 +237,10 @@ function sanitizeNode(value: unknown, depth: number, path: string, report?: Repo
             const mark: Mark = { type: m.type }
             if (isPlainObject(m.attrs)) mark.attrs = cloneJson(m.attrs)
             marks.push(mark)
-          } else report?.(`${path}.marks: a mark without a "type", left out`)
+          } else tell(report, 'mark-without-type', `${path}.marks`)
         }
         if (marks.length > 0) out.marks = marks
-      } else if (v !== null) report?.(`${path}.marks: must be an array, left out`)
+      } else if (v !== null) tell(report, 'not-an-array', `${path}.marks`)
     } else if (key === 'text') {
       if (typeof v === 'string') out.text = v
     } else {
@@ -237,13 +249,13 @@ function sanitizeNode(value: unknown, depth: number, path: string, report?: Repo
   }
   // ProseMirror refuses empty text nodes (and would throw away the whole document), so drop them here.
   if (out.type === 'text' && (typeof out.text !== 'string' || out.text === '')) {
-    if (value.text !== '') report?.(`${path}.text: a text node needs a string, left out`)
+    if (value.text !== '') tell(report, 'text-not-a-string', `${path}.text`)
     return null
   }
   return out
 }
 
-function normalizeContent(value: unknown, report?: Report): JsonNode {
+function normalizeContent(value: unknown, report?: ReportProblem): JsonNode {
   try {
     if (Array.isArray(value)) value = { type: 'doc', content: value }
     const node = sanitizeNode(value, 0, 'content', report)
@@ -252,7 +264,7 @@ function normalizeContent(value: unknown, report?: Report): JsonNode {
     if (!doc.content || doc.content.length === 0) doc.content = [{ type: 'paragraph' }]
     return doc
   } catch {
-    report?.('content: could not be read, an empty page is used')
+    tell(report, 'content-unreadable', 'content')
     return emptyContent()
   }
 }
@@ -261,12 +273,17 @@ function normalizeContent(value: unknown, report?: Report): JsonNode {
 const isBareDoc = (input: Record<string, unknown>): boolean => input.type === 'doc' && input.version === undefined && input.layout === undefined
 
 /** Why nothing at all can be read from `input` (it would only give an empty page), or `null`. `null` / `undefined` mean "empty" on purpose. */
-export function unreadableReason(input: unknown): string | null {
+export function unreadableIssue(input: unknown): InvalidDataIssue | null {
   if (input === null || input === undefined) return null
-  if (!isPlainObject(input)) return `document: must be an object${typeof input === 'string' ? ' (parse a JSON string first)' : ''}`
+  if (!isPlainObject(input)) return invalidDataIssue(typeof input === 'string' ? 'document-is-a-string' : 'document-not-an-object', 'document')
   const content = isBareDoc(input) ? input : input.content
   if (Array.isArray(content) || (isPlainObject(content) && typeof content.type === 'string' && content.type !== '')) return null
-  return content === undefined ? 'content: is missing' : 'content: must be a document node (it needs a "type")'
+  return invalidDataIssue(content === undefined ? 'content-missing' : 'content-not-a-node', 'content')
+}
+
+/** `unreadableIssue` as its English line. */
+export function unreadableReason(input: unknown): string | null {
+  return unreadableIssue(input)?.message ?? null
 }
 
 /**
@@ -279,18 +296,18 @@ export function unreadableReason(input: unknown): string | null {
  *
  * `report` hears about everything that was given but could not be kept as it is.
  */
-export function normalizeDocument(input: unknown, report?: Report): DocumentJson {
+export function normalizeDocument(input: unknown, report?: ReportProblem): DocumentJson {
   if (!isPlainObject(input)) {
-    if (input !== null && input !== undefined) report?.('document: must be an object')
+    if (input !== null && input !== undefined) tell(report, 'document-not-an-object', 'document')
     return { version: DOCUMENT_VERSION, layout: normalizeLayout(), content: emptyContent() }
   }
   if (isBareDoc(input)) {
     return { version: DOCUMENT_VERSION, layout: normalizeLayout(), content: normalizeContent(input, report) }
   }
   if (input.version !== undefined && input.version !== DOCUMENT_VERSION) {
-    report?.(`version: expected "${DOCUMENT_VERSION}", read as that`)
+    tell(report, 'wrong-version', 'version', { expected: DOCUMENT_VERSION })
   }
-  if (input.layout !== undefined && !isPlainObject(input.layout)) report?.('layout: must be an object, ignored')
+  if (input.layout !== undefined && !isPlainObject(input.layout)) tell(report, 'not-an-object', 'layout')
   return {
     version: DOCUMENT_VERSION,
     layout: normalizeLayout(isPlainObject(input.layout) ? (input.layout as Partial<PageLayout>) : {}, report),
@@ -340,6 +357,7 @@ export function validateDocument(input: unknown): { ok: boolean; errors: string[
     errors.push('layout: must be an object')
   } else {
     const l = input.layout
+    if (l.widowControl !== undefined && typeof l.widowControl !== 'boolean') errors.push('layout.widowControl: must be true or false')
     if (typeof l.size !== 'string' || !Object.hasOwn(PAGE_SIZES_MM, l.size)) errors.push(`layout.size: must be one of ${Object.keys(PAGE_SIZES_MM).join(', ')}`)
     if (!isFiniteNumber(l.lineHeight) || l.lineHeight < PAGE_LINE_HEIGHT_MIN || l.lineHeight > PAGE_LINE_HEIGHT_MAX) {
       errors.push(`layout.lineHeight: must be a number from ${PAGE_LINE_HEIGHT_MIN} to ${PAGE_LINE_HEIGHT_MAX}`)

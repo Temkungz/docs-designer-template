@@ -1,3 +1,4 @@
+import { tell, type ReportProblem } from './invalid-data.js'
 import { PAGE_SIZES_MM, mmToPx, type PageSizeName } from './units.js'
 
 /** Allowed range for any single page margin, in millimetres. */
@@ -25,6 +26,11 @@ export interface PageLayout {
   marginsMm: PageMarginsMm
   /** Unitless CSS line-height multiplier for the whole document. */
   lineHeight: number
+  /**
+   * Never leave a single line of a paragraph alone at the bottom or top of a page (widow / orphan control, like a word processor).
+   * On unless `false`. While it is on, a line that wraps past the end of a page takes the line before it along.
+   */
+  widowControl?: boolean
 }
 
 export const PAGE_MARGIN_PRESETS = {
@@ -71,34 +77,41 @@ export function clampLineHeight(value: unknown, fallback: number): number {
  */
 export function normalizeLayout(
   input: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> } = {},
-  report?: (problem: string) => void,
+  report?: ReportProblem,
   fallback: PageLayout = DEFAULT_LAYOUT,
 ): PageLayout {
   const number = (path: string, value: unknown, min: number, max: number, otherwise: number): number => {
     if (value === undefined) return otherwise
     const n = toNumber(value)
     if (!Number.isFinite(n)) {
-      report?.(`${path}: not a number, ignored`)
+      tell(report, 'not-a-number', path)
       return otherwise
     }
     const used = clamp(n, min, max)
-    if (used !== n) report?.(`${path}: ${n} is outside ${min} to ${max}, used ${used}`)
+    if (used !== n) tell(report, 'out-of-range', path, { value: n, min, max, used })
     return used
   }
   let size = fallback.size
   if (input.size !== undefined) {
     if (typeof input.size === 'string' && Object.hasOwn(PAGE_SIZES_MM, input.size)) size = input.size
-    else report?.(`layout.size: must be one of ${Object.keys(PAGE_SIZES_MM).join(', ')}, ignored`)
+    else tell(report, 'unknown-size', 'layout.size', { allowed: Object.keys(PAGE_SIZES_MM).join(', ') })
   }
   let margins: Partial<PageMarginsMm> = {}
   if (typeof input.marginsMm === 'object' && input.marginsMm !== null) margins = input.marginsMm
-  else if (input.marginsMm !== undefined) report?.('layout.marginsMm: must be an object, ignored')
+  else if (input.marginsMm !== undefined) tell(report, 'not-an-object', 'layout.marginsMm')
   const side = (name: keyof PageMarginsMm): number =>
     number(`layout.marginsMm.${name}`, margins[name], PAGE_MARGIN_MIN_MM, PAGE_MARGIN_MAX_MM, fallback.marginsMm[name])
+  let widowControl = fallback.widowControl
+  if (input.widowControl !== undefined) {
+    if (typeof input.widowControl === 'boolean') widowControl = input.widowControl
+    else tell(report, 'not-a-boolean', 'layout.widowControl')
+  }
   return {
     size,
     marginsMm: { top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') },
     lineHeight: number('layout.lineHeight', input.lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, fallback.lineHeight),
+    // Left out of the document unless it was given, so saved documents that never used it stay as they are.
+    ...(widowControl === undefined ? {} : { widowControl }),
   }
 }
 

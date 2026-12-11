@@ -21,7 +21,7 @@ const WIDE = docOf('WIDE', 50, 6)
 const SHORT = makeDoc(['SHORTONE only a line'], margins(30))
 
 /** Prints a web page with one editor per entry of `editors` and returns the screen page counts and the PDF pages. */
-async function printed(editors, between = '') {
+async function printed(editors, between = '', beforePrint) {
   const { page, errors } = await openBlankPage(browser)
   await page.setContent(
     `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:8px"><header>HOSTHEADER</header>${editors
@@ -39,6 +39,7 @@ async function printed(editors, between = '') {
       }),
     editors.map((e) => e.doc),
   )
+  if (beforePrint) await page.evaluate(beforePrint)
   await page.emulateMedia({ media: 'print' })
   const pdf = await page.pdf({ preferCSSPageSize: true })
   assert.deepEqual(errors, [])
@@ -94,9 +95,19 @@ await check('page numbers are printed only on the sheets of the editor that show
   for (const first of [true, false]) {
     const { pages } = await printed([{ doc: SHORT, attrs: first ? 'show-page-numbers' : '' }, { doc: SHORT, attrs: first ? '' : 'show-page-numbers' }])
     const numbered = pages.map((p) => NUMBER.test(p))
-    // The numbers count the whole print job (the browser's own page counter), not the pages of one editor.
     assert.deepEqual(numbered, first ? [true, false] : [false, true], JSON.stringify(pages.map(body)))
   }
+})
+
+await check('each editor numbers its own pages from 1, like on screen', async () => {
+  const together = await printed([{ doc: NARROW, attrs: 'show-page-numbers' }, { doc: WIDE, attrs: 'show-page-numbers' }, { doc: SHORT, attrs: 'show-page-numbers' }])
+  const expected = together.screen.flatMap((total) => Array.from({ length: total }, (_, i) => `${i + 1}/${total}`))
+  assert.deepEqual(together.pages.map((p) => p.match(NUMBER)?.[0].replaceAll(' ', '')), expected)
+})
+
+await check('an editor that is left alone on the web page counts with the browser again', async () => {
+  const { pages, screen } = await printed([{ doc: SHORT, attrs: 'show-page-numbers' }, { doc: NARROW, attrs: 'show-page-numbers' }], '', () => document.getElementById('e0').remove())
+  assert.deepEqual(pages.map((p) => p.match(NUMBER)?.[0].replaceAll(' ', '')), Array.from({ length: screen[1] }, (_, i) => `${i + 1}/${screen[1]}`))
 })
 
 await browser.close()

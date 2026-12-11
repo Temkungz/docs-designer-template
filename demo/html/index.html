@@ -71,6 +71,7 @@
           <li>The ruler handles and the margin menu change the page margins.</li>
           <li>The eye and pencil switch between view and edit.</li>
           <li>The T with a cross clears the formatting of the selection.</li>
+          <li>Type until a line wraps past the end of a page: the line before goes along, like in a word processor, so no single line is left alone. Untick &ldquo;Prevent single lines at page breaks&rdquo; in the line spacing menu and only the new line moves on.</li>
           <li>The rulers start at zero on the page margin, like Word, and show centimetres.</li>
           <li>Thai typing is checked (WTT 2.0): hold or repeat a tone mark such as &#x0E49; and only one stays.</li>
           <li>The first menu sets the text style: a normal paragraph or Heading 1 to 6.</li>
@@ -82,7 +83,7 @@
           <li>Rest the pointer on a ruler marker or margin handle to see its name. Your page can replace the texts with <code>rulerOptions</code>.</li>
           <li>Tab inserts a tab. To leave the editor with the keyboard, press Escape and then Tab (Shift+Tab goes backward). The <code>tab-key="focus"</code> attribute makes a plain Tab leave it.</li>
           <li>The vertical ruler beside the page stays on the page you are editing and moves to another page when you click there; drag its handles to change the top and bottom margins.</li>
-          <li>Break the JSON below on purpose (for example a top margin of <code>-5</code>) and press &ldquo;Load JSON&rdquo;: the line under the button names what was wrong. A value with no document in it, such as <code>"oops"</code>, is refused and your text stays.</li>
+          <li>Break the JSON below on purpose (for example a top margin of <code>-5</code>) and press &ldquo;Load JSON&rdquo;: the line under the button names what was wrong, with a code in brackets that your own page can use to show it in another language. A value with no document in it, such as <code>"oops"</code>, is refused and your text stays.</li>
         </ul>
         <h2>Keyboard shortcuts</h2>
         <p id="os-note"></p>
@@ -198,7 +199,7 @@
       el.addEventListener('invaliddata', (e) => {
         e.preventDefault()
         const done = e.detail.code === 'rejected' ? 'Not loaded, the document is unchanged' : 'Loaded with problems'
-        status.textContent = done + ': ' + e.detail.errors.join('; ')
+        status.textContent = done + ': ' + e.detail.issues.map((issue) => issue.message + ' [' + issue.code + ']').join('; ')
       })
 
       document.getElementById('load').addEventListener('click', () => {

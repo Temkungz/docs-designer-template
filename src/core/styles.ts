@@ -74,17 +74,22 @@ export function ensureBaseStyles(doc: Document): void {
  * for a browser without named pages (the last editor's wins) and for `printOnly: false`.
  * Every `fallback` must stand before every `named` rule in the document: Chromium applies `@page` rules in order, an unnamed rule that
  * comes later would override a named one. A host undoes the named page and the new sheet with `.ddt-root{page:auto!important;break-before:auto!important}`.
+ *
+ * `ownTotal` is given when the web page holds more than one such editor: `counter(page)` / `counter(pages)` count the whole print job,
+ * so the named page then counts its own sheets and prints the editor's page count. An editor that is alone leaves it to the browser.
  */
-export function printPageRules(layout: PageLayout, pageNumbers: boolean, id: string): { fallback: string; named: string } {
+export function printPageRules(layout: PageLayout, pageNumbers: boolean, id: string, ownTotal?: number): { fallback: string; named: string } {
   const m = layout.marginsMm
   const sheet = `size:A4;margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;`
   // Page numbers are printed by the browser into the bottom right corner of the margin ("n / N"); a browser without
   // support for page margin boxes ignores the rule and prints the page without a number.
-  const numbers = pageNumbers ? '@bottom-right{content:counter(page) " / " counter(pages);font:10pt system-ui,sans-serif;color:#333;vertical-align:top;padding-top:2mm}' : ''
+  const box = (content: string): string => `@bottom-right{content:${content};font:10pt system-ui,sans-serif;color:#333;vertical-align:top;padding-top:2mm}`
+  const numbers = pageNumbers ? box('counter(page) " / " counter(pages)') : ''
+  const own = pageNumbers && ownTotal !== undefined ? `counter-increment:${id}-page;${box(`counter(${id}-page) " / ${ownTotal}"`)}` : numbers
   return {
     fallback: `@media print{@page{${sheet}${numbers}}}`,
     // A named page also gets what the unnamed rules say, so an editor without numbers has to take them out again.
     // Only with `printOnly`: a host that prints its whole web page keeps one flow, without a forced sheet before the editor.
-    named: `@media print{@page ${id}{${sheet}${numbers || '@bottom-right{content:none}'}}[data-ddt-id="${id}"][data-ddt-print-only]{page:${id};break-before:page}}`,
+    named: `@media print{@page ${id}{${sheet}${own || '@bottom-right{content:none}'}}[data-ddt-id="${id}"][data-ddt-print-only]{page:${id};break-before:page}}`,
   }
 }

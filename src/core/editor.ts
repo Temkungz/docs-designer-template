@@ -9,10 +9,13 @@ import {
   normalizeParagraphIndent,
   pageMetricsPx,
   type DocumentJson,
+  type InvalidDataIssue,
   type InvalidDataReport,
   type PageLayout,
   type PageMarginsMm,
+  type ReportProblem,
 } from '../spec/index.js'
+import { invalidDataIssue, invalidDataReport, prefixIssue, tell } from '../spec/invalid-data.js'
 import { createExtensions } from './extensions/index.js'
 import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
@@ -43,22 +46,25 @@ function editorAttributes(label: string, spellcheck: boolean): Record<string, st
   }
 }
 
+/** The `printOnly` editors of each web page (their print rules), because each must know whether it is alone. */
+const printEditors = new WeakMap<Document, Set<() => void>>()
+
 /** `base` with the values of `patch` on top. A value that cannot be used keeps the one of `base` and is reported. */
-function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }, report: (problem: string) => void): PageLayout {
+function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }, report: ReportProblem): PageLayout {
   const margins = patch.marginsMm
   const merged = margins === undefined || (typeof margins === 'object' && margins !== null) ? { ...base.marginsMm, ...margins } : margins
   return normalizeLayout({ ...base, ...patch, marginsMm: merged }, report, base)
 }
 
 /** Options with a fixed set of values; plain JavaScript can pass anything. */
-function checkedOptions(options: DocumentEditorOptions, report: (problem: string) => void): Pick<DocumentEditorOptions, 'tabKey' | 'thaiInputCheck'> {
+function checkedOptions(options: DocumentEditorOptions, report: ReportProblem): Pick<DocumentEditorOptions, 'tabKey' | 'thaiInputCheck'> {
   let { tabKey, thaiInputCheck } = options
   if (tabKey !== undefined && tabKey !== 'tab' && tabKey !== 'focus') {
-    report("options.tabKey: must be 'tab' or 'focus', used 'tab'")
+    tell(report, 'unknown-option-value', 'options.tabKey', { allowed: "'tab' or 'focus'", used: "'tab'" })
     tabKey = 'tab'
   }
   if (thaiInputCheck !== undefined && thaiInputCheck !== false && thaiInputCheck !== 'strict' && thaiInputCheck !== 'basic' && typeof thaiInputCheck !== 'object') {
-    report("options.thaiInputCheck: must be 'strict', 'basic' or false, used 'strict'")
+    tell(report, 'unknown-option-value', 'options.thaiInputCheck', { allowed: "'strict', 'basic' or false", used: "'strict'" })
     thaiInputCheck = 'strict'
   }
   return { tabKey, thaiInputCheck }
@@ -70,8 +76,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   ensureBaseStyles(doc)
 
   const reportInvalid = (report: InvalidDataReport): void => (options.onInvalidData ?? warnInvalidData)(report)
-  const optionErrors: string[] = []
-  const checked = checkedOptions(options, (problem) => optionErrors.push(problem))
+  const optionIssues: InvalidDataIssue[] = []
+  const checked = checkedOptions(options, (_message, issue) => optionIssues.push(issue))
   let layout: PageLayout
   let pageCount = 1
   let destroyed = false
@@ -111,6 +117,14 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
 
   const getPm = (): HTMLElement | null => host.querySelector<HTMLElement>('.ProseMirror')
 
+  const peers = printEditors.get(doc) ?? new Set<() => void>()
+  printEditors.set(doc, peers)
+  const applyPrintRules = (): void => {
+    const rules = printPageRules(layout, showPageNumbers, id, printOnly && peers.size > 1 ? pageCount : undefined)
+    fallbackStyle.textContent = rules.fallback
+    printStyle.textContent = rules.named
+  }
+
   const applyLayout = (): void => {
     const m = pageMetricsPx(layout)
     const paperHeight = pageCount * m.pitch - PAGE_GAP_PX
@@ -123,9 +137,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       pm.style.minHeight = `${paperHeight}px`
       pm.style.lineHeight = String(layout.lineHeight)
     }
-    const rules = printPageRules(layout, showPageNumbers, id)
-    fallbackStyle.textContent = rules.fallback
-    printStyle.textContent = rules.named
+    applyPrintRules()
     renderCards()
     renderPageNumbers()
   }
@@ -171,11 +183,11 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
         applyLayout()
         options.onPagesChange?.(count)
       },
-      widowControl: true,
+      widowControl: () => layout.widowControl !== false,
     }),
   ]
   const initial = loadDocument(options.value, getSchema(extensions))
-  layout = mergeLayout(initial.document.layout, options.layout ?? {}, (problem) => optionErrors.push(`options.${problem}`))
+  layout = mergeLayout(initial.document.layout, options.layout ?? {}, (_message, issue) => optionIssues.push(prefixIssue('options.', issue)))
 
   const tiptap = new Editor({
     element: host,
@@ -197,9 +209,13 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   })
 
   applyLayout()
+  if (printOnly) {
+    peers.add(applyPrintRules)
+    peers.forEach((apply) => apply())
+  }
   // One report for the whole creation: what was wrong with the value and with the options.
-  if (initial.report || optionErrors.length > 0) {
-    reportInvalid({ code: initial.report?.code ?? 'repaired', errors: [...(initial.report?.errors ?? []), ...optionErrors] })
+  if (initial.report || optionIssues.length > 0) {
+    reportInvalid(invalidDataReport(initial.report?.code ?? 'repaired', [...(initial.report?.issues ?? []), ...optionIssues]))
   }
   queueMicrotask(() => {
     if (!destroyed) options.onReady?.()
@@ -224,7 +240,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
         ok = tiptap.chain().setMeta('addToHistory', false).setContent(next.content, false, undefined, { errorOnInvalidContent: true }).run()
       } catch (error) {
         layout = previousLayout
-        reportInvalid({ code: 'rejected', errors: ['content: the editor could not load it'] })
+        reportInvalid(invalidDataReport('rejected', [invalidDataIssue('load-failed', 'content')]))
         throw rejected(error)
       }
       if (!ok) layout = previousLayout
@@ -237,12 +253,12 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     setLayout(patch) {
       // Both sides come from normalizeLayout(), so equal layouts serialise equally.
       const before = JSON.stringify(layout)
-      const errors: string[] = []
-      layout = mergeLayout(layout, patch, (problem) => errors.push(problem))
+      const issues: InvalidDataIssue[] = []
+      layout = mergeLayout(layout, patch, (_message, issue) => issues.push(issue))
       applyLayout()
       requestRelayout(tiptap.view)
       getPaginationController(tiptap.view)?.flush()
-      if (errors.length > 0) reportInvalid({ code: 'repaired', errors })
+      if (issues.length > 0) reportInvalid(invalidDataReport('repaired', issues))
       if (JSON.stringify(layout) !== before) options.onLayoutChange?.({ ...layout, marginsMm: { ...layout.marginsMm } })
     },
     getPageCount: () => pageCount,
@@ -297,6 +313,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       if (destroyed) return
       destroyed = true
       tiptap.destroy()
+      peers.delete(applyPrintRules)
+      peers.forEach((apply) => apply())
       printStyle.remove()
       fallbackStyle.remove()
       root.remove()

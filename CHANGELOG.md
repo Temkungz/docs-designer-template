@@ -11,6 +11,47 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.14.0 - 2026-12-11
+
+No single line at page breaks is the default again, and three open limits are closed (minor: changed default, new API `issues` / `formatInvalidDataIssue`).
+
+### Added
+
+- Every problem in an invalid data report has a code: `InvalidDataReport.issues` (`code`, `path`, `params`, `message`), in the same order as `errors`. `formatInvalidDataIssue(issue, texts)` words it with your own texts; `INVALID_DATA_MESSAGES` is the English list. New types `InvalidDataIssue` and `InvalidDataIssueCode`. The English sentences did not change.
+- Reports `unknown-mark` and `repeated-mark`: a mark the editor removes is now named instead of being dropped silently.
+
+### Changed
+
+- `layout.widowControl` ("Prevent single lines at page breaks") is **on** unless `false`, as in 0.12.0 and in word processors. 0.13.0 had it off by default. A document saved with 0.12.0 or earlier breaks pages as it did then. The toolbar switch starts ticked.
+- The demo's line under "Load JSON" shows the code of each problem.
+
+### Fixed
+
+- Nodes and marks added with the `extensions` option are no longer lost: marks were removed on load and `setValue(getValue())` without any report, and nodes showed as locked boxes.
+- Printing a web page with several editors in Chrome and Edge: each editor numbers its own pages from 1, instead of counting the whole print job.
+
+## 0.13.0 - 2026-12-11
+
+Typing past the end of a page no longer takes the line before along (minor: new layout setting `widowControl`, new default page breaking).
+
+### Added
+
+- Layout setting `widowControl` (`setLayout({ widowControl: true })`, the `layout` attribute / prop, saved with the document): never leave a single line of a paragraph alone at the bottom or top of a page, like a word processor. Off by default.
+- Toolbar: "Prevent single lines at page breaks" in the line spacing menu (label `widowControl`).
+- Tests: `tests/browser/typing-page-end.spec.mjs` types at the end of a page and checks which lines move (Chromium and WebKit).
+
+### Changed
+
+- **Page breaks:** the single-line rule was always on and could not be switched off; it is now off by default. A document with a paragraph across two pages can break one line later than in 0.12.0. Set `widowControl: true` for the old breaks.
+- Demo: new "Try it" line for the switch.
+- Docs: `docs/USAGE.md` and `docs/FEATURES.md` no longer say that every loss is reported: unknown marks and attributes are dropped without a report.
+- Docs: removed the `README.md` known limit about Safari printing of long paragraphs. It came from a test program, not the Safari app, and the owner found no problem.
+
+### Fixed
+
+- Typing, wrapping or Shift+Enter on the last line of a page no longer moves the previous line to the next page.
+- A heading is never cut in two by a page break.
+
 ## 0.12.0 - 2026-12-11
 
 The last three open findings of the v0.8.0 test pass (minor: new option `onInvalidData`, new event `invaliddata`, changed `setValue` and print behaviour).

@@ -257,9 +257,9 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       onReady: () => propsRef.current.onReady?.(),
     })
     editorRef.current = editor
-    const problems = reportsRef.current.flatMap((report) => report.errors)
-    if (problems.some((problem) => !problem.startsWith('options.'))) badValueRef.current = initial.value
-    if (problems.some((problem) => problem.startsWith('options.layout'))) badLayoutRef.current = initial.layout
+    const paths = reportsRef.current.flatMap((report) => report.issues.map((issue) => issue.path))
+    if (paths.some((path) => !path.startsWith('options.'))) badValueRef.current = initial.value
+    if (paths.some((path) => path.startsWith('options.layout'))) badLayoutRef.current = initial.layout
     return () => {
       snapshotRef.current = editor.getValue()
       editorRef.current = null

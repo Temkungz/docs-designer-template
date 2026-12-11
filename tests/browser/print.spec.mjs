@@ -53,13 +53,13 @@ async function parity(name, doc) {
       const pm = document.querySelector('.ProseMirror')
       starts.push(norm(pm.textContent).slice(0, 10))
       for (const sp of pm.querySelectorAll('.ddt-pagebreak')) {
-        let n = (sp.closest('.ddt-pb-line') || sp).nextSibling
+        // The next 10 characters in document order, across blocks: a page may start with a short last line of a paragraph.
+        const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT)
         let t = ''
-        while (n && t.replace(/\s+/g, '').length < 10) {
-          t += n.textContent || ''
-          n = n.nextSibling
+        for (let n = walker.nextNode(); n && t.length < 10; n = walker.nextNode()) {
+          if (!sp.contains(n) && sp.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) t += norm(n.textContent)
         }
-        starts.push(norm(t).slice(0, 10))
+        starts.push(t.slice(0, 10))
       }
       return starts
     })
@@ -83,6 +83,9 @@ await parity('10 long paragraphs', makeDoc(Array.from({ length: 10 }, (_, i) => 
 await parity('30 long paragraphs', makeDoc(Array.from({ length: 30 }, (_, i) => thaiParagraph(i, 80))))
 await parity('narrow margins', makeDoc(Array.from({ length: 20 }, (_, i) => thaiParagraph(i, 90)), { marginsMm: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 } }))
 await parity('wide margins + 1.5 spacing', makeDoc(Array.from({ length: 12 }, (_, i) => thaiParagraph(i, 90)), { marginsMm: { top: 25.4, right: 50.8, bottom: 25.4, left: 50.8 }, lineHeight: 1.5 }))
+
+// This mix leaves one line of a paragraph alone at the bottom of some pages and at the top of others.
+await parity('single paragraph lines alone at page ends', makeDoc(Array.from({ length: 60 }, (_, i) => thaiParagraph(i, i % 2 ? 60 : 25)), { widowControl: false }))
 
 import { readdirSync, readFileSync } from 'node:fs'
 const fdir = fileURLToPath(new URL('../fixtures/', import.meta.url)) // not .pathname: a folder name with a space would become %20
