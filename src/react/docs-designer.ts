@@ -2,12 +2,12 @@ import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, us
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
 import type { AnyExtension, Editor } from '@tiptap/core'
 import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode } from '../core/index.js'
-import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
 import { createRuler } from '../ruler/index.js'
 import { createIndentRuler } from '../element/indent-ruler.js'
 import type { RulerTextOptions } from '../element/ruler-hook.js'
-import { createSideRuler, type SideRuler } from '../element/side-ruler.js'
+import { createSideRuler, sideRulerCss, type SideRuler } from '../element/side-ruler.js'
 import { createToolbar, type ToolbarMode, type ToolbarOptions } from '../toolbar/index.js'
 
 export interface DocsDesignerProps {
@@ -25,7 +25,7 @@ export interface DocsDesignerProps {
   /** The browser's own spell checking in the page. Default false. Can be changed while running (no rebuild). */
   spellcheck?: boolean
   /**
-   * Printing outputs only the A4 pages, not the rest of the host page. Default true; `false` prints the whole page.
+   * Printing outputs only the pages of the editor, not the rest of the host page. Default true; `false` prints the whole page.
    * Changing it rebuilds the editor from its current content.
    */
   printOnly?: boolean
@@ -104,14 +104,14 @@ export interface DocsDesignerHandle {
   readonly editor: DocumentEditor | null
 }
 
-/** The side ruler hides in print; the element does the same with the style of its own host (src/element). */
-const RAIL_PRINT_STYLE = '@media print{.ddt-element-vrail{display:none}}'
+/** The element adds the same with the style of its own host (src/element). */
+const RAIL_STYLE = sideRulerCss('[data-ddt-react-ruler]:has(+ [data-ddt-react] .ddt-element-vrail)')
 
-function ensureRailPrintStyle(doc: Document): void {
+function ensureRailStyle(doc: Document): void {
   if (doc.head.querySelector('style[data-ddt-react-rail]')) return
   const style = doc.createElement('style')
   style.setAttribute('data-ddt-react-rail', '')
-  style.textContent = RAIL_PRINT_STYLE
+  style.textContent = RAIL_STYLE
   doc.head.appendChild(style)
 }
 
@@ -175,7 +175,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
         editorRef.current?.setValue(value)
         syncRulers()
       },
-      getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout({ ...(propsRef.current.value?.layout ?? {}), ...(propsRef.current.layout ?? {}) }),
+      getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout(mergeLayoutPatch(propsRef.current.value?.layout ?? {}, propsRef.current.layout ?? {})),
       setLayout: (patch) => editorRef.current?.setLayout(patch),
       getPageCount: () => editorRef.current?.getPageCount() ?? 1,
       getParagraphIndent: () => editorRef.current?.getParagraphIndent() ?? null,
@@ -368,9 +368,12 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
         layout: editor.getLayout(),
         onMarginsChange,
       })
+      // Centred like the paper; a paper wider than the room starts at the left edge, as the pages do.
+      const ruler = host.lastElementChild as HTMLElement | null
+      if (ruler) Object.assign(ruler.style, { flex: 'none', margin: '0 auto' })
     }
     if (parts !== 'top') {
-      ensureRailPrintStyle(body.ownerDocument)
+      ensureRailStyle(body.ownerDocument)
       sideRulerRef.current = createSideRuler({ editor, body, factory: createRuler, unit, labels, onMarginsChange })
     }
     return () => {
@@ -389,7 +392,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       ? createElement('div', {
           ref: rulerHostRef,
           'data-ddt-react-ruler': '',
-          style: { display: wantRuler && parts !== 'side' ? 'flex' : 'none', justifyContent: 'center', background: '#f3f6fb' },
+          style: { display: wantRuler && parts !== 'side' ? 'flex' : 'none', background: '#f3f6fb' },
         })
       : null,
     createElement('div', { ref: containerRef, className, style, 'data-ddt-react': '' }),

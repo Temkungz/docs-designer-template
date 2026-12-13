@@ -29,6 +29,7 @@ export type IconName =
   | 'undo'
   | 'redo'
   | 'lineSpacing'
+  | 'pageSize'
   | 'margins'
   | 'pageNumbers'
   | 'view'
@@ -77,6 +78,7 @@ const BODY: Record<IconName, string> = {
   // Blue up / down arrows next to three dark text lines.
   lineSpacing: `<g fill="${ACCENT}"><path d="M6 2.5 9.8 7.5H2.2z"/><path d="M5 7h2v10H5z"/><path d="M6 21.5 2.2 16.5h7.6z"/></g><path d="M12 5h9v2h-9zm0 6h9v2h-9zm0 6h9v2h-9z"/>`,
   // A dark page with blue guide lines drawn inside it.
+  pageSize: `<path d="M5.5 2.5h8.5l4.5 4.5v14.5h-13zM14 2.5V7h4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.4 15h7.2M10.2 13.2 8.4 15l1.8 1.8M13.8 13.2l1.8 1.8-1.8 1.8" fill="none" stroke="${ACCENT}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`,
   margins: `<rect x="4.5" y="2.5" width="15" height="19" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.7 3.4v17.2M15.3 3.4v17.2M5.4 7h13.2M5.4 17h13.2" fill="none" stroke="${ACCENT}" stroke-width="1.4"/>`,
   // A page with two lines of text and a number at its foot.
   pageNumbers: `<rect x="4.5" y="2.5" width="15" height="19" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7h8M8 10.5h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><text x="12" y="18.6" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="6.5" font-weight="700" fill="${ACCENT}">1</text>`,

@@ -1,5 +1,5 @@
 import type { DocumentEditor } from '../core/index.js'
-import { PAGE_MARGIN_PRESETS } from '../spec/index.js'
+import { PAGE_MARGIN_PRESETS, type PageSize } from '../spec/index.js'
 import type { FontOption } from './fonts.js'
 import type { IconName } from './icons.js'
 
@@ -29,6 +29,7 @@ export type ToolbarItem =
   | 'horizontalRule'
   | 'table'
   | 'lineSpacing'
+  | 'pageSize'
   | 'margins'
   | 'pageNumbers'
   | 'undo'
@@ -90,6 +91,7 @@ export const DEFAULT_TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   'table',
   'separator',
   'lineSpacing',
+  'pageSize',
   'margins',
   'pageNumbers',
   'separator',
@@ -140,6 +142,14 @@ export interface ToolbarLabels {
   redo: string
   lineSpacing: string
   margins: string
+  /** The page size button and the headings and fields of its menu. */
+  pageSize: string
+  orientation: string
+  portrait: string
+  landscape: string
+  paper: string
+  pageWidth: string
+  pageHeight: string
   /** Switch for the page numbers at the foot of every page. */
   pageNumbers: string
   fontSize: string
@@ -200,6 +210,13 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   redo: 'Redo',
   lineSpacing: 'Line spacing',
   margins: 'Page margins',
+  pageSize: 'Page size',
+  orientation: 'Orientation',
+  portrait: 'Portrait',
+  landscape: 'Landscape',
+  paper: 'Paper',
+  pageWidth: 'Width (mm)',
+  pageHeight: 'Height (mm)',
   pageNumbers: 'Page numbers',
   fontSize: 'Font size',
   fontFamily: 'Font',
@@ -218,6 +235,22 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   edit: 'Edit',
   mode: 'Mode',
 }
+
+/** A paper choice in the page size menu. A paper of your own: `size: 'custom'` with `widthMm` and `heightMm` (portrait). */
+export interface PageSizeOption {
+  label: string
+  size: PageSize
+  widthMm?: number
+  heightMm?: number
+}
+
+export const DEFAULT_PAGE_SIZES: readonly PageSizeOption[] = [
+  { label: 'A4', size: 'A4' },
+  { label: 'A5', size: 'A5' },
+  { label: 'A3', size: 'A3' },
+  { label: 'Letter', size: 'Letter' },
+  { label: 'Legal', size: 'Legal' },
+]
 
 /** A margin choice in the margins menu: the same value (in mm) is used for all four sides. */
 export interface MarginPreset {
@@ -294,6 +327,8 @@ export interface ToolbarOptions {
   colors?: readonly TextColorOption[]
   lineSpacings?: readonly number[]
   marginPresets?: readonly MarginPreset[]
+  /** The papers of the page size menu (its "Custom" entry is always there). Default: `DEFAULT_PAGE_SIZES`. */
+  pageSizes?: readonly PageSizeOption[]
   labels?: Partial<ToolbarLabels>
   /**
    * Called when the user presses the view / edit switch. Without it, the toolbar switches the editor itself

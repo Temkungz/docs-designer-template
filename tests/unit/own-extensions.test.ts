@@ -148,6 +148,8 @@ describe('codes of the reported problems', () => {
     'not-a-number': () => heard((report) => void normalizeLayout({ lineHeight: 'x' as never }, report)),
     'out-of-range': () => heard((report) => void normalizeLayout({ lineHeight: 99 }, report)),
     'unknown-size': () => heard((report) => void normalizeLayout({ size: 'B9' as never }, report)),
+    'needs-custom-size': () => heard((report) => void normalizeLayout({ size: 'A4', widthMm: 200 }, report)),
+    'margin-too-large': () => heard((report) => void normalizeLayout({ size: 'custom', widthMm: 100, heightMm: 100, marginsMm: { top: 20, right: 60, bottom: 20, left: 60 } }, report)),
     'not-a-boolean': () => heard((report) => void normalizeLayout({ widowControl: 1 as never }, report)),
     'unknown-option-value': () => created({ tabKey: 'nope' }),
   }

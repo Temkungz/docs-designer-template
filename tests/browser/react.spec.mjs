@@ -178,6 +178,50 @@ await check('ruler prop: top ruler as wide as the page, side ruler as tall as a 
   assert.equal(await page.evaluate(() => document.querySelectorAll('.ddt-ruler, .ddt-element-vrail').length), 0)
 })
 
+await check('paper wider than the window: the top ruler follows sideways scrolling and the side ruler is not cut off', async () => {
+  await page.evaluate(() => {
+    window.__setRuler(true)
+    window.__setRulerParts('both')
+    window.__setEditable(true)
+  })
+  await settle()
+  await page.setViewportSize({ width: 700, height: 900 })
+  await page.evaluate(() => window.__handle.setLayout({ size: 'A3', orientation: 'landscape' }))
+  await settle()
+  const read = () => page.evaluate(() => {
+    const left = (s) => Math.round(document.querySelector(s).getBoundingClientRect().left)
+    return {
+      paper: left('.ddt-paper'),
+      ruler: left('.ddt-ruler--horizontal'),
+      rail: left('.ddt-element-vrail'),
+      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      layout: window.__handle.getLayout(),
+    }
+  })
+  const start = await read()
+  assert.equal(start.layout.size, 'A3')
+  assert.ok(Math.abs(start.paper - start.ruler) <= 1, `start: paper ${start.paper} ruler ${start.ruler}`)
+  assert.ok(start.rail >= 0, `side ruler at ${start.rail}`)
+  assert.equal(start.sideways, 0, 'the host page must not scroll sideways')
+  await page.evaluate(() => (document.querySelector('.ddt-root').scrollLeft = 300))
+  await settle()
+  const moved = await read()
+  assert.equal(moved.paper, start.paper - 300)
+  assert.ok(Math.abs(moved.paper - moved.ruler) <= 1, `scrolled: paper ${moved.paper} ruler ${moved.ruler}`)
+  // A change of size keeps the controlled value in step without rendering over and over.
+  const before = await page.evaluate(() => window.__log.renders)
+  await page.evaluate(() => window.__handle.setLayout({ size: 'custom', widthMm: 120, heightMm: 150 }))
+  await settle()
+  await page.evaluate(() => window.__handle.setLayout({ size: 'A4', orientation: 'portrait' }))
+  await settle()
+  await settle()
+  const after = await read()
+  assert.equal(after.layout.widthMm, undefined)
+  assert.ok(Math.abs(after.paper - after.ruler) <= 1, `after A4: paper ${after.paper} ruler ${after.ruler}`)
+  assert.ok((await page.evaluate(() => window.__log.renders)) - before < 8, 'rendering must settle')
+  await page.setViewportSize({ width: 1100, height: 900 })
+})
+
 await check('unmount removes the editor DOM and the <style data-ddt-print> from <head>', async () => {
   await page.evaluate(() => window.__unmount())
   await settle()

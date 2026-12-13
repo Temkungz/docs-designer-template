@@ -1,6 +1,6 @@
 # How to use docs-designer-template (beginner friendly)
 
-This document shows how to put a Word-like A4 page editor into your website **without knowing anything about Tiptap or ProseMirror**.
+This document shows how to put a Word-like page editor (A4 by default) into your website **without knowing anything about Tiptap or ProseMirror**.
 Every example below can be copied and pasted as it is.
 
 > The one rule to remember: **your backend only stores one JSON string.** There is no need to run any of this library's code on the server.
@@ -369,6 +369,36 @@ No single line of a paragraph is left alone at the bottom or top of a page, like
 the end of a page takes the line before it along. To keep lines where they are, switch it off: untick "Prevent single lines at page breaks" in the line spacing
 menu of the toolbar, or call `setLayout({ widowControl: false })`. The document then holds `"widowControl": false` in its `layout`; without the key the rule is on.
 
+### Paper size
+
+The paper is A4 portrait unless the document says otherwise. One size holds for the whole document. The person changes it with the page size button of the
+toolbar (the page with two arrows); your code with `setLayout()`, the `layout` attribute or the `layout` prop:
+
+```js
+editor.setLayout({ size: 'Letter' })                          // 'A4', 'A5', 'A3', 'Letter', 'Legal'
+editor.setLayout({ orientation: 'landscape' })                // or 'portrait'
+editor.setLayout({ size: 'custom', widthMm: 176, heightMm: 250 }) // your own paper, each side 100 to 600 mm
+```
+
+- `widthMm` and `heightMm` are only used with `size: 'custom'`. `landscape` swaps width and height of whatever the size says, a custom one included.
+- `size: 'custom'` without them starts from the paper in use.
+- `orientation`, `widthMm` and `heightMm` are only in the saved JSON when they were used, so documents from before 0.15.0 do not change.
+- A change of size keeps the margins. Only when two opposite margins leave less than 20 mm for text (possible on a custom paper narrower or shorter than 140 mm) are both made smaller, and you get a report (`margin-too-large`). Going back to a larger paper does not bring the old values back.
+- The paper is a setting of the document like the margins: undo (Ctrl/Cmd+Z) does not change it back.
+- A paragraph indent keeps its distance in mm. After a change to a much narrower paper, check paragraphs that have a large indent.
+- Printing asks the browser for a sheet of the same size. The paper in the printer and the print dialog are still the person's choice.
+- `pageSizeMm(layout)` from `docs-designer-template` gives the width and height in mm as the page is shown; `PAGE_SIZES_MM` lists the named sizes in portrait.
+- A library older than 0.15.0 opens such a document on A4 portrait and reports it (`unknown-size` for a size other than A4).
+
+The toolbar menu can list your own papers (its "Custom" entry is always there):
+
+```js
+el.toolbarOptions = {
+  pageSizes: [...DocsDesignerTemplate.DEFAULT_PAGE_SIZES, { label: 'B5', size: 'custom', widthMm: 176, heightMm: 250 }],
+  labels: { pageSize: 'ขนาดกระดาษ', orientation: 'การวางหน้า', portrait: 'แนวตั้ง', landscape: 'แนวนอน', paper: 'กระดาษ', pageWidth: 'กว้าง (มม.)', pageHeight: 'สูง (มม.)' },
+}
+```
+
 The simple rules for the backend:
 
 1. **Store it as a string. Do not edit it or interpret it** (a `TEXT`, `JSON` or `JSONB` column all work, and no field inside `content` needs to be understood).
@@ -440,6 +470,8 @@ const lines = event.detail.issues.map((issue) => formatInvalidDataIssue(issue, t
 | `not-a-number` | - | `not a number, ignored` |
 | `out-of-range` | `value`, `min`, `max`, `used` | `{value} is outside {min} to {max}, used {used}` |
 | `unknown-size` | `allowed` | `must be one of {allowed}, ignored` |
+| `needs-custom-size` | - | `only used with size "custom", ignored` |
+| `margin-too-large` | `value`, `used` | `{value} mm does not fit this paper, used {used}` |
 | `not-a-boolean` | - | `must be true or false, ignored` |
 | `unknown-option-value` | `allowed`, `used` | `must be {allowed}, used {used}` |
 | `attribute-not-an-object` | - | `must be a JSON object, ignored` |
@@ -503,7 +535,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
 | `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). The toolbar's page numbers button flips it and the attribute follows. |
 | `spell-check` | `spellCheck` | The browser's own spell checking (and auto-correct) in the page, off by default; `setSpellcheck()` changes it and the attribute follows. There is no toolbar button. The checking is done by the browser: its accuracy depends on the browser and its language dictionaries, and Chrome checks no word of a paragraph that contains Thai text. The attribute is not called `spellcheck` because that name is a native HTML attribute. |
-| `print-only="false"` | `printOnly` (default `true`) | Printing (Ctrl+P) outputs only the A4 pages of this editor, not the rest of your page. `print-only="false"` prints the whole page instead. See "Printing" in section 10. |
+| `print-only="false"` | `printOnly` (default `true`) | Printing (Ctrl+P) outputs only the pages of this editor, not the rest of your page. `print-only="false"` prints the whole page instead. See "Printing" in section 10. |
 | `ruler` | `ruler` | The margin ruler, top and beside the page (included in the standalone file and in `docs-designer-template/full`; otherwise see below). |
 | `toolbar` | `toolbar` | The formatting toolbar (same availability as `ruler`). Its options go into the property `toolbarOptions` (section 10). |
 | `ruler-unit="cm\|mm\|in\|pt"` | `rulerUnit` | The scale of the ruler. Default `cm`. The numbers count from the margin, like in a word processor. |
@@ -553,10 +585,10 @@ Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `
 Both are optional and separate from the editor: use the `toolbar` / `ruler` attributes, or leave them out and build your own controls on the editor API.
 
 **Toolbar.** Default buttons: text style (paragraph, heading 1-6), font, font size, bold, italic, underline, strikethrough, clear formatting, text color, inline code,
-align left / center / right / Thai distribute, bullet list, numbered list, decrease / increase indent, block quote, horizontal line, table (menu), line spacing, page margins, page numbers on / off,
+align left / center / right / Thai distribute, bullet list, numbered list, decrease / increase indent, block quote, horizontal line, table (menu), line spacing, page size and orientation, page margins, page numbers on / off,
 undo, redo, and a view / edit switch. The item names are `heading`, `fontFamily`, `fontSize`, `bold`, `italic`, `underline`, `strike`, `clearFormat`, `textColor`, `code`,
 `alignLeft`, `alignCenter`, `alignRight`, `alignDistribute`, `bulletList`, `orderedList`, `indentDecrease`, `indentIncrease`, `blockquote`, `horizontalRule`, `table`,
-`lineSpacing`, `margins`, `pageNumbers`, `undo`, `redo`, `mode` and `separator`. Everything is an option, nothing is hard-coded:
+`lineSpacing`, `pageSize`, `margins`, `pageNumbers`, `undo`, `redo`, `mode` and `separator`. Everything is an option, nothing is hard-coded:
 
 ```js
 const el = document.querySelector('docs-designer-template')
@@ -570,7 +602,7 @@ el.toolbarOptions = {
 }
 ```
 
-With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `colors`, `lineSpacings`, `marginPresets`, `defaultFontSize`, custom
+With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `colors`, `lineSpacings`, `marginPresets`, `pageSizes`, `defaultFontSize`, custom
 buttons through `CustomToolbarItem`, and `webFonts`). In React: `<DocsDesigner toolbar={{ items: [...] }} />` or `toolbar` for the default one, and `onModeChange` for the view / edit switch.
 Without the standalone file you can also build it yourself: `createToolbar({ element, editor, ...options })`. In TypeScript, `el.toolbarOptions` is typed as these options, so a misspelled key is a compile error.
 
@@ -581,6 +613,7 @@ No font file is shipped. The font menu only lists names; fonts that are not inst
 processor; drag the handles (or focus one and use the arrow keys) to change the page margins. `ruler-unit="cm|mm|in|pt"` chooses the scale (default `cm`),
 and `ruler-parts="top"` or `ruler-parts="side"` draws only one of the two (default `both`). In React: `<DocsDesigner ruler rulerUnit="in" rulerParts="side" />`.
 With plain JavaScript use `createRuler(options)` from `docs-designer-template`.
+A paper wider than the room for it (A3, landscape) scrolls sideways inside the editor, and the rulers follow.
 
 **Ruler tooltips.** Rest the pointer on a margin handle or an indent marker and its name appears. The same text is the accessible name for screen readers. Replace any of them (the rest stay English):
 
@@ -645,14 +678,14 @@ const [editable, setEditable] = useState(true)
 
 With `createDocumentEditor` call `ed.setEditable(false)` / `ed.setEditable(true)`; `DocsDesigner`'s ref has `setEditable` too.
 
-**Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the A4 pages come out. Your header, side panels, buttons, the toolbar and
+**Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the editor's pages come out, on a sheet of the document's paper size. Your header, side panels, buttons, the toolbar and
 the ruler are left out, even though they are on the same web page. Behind the scenes the library hides everything that is not the editor (or a box that contains it) and removes
 the padding, border, size limit and clipping of the boxes around it, so the pages start at the corner of the paper and break exactly where they break on screen.
 It is on by default. To switch it off and print the whole web page (the pages still break like on screen), set `print-only="false"` on the tag, `printOnly: false` in
 `createDocumentEditor`, or `printOnly={false}` on `<DocsDesigner>`. Then style the rest of the page yourself with `@media print { ... }`.
 If a page has several editors with this switch on, they all print, one after the other, and nothing else does.
 Each of them starts on a new sheet (undo with CSS: `.ddt-root{page:auto!important;break-before:auto!important}`).
-In Chrome and Edge each also prints with its own page margins. The WebKit engine of Safari uses the margins of the last editor for all of them, so give them the same margins
+In Chrome and Edge each also prints with its own paper size and page margins. The WebKit engine of Safari uses those of the last editor for all of them, so give them the same
 if your users print from Safari; Firefox has not been tried.
 Printed page numbers also start again at 1 for each editor in Chrome and Edge, like on screen. In other browsers, and with `printOnly: false`, they count the whole
 print job (printed page numbers have not been checked in Safari or Firefox).

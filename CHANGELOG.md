@@ -11,6 +11,32 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.15.0 - 2026-12-11
+
+Paper sizes other than A4, and landscape (minor: new layout keys, toolbar button and API).
+
+### Added
+
+- Paper sizes: `layout.size` takes `A4` (default), `A5`, `A3`, `Letter`, `Legal` or `custom` with `widthMm` and `heightMm` (100 to 600 mm). `layout.orientation` takes `portrait` or `landscape`. One size for the whole document. Screen, page breaks, rulers, page numbers and printing follow it. The saved JSON stays `doc@1`; the new keys are written only when used.
+- Toolbar button `pageSize` (page with two arrows), before the margins button: orientation, the named sizes and a custom width and height. Options `pageSizes` and the labels `pageSize`, `orientation`, `portrait`, `landscape`, `paper`, `pageWidth`, `pageHeight`.
+- API: `pageSizeMm(layout)`, `mergeLayoutPatch()`, `isPageSize()`, `CUSTOM_PAGE_MIN_MM`, `CUSTOM_PAGE_MAX_MM`, `DEFAULT_PAGE_SIZES`, types `PageSize`, `PageOrientation`, `PageSizeOption`.
+- Invalid data codes `needs-custom-size` and `margin-too-large`. Opposite margins that leave less than 20 mm for text on the paper are made smaller.
+
+### Changed
+
+- `PageLayout.size` is now of type `PageSize` (it includes `custom`), so `PAGE_SIZES_MM[layout.size]` no longer type checks: use `pageSizeMm(layout)`.
+- The print rule names the sheet by its two lengths (`size: 210mm 297mm` for A4) instead of `size: A4`.
+- A library older than 0.15.0 opens a document with another paper on A4 portrait and reports it.
+- Tests: paper sizes in unit tests, in the print parity spec (sheet size of the PDF), undo and layout spec, React and demo specs.
+- Docs: README, USAGE (new "Paper size" part), FEATURES, ARCHITECTURE, demo README.
+
+### Fixed
+
+- The top ruler follows the pages when they are scrolled sideways (a paper wider than its room, also A4 in a narrow window), and it no longer makes the whole web page scroll sideways.
+- The side ruler is no longer cut off when the paper is as wide as its room.
+- The side ruler moves with the pages when the page height changes while it stands on a later page.
+- A toolbar menu near the right edge of the window opens inside the window.
+
 ## 0.14.0 - 2026-12-11
 
 No single line at page breaks is the default again, and three open limits are closed (minor: changed default, new API `issues` / `formatInvalidDataIssue`).

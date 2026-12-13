@@ -1,6 +1,6 @@
 import {
   PAGE_MARGIN_MIN_MM,
-  PAGE_SIZES_MM,
+  pageSizeMm,
   buildRulerTicks,
   clampZoom,
   INDENT_KEYBOARD_STEP_MM,
@@ -139,7 +139,7 @@ export function createRuler(options: RulerOptions): Ruler {
   const root = el(doc, `ddt-ruler-root${orientation === 'both' ? ' ddt-ruler-root--both' : ''}`)
   const views: AxisView[] = []
 
-  const page = (): PageDimensionsMm => PAGE_SIZES_MM[layout.size]
+  const page = (): PageDimensionsMm => pageSizeMm(layout)
   const margins = (): PageMarginsMm => layout.marginsMm
 
   function createView(axis: RulerAxis): AxisView {
@@ -205,7 +205,7 @@ export function createRuler(options: RulerOptions): Ruler {
     const length = view.axis === 'horizontal' ? page().width : page().height
     // Zero stands at the start margin, so the ticks are drawn again when that margin moves.
     const origin = margins()[EDGES[view.axis][0]]
-    const key = `${layout.size}|${unit}|${origin}`
+    const key = `${length}|${unit}|${origin}`
     if (view.ticksKey === key) return
     view.ticksKey = key
     const frag = doc.createDocumentFragment()

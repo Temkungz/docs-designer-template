@@ -2,7 +2,8 @@ import { Editor, getSchema } from '@tiptap/core'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import {
   PAGE_GAP_PX,
-  PAGE_SIZES_MM,
+  mergeLayoutPatch,
+  pageSizeMm,
   contentSizeMm,
   mmToPx,
   normalizeLayout,
@@ -51,9 +52,7 @@ const printEditors = new WeakMap<Document, Set<() => void>>()
 
 /** `base` with the values of `patch` on top. A value that cannot be used keeps the one of `base` and is reported. */
 function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }, report: ReportProblem): PageLayout {
-  const margins = patch.marginsMm
-  const merged = margins === undefined || (typeof margins === 'object' && margins !== null) ? { ...base.marginsMm, ...margins } : margins
-  return normalizeLayout({ ...base, ...patch, marginsMm: merged }, report, base)
+  return normalizeLayout(mergeLayoutPatch(base, patch), report, base)
 }
 
 /** Options with a fixed set of values; plain JavaScript can pass anything. */
@@ -174,7 +173,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       extra: options.extensions ?? [],
       thaiInputCheck: checked.thaiInputCheck,
       tabKey: checked.tabKey,
-      contentWidthMm: () => contentSizeMm(layout.marginsMm, PAGE_SIZES_MM[layout.size]).width,
+      contentWidthMm: () => contentSizeMm(layout.marginsMm, pageSizeMm(layout)).width,
     }),
     Pagination.configure({
       getMetrics: () => pageMetricsPx(layout),

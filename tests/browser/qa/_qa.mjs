@@ -52,12 +52,14 @@ export async function createQa(title, pageOpts) {
       const ed = window.ed
       const pm = document.querySelector('.ProseMirror')
       const px = (mm) => (mm * 96) / 25.4
-      const pitch = px(297) + 38
+      // The sheet height of the layout in use (A4 when the page has no library global).
+      const sheetMm = window.DDT?.pageSizeMm?.(ed.getLayout()).height ?? 297
+      const pitch = px(sheetMm) + 38
       const m = ed.getLayout().marginsMm
       const originTop = pm.getBoundingClientRect().top + px(m.top)
       const sp = [...pm.querySelectorAll('.ddt-pagebreak')]
       const bad = sp.map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (i + 1) * pitch })).filter((x) => Math.abs(x.d) > 1.5)
-      const contentH = px(297 - m.top - m.bottom)
+      const contentH = px(sheetMm - m.top - m.bottom)
       let overflow = 0
       let worst = 0
       const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT)

@@ -6,12 +6,9 @@
  * 96 dpi multiplied by an optional `zoom` (1 = 100 %).
  */
 import { PX_PER_MM } from './units.js'
-import { PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, type PageMarginsMm } from './layout.js'
+import { MIN_CONTENT_MM, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, type PageMarginsMm } from './layout.js'
 
 export const MM_PER_INCH = 25.4
-
-/** The text area is never allowed to become narrower/shorter than this, so margins can never cross. */
-export const MIN_CONTENT_MM = 20
 
 /** Drag snaps to half millimetres (like a word processor's margin marker). */
 export const MARGIN_STEP_MM = 0.5

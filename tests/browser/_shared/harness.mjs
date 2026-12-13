@@ -124,14 +124,16 @@ export const pageInvariant = () => {
     const ed = window.ed
     const pm = document.querySelector('.ProseMirror')
     const px = (mm) => (mm * 96) / 25.4
-    const pitch = px(297) + 38
+    // The sheet height of the layout in use (A4 when the page has no library global).
+    const sheetMm = window.DDT?.pageSizeMm?.(ed.getLayout()).height ?? 297
+    const pitch = px(sheetMm) + 38
     const originTop = pm.getBoundingClientRect().top + px(ed.getLayout().marginsMm.top)
     const sp = [...pm.querySelectorAll('.ddt-pagebreak')]
     const bad = sp
       .map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (i + 1) * pitch }))
       .filter((x) => Math.abs(x.d) > 1.5)
     // nothing may overflow into the page bottom margin: every visible text line bottom must be within its page content area
-    const contentH = px(297 - ed.getLayout().marginsMm.top - ed.getLayout().marginsMm.bottom)
+    const contentH = px(sheetMm - ed.getLayout().marginsMm.top - ed.getLayout().marginsMm.bottom)
     let overflow = 0
     const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT)
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {

@@ -1,4 +1,4 @@
-import type { PageLayout } from '../spec/index.js'
+import { pageSizeMm, type PageLayout } from '../spec/index.js'
 
 /**
  * `printOnly` (default on): when the page is printed, only the editor's pages come out. A root marked `data-ddt-print-only` keeps
@@ -80,7 +80,9 @@ export function ensureBaseStyles(doc: Document): void {
  */
 export function printPageRules(layout: PageLayout, pageNumbers: boolean, id: string, ownTotal?: number): { fallback: string; named: string } {
   const m = layout.marginsMm
-  const sheet = `size:A4;margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;`
+  const { width, height } = pageSizeMm(layout)
+  // Both lengths written out: it covers every size and landscape with one form, and custom sizes have no name.
+  const sheet = `size:${width}mm ${height}mm;margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;`
   // Page numbers are printed by the browser into the bottom right corner of the margin ("n / N"); a browser without
   // support for page margin boxes ignores the rule and prints the page without a number.
   const box = (content: string): string => `@bottom-right{content:${content};font:10pt system-ui,sans-serif;color:#333;vertical-align:top;padding-top:2mm}`

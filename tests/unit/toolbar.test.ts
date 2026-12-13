@@ -329,6 +329,50 @@ describe('createToolbar: menus', () => {
     expect(menuItem(openMenu('Page margins'), 'Narrow (12.7 mm)').getAttribute('aria-checked')).toBe('true')
   })
 
+  it('chooses the paper and turns it from the page size menu', () => {
+    toolbar = createToolbar({ element: host, editor })
+    const labels = [...host.querySelectorAll('button[aria-label]')].map((b) => b.getAttribute('aria-label'))
+    expect(labels.indexOf('Page size')).toBe(labels.indexOf('Page margins') - 1)
+    click(menuItem(openMenu('Page size'), 'Letter (215.9 × 279.4 mm)'))
+    click(menuItem(openMenu('Page size'), 'Landscape'))
+    expect(editor.getLayout()).toMatchObject({ size: 'Letter', orientation: 'landscape' })
+    const panel = openMenu('Page size')
+    expect(menuItem(panel, 'Letter (215.9 × 279.4 mm)').getAttribute('aria-checked')).toBe('true')
+    expect(menuItem(panel, 'Landscape').getAttribute('aria-checked')).toBe('true')
+    click(menuItem(panel, 'A5 (148 × 210 mm)'))
+    expect(editor.getLayout()).toMatchObject({ size: 'A5', orientation: 'landscape' })
+  })
+
+  it('takes a custom paper when a value is finished, not at every key', () => {
+    toolbar = createToolbar({ element: host, editor })
+    const panel = openMenu('Page size')
+    click(menuItem(panel, 'Custom…'))
+    const [width, height] = [...panel.querySelectorAll('input')] as [HTMLInputElement, HTMLInputElement]
+    expect([width.value, height.value]).toEqual(['210', '297'])
+    width.value = '3'
+    width.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(editor.getLayout().size).toBe('A4')
+    width.value = '350'
+    width.dispatchEvent(new Event('change', { bubbles: true }))
+    // Wider than tall: kept as that paper turned to landscape, so the orientation shown is right.
+    expect(editor.getLayout()).toMatchObject({ size: 'custom', widthMm: 297, heightMm: 350, orientation: 'landscape' })
+    height.value = '20'
+    height.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(height.value).toBe('100')
+    expect(editor.getLayout()).toMatchObject({ widthMm: 100, heightMm: 350, orientation: 'landscape' })
+    // The menu with the fields is still open: the button closes it first.
+    click(button('Page size'))
+    click(menuItem(openMenu('Page size'), 'Portrait'))
+    expect(editor.getLayout()).toMatchObject({ widthMm: 100, heightMm: 350, orientation: 'portrait' })
+  })
+
+  it('offers the papers of the host, with its own names', () => {
+    toolbar = createToolbar({ element: host, editor, pageSizes: [{ label: 'B5', size: 'custom', widthMm: 176, heightMm: 250 }], labels: { pageSize: 'กระดาษ' } })
+    click(menuItem(openMenu('กระดาษ'), 'B5 (176 × 250 mm)'))
+    expect(editor.getLayout()).toMatchObject({ size: 'custom', widthMm: 176, heightMm: 250 })
+    expect(menuItem(openMenu('กระดาษ'), 'B5 (176 × 250 mm)').getAttribute('aria-checked')).toBe('true')
+  })
+
   it('closes a menu with Escape and with a press outside', () => {
     toolbar = createToolbar({ element: host, editor })
     openMenu('Font size')

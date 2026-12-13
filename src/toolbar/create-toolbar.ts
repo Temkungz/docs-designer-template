@@ -1,6 +1,6 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import { normalizeTextAlign, type TextAlignment } from '../core/index.js'
-import { PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, shortcutLabel, type PageMarginsMm } from '../spec/index.js'
+import { CUSTOM_PAGE_MAX_MM, CUSTOM_PAGE_MIN_MM, PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, pageSizeMm, shortcutLabel, type PageMarginsMm } from '../spec/index.js'
 import { DEFAULT_FONTS, findFontByFamily, loadGoogleFonts, type FontOption } from './fonts.js'
 import { fitIconMarkup, iconSvg, type IconName } from './icons.js'
 import { toolbarCss } from './css.js'
@@ -10,10 +10,12 @@ import {
   DEFAULT_LABELS,
   DEFAULT_LINE_SPACINGS,
   DEFAULT_MARGIN_PRESETS,
+  DEFAULT_PAGE_SIZES,
   DEFAULT_TEXT_COLORS,
   DEFAULT_TOOLBAR_ITEMS,
   type CustomToolbarItem,
   type MarginPreset,
+  type PageSizeOption,
   type Toolbar,
   type ToolbarEntry,
   type ToolbarMode,
@@ -155,7 +157,12 @@ function createDropdown(
   function open(): void {
     if (isOpen || trigger.disabled) return
     render()
+    panel.style.left = ''
     panel.hidden = false
+    // A menu of a button near the right edge of the window moves left so that all of it can be seen.
+    const rect = panel.getBoundingClientRect()
+    const room = doc.documentElement.clientWidth - 4
+    if (room > 0 && rect.right > room) panel.style.left = `${Math.max(room - rect.right, 4 - rect.left)}px`
     isOpen = true
     trigger.setAttribute('aria-expanded', 'true')
     doc.addEventListener('pointerdown', onOutside, true)
@@ -201,9 +208,10 @@ function describeMargins(m: PageMarginsMm): string {
 
 /**
  * A labelled number field for the "Custom" form of a menu. The editor is updated while typing, values are clamped to `min` / `max`;
- * `read` gives the value in use, which the field shows again after Enter or when it is left.
+ * `read` gives the value in use, which the field shows again after Enter or when it is left. With `on: 'change'` the value is only
+ * used when it is finished (Enter, leaving the field, the arrows): half a typed paper width would already lay the document out again.
  */
-function numberField(doc: Document, label: string, read: () => number, min: number, max: number, step: number, onValue: (value: number) => void): HTMLElement {
+function numberField(doc: Document, label: string, read: () => number, min: number, max: number, step: number, onValue: (value: number) => void, on: 'input' | 'change' = 'input'): HTMLElement {
   const row = doc.createElement('label')
   row.className = 'ddt-tb-field'
   const caption = doc.createElement('span')
@@ -217,12 +225,12 @@ function numberField(doc: Document, label: string, read: () => number, min: numb
     input.value = String(read())
   }
   showValueInUse()
-  input.addEventListener('change', showValueInUse)
-  input.addEventListener('blur', showValueInUse)
-  input.addEventListener('input', () => {
+  input.addEventListener(on, () => {
     const next = Number(input.value)
     if (input.value !== '' && Number.isFinite(next)) onValue(Math.min(max, Math.max(min, next)))
   })
+  input.addEventListener('change', showValueInUse)
+  input.addEventListener('blur', showValueInUse)
   row.append(caption, input)
   return row
 }
@@ -335,6 +343,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   const defaultFontSize = options.defaultFontSize ?? DEFAULT_FONT_SIZE_PT
   const lineSpacings = options.lineSpacings ?? DEFAULT_LINE_SPACINGS
   const marginPresets = options.marginPresets ?? DEFAULT_MARGIN_PRESETS
+  const pageSizes = options.pageSizes ?? DEFAULT_PAGE_SIZES
   const colors = options.colors ?? DEFAULT_TEXT_COLORS
   const items: readonly ToolbarEntry[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
   const tiptap = (): Editor => editor.tiptap
@@ -756,6 +765,66 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
           (value) => {
             if (value === 'widowControl') editor.setLayout({ widowControl: editor.getLayout().widowControl === false })
             else editor.setLayout({ lineHeight: Number(value) })
+            editor.focus()
+          },
+        )
+        return
+      }
+      case 'pageSize': {
+        const button = makeButton('pageSize', labels.pageSize)
+        addDropdownButton(
+          button,
+          labels.pageSize,
+          () => {
+            const layout = editor.getLayout()
+            const shown = pageSizeMm(layout)
+            const wide = shown.width > shown.height
+            const isChosen = (option: PageSizeOption): boolean =>
+              layout.size === option.size && (option.size !== 'custom' || (layout.widthMm === option.widthMm && layout.heightMm === option.heightMm))
+            const out: Entry[] = [
+              { kind: 'heading', label: labels.orientation },
+              { kind: 'item', value: 'portrait', label: labels.portrait, checked: !wide },
+              { kind: 'item', value: 'landscape', label: labels.landscape, checked: wide },
+              { kind: 'heading', label: labels.paper },
+              ...pageSizes.map((option, index): Entry => {
+                const { width, height } = pageSizeMm({ size: option.size, widthMm: option.widthMm, heightMm: option.heightMm })
+                return { kind: 'item', value: String(index), label: `${option.label} (${width} × ${height} mm)`, checked: isChosen(option) }
+              }),
+            ]
+            out.push({
+              kind: 'form',
+              label: labels.custom,
+              checked: !pageSizes.some(isChosen),
+              fill: (panel) => {
+                // The fields show the paper as it is seen; a wider than tall one is stored as that paper turned to landscape.
+                const setPaper = (width: number, height: number): void =>
+                  editor.setLayout(
+                    width > height
+                      ? { size: 'custom', widthMm: height, heightMm: width, orientation: 'landscape' }
+                      : { size: 'custom', widthMm: width, heightMm: height, orientation: 'portrait' },
+                  )
+                const side = (label: string, name: 'width' | 'height'): HTMLElement =>
+                  numberField(doc, label, () => pageSizeMm(editor.getLayout())[name], CUSTOM_PAGE_MIN_MM, CUSTOM_PAGE_MAX_MM, 0.1, (value) => {
+                    const next = { ...pageSizeMm(editor.getLayout()), [name]: value }
+                    setPaper(next.width, next.height)
+                  }, 'change')
+                panel.append(side(labels.pageWidth, 'width'), side(labels.pageHeight, 'height'))
+              },
+            })
+            return out
+          },
+          (value) => {
+            const layout = editor.getLayout()
+            const option = pageSizes[Number(value)]
+            if (value === 'portrait' || value === 'landscape') {
+              const shown = pageSizeMm(layout)
+              // A custom paper may be wide without being turned, so the choice is compared with what is seen.
+              if ((value === 'landscape') !== shown.width > shown.height && shown.width !== shown.height) {
+                editor.setLayout({ orientation: layout.orientation === 'landscape' ? 'portrait' : 'landscape' })
+              }
+            } else if (option) {
+              editor.setLayout(option.size === 'custom' ? { size: 'custom', widthMm: option.widthMm, heightMm: option.heightMm } : { size: option.size })
+            }
             editor.focus()
           },
         )

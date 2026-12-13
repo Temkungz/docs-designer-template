@@ -25,6 +25,8 @@ export const INVALID_DATA_MESSAGES = {
   'not-a-number': 'not a number, ignored',
   'out-of-range': '{value} is outside {min} to {max}, used {used}',
   'unknown-size': 'must be one of {allowed}, ignored',
+  'needs-custom-size': 'only used with size "custom", ignored',
+  'margin-too-large': '{value} mm does not fit this paper, used {used}',
   'not-a-boolean': 'must be true or false, ignored',
   'unknown-option-value': 'must be {allowed}, used {used}',
   'attribute-not-an-object': 'must be a JSON object, ignored',

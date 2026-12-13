@@ -2,6 +2,16 @@ import type { DocumentEditor } from '../core/index.js'
 import { pageMetricsPx, type PageMarginsMm, type RulerUnit } from '../spec/index.js'
 import type { RulerFactory, RulerHookInstance, RulerTextOptions } from './ruler-hook.js'
 
+/**
+ * The styles a host of the side ruler adds. `topRulerWithRail` selects the top ruler's box while a side ruler is on the page.
+ * The rail stands outside the paper, so the pages keep room for it on both sides (without it a paper as wide as its room would cut
+ * the rail off), and the top ruler gets the same room to stay over the page. The rail is not printed.
+ */
+export const sideRulerCss = (topRulerWithRail: string): string => {
+  const room = 'var(--ddt-ruler-thickness,24px)'
+  return `@media screen{.ddt-root:has(.ddt-element-vrail),${topRulerWithRail}{padding-left:${room};padding-right:${room}}}@media print{.ddt-element-vrail{display:none}}`
+}
+
 export interface SideRuler {
   /** Call after the layout, the page count or the editable state changed. */
   update(): void
@@ -78,9 +88,10 @@ export function createSideRuler(options: {
     const layout = editor.getLayout()
     const next = Math.min(wanted, pageCount() - 1)
     ruler.setLayout(layout)
+    // Written every time: the same page starts at another height when the paper size changes.
+    rail.style.top = `${next * pageMetricsPx(layout).pitch}px`
     if (next !== shown) {
       shown = next
-      rail.style.top = `${next * pageMetricsPx(layout).pitch}px`
       rail.setAttribute('data-ddt-page', String(next + 1))
       options.onPageChange?.(next)
     }

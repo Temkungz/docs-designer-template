@@ -11,8 +11,10 @@
 import { DOCUMENT_VERSION, type DocumentJson, type JsonNode } from './document.js'
 import { invalidDataIssue, tell, type InvalidDataIssue, type ReportProblem } from './invalid-data.js'
 import {
-  PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM,
+  CUSTOM_PAGE_MAX_MM, CUSTOM_PAGE_MIN_MM, MIN_CONTENT_MM, PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM,
+  isPageSize,
   normalizeLayout,
+  pageSizeMm,
   type PageLayout,
 } from './layout.js'
 import { PAGE_SIZES_MM } from './units.js'
@@ -358,7 +360,16 @@ export function validateDocument(input: unknown): { ok: boolean; errors: string[
   } else {
     const l = input.layout
     if (l.widowControl !== undefined && typeof l.widowControl !== 'boolean') errors.push('layout.widowControl: must be true or false')
-    if (typeof l.size !== 'string' || !Object.hasOwn(PAGE_SIZES_MM, l.size)) errors.push(`layout.size: must be one of ${Object.keys(PAGE_SIZES_MM).join(', ')}`)
+    if (!isPageSize(l.size)) errors.push(`layout.size: must be one of ${[...Object.keys(PAGE_SIZES_MM), 'custom'].join(', ')}`)
+    if (l.orientation !== undefined && l.orientation !== 'portrait' && l.orientation !== 'landscape') errors.push('layout.orientation: must be "portrait" or "landscape"')
+    for (const name of ['widthMm', 'heightMm'] as const) {
+      const v = l[name]
+      if (l.size !== 'custom') {
+        if (v !== undefined) errors.push(`layout.${name}: only used with size "custom"`)
+      } else if (!isFiniteNumber(v) || v < CUSTOM_PAGE_MIN_MM || v > CUSTOM_PAGE_MAX_MM) {
+        errors.push(`layout.${name}: must be a number from ${CUSTOM_PAGE_MIN_MM} to ${CUSTOM_PAGE_MAX_MM}`)
+      }
+    }
     if (!isFiniteNumber(l.lineHeight) || l.lineHeight < PAGE_LINE_HEIGHT_MIN || l.lineHeight > PAGE_LINE_HEIGHT_MAX) {
       errors.push(`layout.lineHeight: must be a number from ${PAGE_LINE_HEIGHT_MIN} to ${PAGE_LINE_HEIGHT_MAX}`)
     }
@@ -369,6 +380,14 @@ export function validateDocument(input: unknown): { ok: boolean; errors: string[
         const v = l.marginsMm[side]
         if (!isFiniteNumber(v) || v < PAGE_MARGIN_MIN_MM || v > PAGE_MARGIN_MAX_MM) {
           errors.push(`layout.marginsMm.${side}: must be a number from ${PAGE_MARGIN_MIN_MM} to ${PAGE_MARGIN_MAX_MM}`)
+        }
+      }
+      // The two margins of an axis must leave room for text on this paper.
+      if (isPageSize(l.size)) {
+        const page = pageSizeMm(l as unknown as PageLayout)
+        const m = l.marginsMm as Record<string, unknown>
+        for (const [a, b, span] of [['left', 'right', page.width], ['top', 'bottom', page.height]] as const) {
+          if (Number(m[a]) + Number(m[b]) > Number(span) - MIN_CONTENT_MM + 1e-9) errors.push(`layout.marginsMm.${a} and ${b}: leave less than ${MIN_CONTENT_MM} mm for text`)
         }
       }
     }

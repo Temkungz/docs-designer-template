@@ -472,6 +472,37 @@ await check('keyboard way out: Escape then Tab leaves the editor of the demo; a 
   await page.evaluate(() => document.getElementById('editor').editor.tiptap.commands.undo())
 })
 
+await check('page size button: another paper and landscape change the sheet and the JSON; the top ruler follows sideways scrolling', async () => {
+  const sheet = () => page.evaluate(() => {
+    const left = (s) => Math.round(document.querySelector(s).getBoundingClientRect().left)
+    return {
+      width: Math.round(document.querySelector('#editor .ddt-paper').getBoundingClientRect().width),
+      paper: left('#editor .ddt-paper'),
+      ruler: left('#editor .ddt-ruler--horizontal'),
+      layout: document.getElementById('editor').getLayout(),
+      boxed: JSON.parse(document.getElementById('json').value).layout,
+    }
+  })
+  await pick('Page size', 'A3 (297')
+  await pick('Page size', 'Landscape')
+  await settle()
+  const wide = await sheet()
+  assert.equal(wide.layout.size, 'A3')
+  assert.equal(wide.layout.orientation, 'landscape')
+  assert.deepEqual(wide.boxed, wide.layout)
+  assert.equal(wide.width, 1587)
+  await page.evaluate(() => (document.querySelector('#editor .ddt-root').scrollLeft = 200))
+  await settle()
+  const moved = await sheet()
+  assert.equal(moved.paper, wide.paper - 200)
+  assert.ok(Math.abs(moved.paper - moved.ruler) <= 1, `paper ${moved.paper} ruler ${moved.ruler}`)
+  await pick('Page size', 'Portrait')
+  await pick('Page size', 'A4 (210')
+  await settle()
+  assert.equal((await sheet()).width, 794)
+  assert.ok(await page.isVisible('aside li:has-text("two arrows")'))
+})
+
 await check('no console / page errors', async () => {
   assert.deepEqual(errors, [])
 })

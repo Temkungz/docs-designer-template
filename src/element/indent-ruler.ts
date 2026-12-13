@@ -23,9 +23,38 @@ function inIndentingBlock({ doc, selection }: DocumentEditor['tiptap']['state'])
 }
 
 /**
+ * Keeps the top ruler over the page when the paper is wider than its room and the pages are scrolled sideways.
+ * The ruler is moved, not scrolled: a scrolling box would also cut off the guide line that hangs below it.
+ */
+function followPageScroll(editor: DocumentEditor, host: HTMLElement): () => void {
+  const root = editor.tiptap.view.dom.closest<HTMLElement>('.ddt-root')
+  const ruler = host.lastElementChild as HTMLElement | null
+  const view = host.ownerDocument.defaultView
+  if (!root || !ruler || !view) return () => {}
+  const update = (): void => {
+    const clipped = root.scrollWidth > root.clientWidth && view.getComputedStyle(root).overflowX !== 'visible'
+    host.style.overflowX = clipped ? 'clip' : ''
+    ruler.style.position = 'relative'
+    ruler.style.left = clipped ? `${-root.scrollLeft}px` : ''
+  }
+  root.addEventListener('scroll', update, { passive: true })
+  // The paper changes width with the paper size; the room changes with the window.
+  const observer = view.ResizeObserver ? new view.ResizeObserver(update) : null
+  observer?.observe(root)
+  const paper = root.querySelector('.ddt-paper')
+  if (paper) observer?.observe(paper)
+  update()
+  return () => {
+    root.removeEventListener('scroll', update)
+    observer?.disconnect()
+    host.style.overflowX = ''
+  }
+}
+
+/**
  * Builds a horizontal ruler whose indent markers follow the paragraph the caret is in and write back to it.
- * The element and the React component both use this, so the markers behave the same everywhere. With `indent: false` it is just
- * `factory(options)`.
+ * The element and the React component both use this, so the ruler behaves the same everywhere: it also follows the pages when they
+ * are scrolled sideways. With `indent: false` there are no markers.
  *
  * Lives in the element layer: the ruler arrives through `factory` and is never imported here.
  */
@@ -34,7 +63,17 @@ export function createIndentRuler(
   factory: RulerFactory,
   options: Omit<RulerHookOptions, 'indent' | 'onIndentChange'> & { indent?: boolean },
 ): RulerHookInstance {
-  if (options.indent === false) return factory({ ...options, indent: false })
+  if (options.indent === false) {
+    const plain = factory({ ...options, indent: false })
+    const stop = followPageScroll(editor, options.element)
+    return {
+      setLayout: (layout) => plain.setLayout(layout),
+      destroy() {
+        stop()
+        plain.destroy()
+      },
+    }
+  }
   const ruler = factory({
     ...options,
     indent: true,
@@ -57,6 +96,7 @@ export function createIndentRuler(
   }
   tiptap.on('transaction', follow)
   follow()
+  const stop = followPageScroll(editor, options.element)
   return {
     setLayout: (layout) => ruler.setLayout(layout),
     setIndent: (indent) => ruler.setIndent?.(indent),
@@ -64,6 +104,7 @@ export function createIndentRuler(
       if (destroyed) return
       destroyed = true
       tiptap.off('transaction', follow)
+      stop()
       ruler.destroy()
     },
   }

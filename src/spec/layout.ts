@@ -1,6 +1,11 @@
 import { tell, type ReportProblem } from './invalid-data.js'
 import { PAGE_SIZES_MM, mmToPx, type PageSizeName } from './units.js'
 
+/** Allowed range for either side of a custom paper, in millimetres. */
+export const CUSTOM_PAGE_MIN_MM = 100
+export const CUSTOM_PAGE_MAX_MM = 600
+/** The text area is never narrower or shorter than this, so margins can never cross. */
+export const MIN_CONTENT_MM = 20
 /** Allowed range for any single page margin, in millimetres. */
 export const PAGE_MARGIN_MIN_MM = 5
 export const PAGE_MARGIN_MAX_MM = 60
@@ -21,8 +26,17 @@ export interface PageMarginsMm {
   left: number
 }
 
+/** A named paper size, or `custom` with its own `widthMm` and `heightMm`. */
+export type PageSize = PageSizeName | 'custom'
+export type PageOrientation = 'portrait' | 'landscape'
+
 export interface PageLayout {
-  size: PageSizeName
+  size: PageSize
+  /** `landscape` turns the paper (width and height swap). Left out means `portrait`. */
+  orientation?: PageOrientation
+  /** The paper of size `custom`, in millimetres, before `orientation` turns it. Only used with `custom`. */
+  widthMm?: number
+  heightMm?: number
   marginsMm: PageMarginsMm
   /** Unitless CSS line-height multiplier for the whole document. */
   lineHeight: number
@@ -71,6 +85,62 @@ export function clampLineHeight(value: unknown, fallback: number): number {
   return Number.isFinite(n) ? clamp(n, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX) : fallback
 }
 
+/** A layout as a caller may give it: any part of it, margins side by side. */
+type LayoutInput = Omit<Partial<PageLayout>, 'marginsMm'> & { marginsMm?: Partial<PageMarginsMm> }
+
+export function isPageSize(value: unknown): value is PageSize {
+  return value === 'custom' || (typeof value === 'string' && Object.hasOwn(PAGE_SIZES_MM, value))
+}
+
+/** The paper as portrait (or as typed, for a custom size), before `orientation`. */
+function unturnedPageMm(layout: Pick<PageLayout, 'size' | 'widthMm' | 'heightMm'>): { width: number; height: number } {
+  if (layout.size !== 'custom') return PAGE_SIZES_MM[layout.size] ?? PAGE_SIZES_MM.A4
+  return { width: layout.widthMm ?? PAGE_SIZES_MM.A4.width, height: layout.heightMm ?? PAGE_SIZES_MM.A4.height }
+}
+
+/** The paper a layout describes, in millimetres, as it is shown and printed (already turned for landscape). */
+export function pageSizeMm(layout: Pick<PageLayout, 'size' | 'orientation' | 'widthMm' | 'heightMm'>): { width: number; height: number } {
+  const { width, height } = unturnedPageMm(layout)
+  return layout.orientation === 'landscape' ? { width: height, height: width } : { width, height }
+}
+
+/**
+ * A patch on top of a layout: margins are merged side by side, and the size of a custom paper does not follow
+ * the layout to a named size. The result still has to go through `normalizeLayout`.
+ */
+export function mergeLayoutPatch(base: LayoutInput, patch: LayoutInput): Partial<PageLayout> {
+  const merged: LayoutInput = { ...base, ...patch }
+  const margins = patch.marginsMm
+  if (margins === undefined || (typeof margins === 'object' && margins !== null)) {
+    if (margins !== undefined || base.marginsMm !== undefined) merged.marginsMm = { ...base.marginsMm, ...margins }
+  }
+  if (patch.size !== undefined && patch.size !== 'custom' && isPageSize(patch.size)) {
+    if (patch.widthMm === undefined) delete merged.widthMm
+    if (patch.heightMm === undefined) delete merged.heightMm
+  }
+  return merged as Partial<PageLayout>
+}
+
+/** Shrinks a pair of opposite margins, in proportion, when the paper is too small to keep `MIN_CONTENT_MM` of text between them. */
+function fitMargins(margins: PageMarginsMm, page: { width: number; height: number }, report?: ReportProblem): PageMarginsMm {
+  const out = { ...margins }
+  const pairs = [
+    ['left', 'right', page.width],
+    ['top', 'bottom', page.height],
+  ] as const
+  for (const [a, b, span] of pairs) {
+    const room = span - MIN_CONTENT_MM
+    const sum = out[a] + out[b]
+    if (sum <= room + 1e-9) continue
+    for (const side of [a, b]) {
+      const used = Math.floor(((out[side] * room) / sum) * 100 + 1e-9) / 100
+      tell(report, 'margin-too-large', `layout.marginsMm.${side}`, { value: out[side], used })
+      out[side] = used
+    }
+  }
+  return out
+}
+
 /**
  * Fills in what is missing from `fallback` (the default layout) and clamps every value. Never throws; always returns a valid layout.
  * `report` hears about every value that was given but could not be used as it is (a missing value is not a problem).
@@ -93,8 +163,24 @@ export function normalizeLayout(
   }
   let size = fallback.size
   if (input.size !== undefined) {
-    if (typeof input.size === 'string' && Object.hasOwn(PAGE_SIZES_MM, input.size)) size = input.size
-    else tell(report, 'unknown-size', 'layout.size', { allowed: Object.keys(PAGE_SIZES_MM).join(', ') })
+    if (isPageSize(input.size)) size = input.size
+    else tell(report, 'unknown-size', 'layout.size', { allowed: [...Object.keys(PAGE_SIZES_MM), 'custom'].join(', ') })
+  }
+  let orientation = fallback.orientation
+  if (input.orientation !== undefined) {
+    if (input.orientation === 'portrait' || input.orientation === 'landscape') orientation = input.orientation
+    else tell(report, 'unknown-option-value', 'layout.orientation', { allowed: "'portrait' or 'landscape'", used: `'${orientation ?? 'portrait'}'` })
+  }
+  // A custom paper always carries both sides; without them it starts from the paper there was before.
+  let custom: { widthMm: number; heightMm: number } | undefined
+  if (size === 'custom') {
+    const from = unturnedPageMm(fallback)
+    custom = {
+      widthMm: number('layout.widthMm', input.widthMm, CUSTOM_PAGE_MIN_MM, CUSTOM_PAGE_MAX_MM, from.width),
+      heightMm: number('layout.heightMm', input.heightMm, CUSTOM_PAGE_MIN_MM, CUSTOM_PAGE_MAX_MM, from.height),
+    }
+  } else {
+    for (const name of ['widthMm', 'heightMm'] as const) if (input[name] !== undefined) tell(report, 'needs-custom-size', `layout.${name}`)
   }
   let margins: Partial<PageMarginsMm> = {}
   if (typeof input.marginsMm === 'object' && input.marginsMm !== null) margins = input.marginsMm
@@ -106,9 +192,13 @@ export function normalizeLayout(
     if (typeof input.widowControl === 'boolean') widowControl = input.widowControl
     else tell(report, 'not-a-boolean', 'layout.widowControl')
   }
+  const page = pageSizeMm({ size, orientation, ...custom })
   return {
     size,
-    marginsMm: { top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') },
+    // Like widowControl below: only there when it was given or is needed.
+    ...(orientation === undefined ? {} : { orientation }),
+    ...custom,
+    marginsMm: fitMargins({ top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') }, page, report),
     lineHeight: number('layout.lineHeight', input.lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, fallback.lineHeight),
     // Left out of the document unless it was given, so saved documents that never used it stay as they are.
     ...(widowControl === undefined ? {} : { widowControl }),
@@ -129,7 +219,7 @@ export interface PageMetricsPx {
 }
 
 export function pageMetricsPx(layout: PageLayout): PageMetricsPx {
-  const { width, height } = PAGE_SIZES_MM[layout.size]
+  const { width, height } = pageSizeMm(layout)
   const m = layout.marginsMm
   const pageWidth = mmToPx(width)
   const pageHeight = mmToPx(height)

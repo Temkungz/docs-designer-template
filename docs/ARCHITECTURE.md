@@ -1,8 +1,8 @@
 # Architecture
 
-_Last edited: 2026-12-11 13:09 (Asia/Bangkok)_
+_Last edited: 2026-12-11 21:51 (Asia/Bangkok)_
 
-Goal: a Word-like A4 page + ruler editor that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
+Goal: a Word-like page + ruler editor (A4 by default) that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
 
 ## Layers (a layer may only import from layers below it; ESLint enforces it)
@@ -22,6 +22,10 @@ The backend only stores JSON; it never runs this code.
 { "version": "doc@1", "layout": { "size": "A4", "marginsMm": {...}, "lineHeight": 1.3 }, "content": { "type": "doc", "content": [...] } }
 ```
 
+The paper is `layout.size` (`A4`, `A5`, `A3`, `Letter`, `Legal` or `custom` with `widthMm` / `heightMm`) turned by the optional `layout.orientation`.
+`pageSizeMm(layout)` (`src/spec/layout.ts`) is the only place that works out the sheet; pagination, rulers, indent limits and the print rule all ask it.
+`normalizeLayout` also keeps at least 20 mm of text between opposite margins. Optional keys are written only when used, so older documents are unchanged.
+
 `content` is Tiptap/ProseMirror JSON. "Known" means known to the schema of this editor, so nodes and marks of a host's own `extensions` are loaded as themselves.
 Other node types are kept (as opaque `unknownBlock` / `unknownInline` nodes) and written back unchanged. Limits: other *marks* are removed and reported,
 unknown *attributes* on known nodes are dropped (the text stays), and unknown top-level keys of the document wrapper are not kept.
@@ -38,7 +42,7 @@ Unlike a design that mirrors one editor per page, we keep **one** contenteditabl
 IME (Thai), undo/redo and copy/paste are all native and Word-like.
 
 1. The editor is one tall column. Its left/right padding are the page margins and its top padding is the top margin.
-   The white pages are drawn behind the text as absolutely positioned cards (`.ddt-pagecard`, one per page, A4 size, with a shadow),
+   The white pages are drawn behind the text as absolutely positioned cards (`.ddt-pagecard`, one per page, the size of the sheet, with a shadow),
    and the grey gap between pages is the host background showing through.
 2. After every change, a plugin measures the laid-out document **without** page spacers (natural positions).
 3. A pure function (`spec/pagination`) walks the measured lines top to bottom and decides, greedily,
@@ -51,7 +55,7 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
    so the next line lands exactly at the top of the next page's content area.
 5. Page count = breaks + 1. Page numbers are drawn as overlays.
 6. Printing: every spacer becomes a real CSS page break (`break-after: page`) and the page margins become an `@page` rule
-   (`size: A4` plus the layout margins, built in `src/core/styles.ts`), so the printed page boundaries equal the on-screen ones.
+   (`size: <width>mm <height>mm` plus the layout margins, built in `src/core/styles.ts`), so the printed page boundaries equal the on-screen ones.
    Page numbers are printed through the margin boxes of the same `@page` rule. `counter(page)` counts the whole print job, so while more than one
    `printOnly` editor is on the web page, each named page counts with a counter of its own and prints the editor's page count (`createDocumentEditor` rewrites the rules of all of them when one comes or goes).
    Each editor writes two rules (`printPageRules`): a named page (`@page ddt-N`, used by its root with `printOnly`) and an unnamed fallback.

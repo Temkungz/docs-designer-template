@@ -1,8 +1,8 @@
 import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode } from '../core/index.js'
 import { invalidDataIssue, invalidDataReport } from '../spec/invalid-data.js'
-import { DOCUMENT_VERSION, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
-import { createSideRuler, type SideRuler } from './side-ruler.js'
+import { createSideRuler, sideRulerCss, type SideRuler } from './side-ruler.js'
 import { createIndentRuler } from './indent-ruler.js'
 import { createRulerImpl, onRulerRegistered, type RulerHookInstance, type RulerTextOptions } from './ruler-hook.js'
 import { createToolbarImpl, onToolbarRegistered, type ElementToolbarOptions, type ToolbarHookInstance } from './toolbar-hook.js'
@@ -36,13 +36,13 @@ const emptyValue = (layout?: Partial<PageLayout>): DocumentJson => ({
 const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().toLowerCase() === 'false'
 
 /**
- * `<docs-designer-template>`: a Word-like A4 editor as a Web Component.
+ * `<docs-designer-template>`: a Word-like paged editor (A4 by default) as a Web Component.
  *
  * Light DOM on purpose (no Shadow DOM): print CSS, page breaks and web fonts must reach the editor.
  * Attributes: `value` (JSON string), `layout` (JSON string), `mode` (`edit` | `view`), `editable` (`"false"` = view),
  * `show-page-numbers` (boolean, off by default; shows `n / N` at the foot of every page),
  * `spell-check` (boolean, off by default; the browser's own spell checking and auto-correct in the page),
- * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the A4 pages), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `ruler-parts` (`both` (default) | `top` | `side`: which rulers `ruler` shows), `ruler-indent` (on by default; `ruler-indent="false"` hides the paragraph indent markers of the top ruler), `toolbar` (boolean),
+ * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the pages of the editor), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `ruler-parts` (`both` (default) | `top` | `side`: which rulers `ruler` shows), `ruler-indent` (on by default; `ruler-indent="false"` hides the paragraph indent markers of the top ruler), `toolbar` (boolean),
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
  * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
  * `editor-label` (the accessible name of the page for screen readers, default `Document editor`).
@@ -165,7 +165,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._editor?.setShowPageNumbers(flag)
   }
 
-  /** Print only the A4 pages of this editor, not the rest of the host page. Default true. Changing it rebuilds the editor from its content. */
+  /** Print only the pages of this editor, not the rest of the host page. Default true. Changing it rebuilds the editor from its content. */
   get printOnly(): boolean {
     return this._printOnly
   }
@@ -345,7 +345,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
 
   getLayout(): PageLayout {
     if (this._editor) return this._editor.getLayout()
-    return normalizeLayout({ ...(this._pendingValue?.layout ?? {}), ...(this._pendingLayout ?? {}) })
+    return normalizeLayout(mergeLayoutPatch(this._pendingValue?.layout ?? {}, this._pendingLayout ?? {}))
   }
 
   setLayout(patch: Partial<PageLayout>): void {
@@ -356,14 +356,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     }
     // Keep only what the caller set: filling in defaults here would later override the margins of a `value`
     // attribute that happens to be applied after the `layout` attribute.
-    const previous = this._pendingLayout
-    this._pendingLayout = {
-      ...previous,
-      ...patch,
-      ...(patch.marginsMm || previous?.marginsMm
-        ? { marginsMm: { ...(previous?.marginsMm ?? {}), ...(patch.marginsMm ?? {}) } as PageLayout['marginsMm'] }
-        : {}),
-    }
+    this._pendingLayout = mergeLayoutPatch(this._pendingLayout ?? {}, patch)
   }
 
   getPageCount(): number {
@@ -569,7 +562,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     style.setAttribute('data-ddt-element', name)
     // :where() keeps specificity at zero so any author rule wins.
     // The toolbar and the ruler sit in one sticky strip, so they stay visible together while the pages scroll.
-    style.textContent = `:where(${name}){display:block}:where(${name}) .ddt-element-chrome{position:sticky;top:0;z-index:5}:where(${name}) .ddt-element-ruler>*{flex:none;margin:0 auto}@media print{:where(${name}) .ddt-element-vrail{display:none}}`
+    style.textContent = `:where(${name}){display:block}:where(${name}) .ddt-element-chrome{position:sticky;top:0;z-index:5}:where(${name}) .ddt-element-ruler>*{flex:none;margin:0 auto}${sideRulerCss(`:where(${name}) .ddt-element-chrome:has(+ .ddt-element-body .ddt-element-vrail) .ddt-element-ruler`)}`
     doc.head.appendChild(style)
   }
 

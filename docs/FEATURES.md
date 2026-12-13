@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-11 13:09 (Asia/Bangkok) - matches version 0.14.0_
+_Last edited: 2026-12-11 21:51 (Asia/Bangkok) - matches version 0.15.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -16,11 +16,12 @@ How to read the tables:
 
 | Feature | Source | Button | Without a button | Demo | Tests |
 | --- | --- | --- | --- | --- | --- |
-| A4 page, margins, line height (`layout`) | ours | margins and line spacing menus | `setLayout()`, `layout` attribute; the `layoutchange` event fires only when the layout really changes | yes | unit + browser |
+| Paper size: A4 (default), A5, A3, Letter, Legal or custom, portrait or landscape (`layout.size`, `orientation`, `widthMm`, `heightMm`) | ours | yes (page with two arrows) | `setLayout()`, `layout` attribute / prop; `pageSizes` toolbar option for your own list | yes (the button, a sample paragraph, a "Try it" line) | unit + browser |
+| Page, margins, line height (`layout`) | ours | margins and line spacing menus | `setLayout()`, `layout` attribute; the `layoutchange` event fires only when the layout really changes | yes | unit + browser |
 | Automatic page breaks (headings kept whole and with the next line, table rows move as a unit, breaks inside long paragraphs) | ours | - | automatic | yes | unit + browser |
 | Prevent single lines at page breaks (widow / orphan control, on by default) | ours | in the line spacing menu | `setLayout({ widowControl: false })` to switch it off, `layout` attribute / prop | yes (the menu, and a "Try it" line) | unit + browser |
 | Page numbers `n / N` (off by default; on / off at run time) | ours | yes (page with a number; follows the `show-page-numbers` attribute both ways) | `showPageNumbers` option / `show-page-numbers` attribute, `setShowPageNumbers()` | yes (switched on, with the button) | unit + browser |
-| Print only the A4 pages (Ctrl/Cmd+P). Several editors on one web page each start on a new sheet; their own margins and page numbers apply in Chrome and Edge, not in Safari (see README, Known limits) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
+| Print only the editor's pages, on the document's paper size (Ctrl/Cmd+P). Several editors on one web page each start on a new sheet; their own paper size, margins and page numbers apply in Chrome and Edge, not in Safari (see README, Known limits) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
 | View mode and edit mode | ours | eye / pencil switch | `setEditable()`, `mode` / `editable` attribute | yes | unit + browser |
 | Document JSON `doc@1`, unknown nodes kept unchanged | ours | - | `getValue()` / `setValue()`, `value` | yes (live JSON box) | unit |
 | Report of data that cannot be used as given (document structure, marks, layout, options), each problem with a code to translate (`formatInvalidDataIssue`). Unknown attributes are still dropped without a report | ours | - | `onInvalidData` option / prop, `invaliddata` event; console warning by default | yes ("Load JSON" with a wrong value) | unit + browser |
@@ -134,7 +135,7 @@ Known limit: a table row taller than one page cannot be split, and neither can r
 
 ## Not included
 
-These are not part of the editor today: images, links, code blocks, headers and footers, footnotes, columns, text highlight, subscript and superscript, paper sizes other than A4, landscape pages.
+These are not part of the editor today: images, links, code blocks, headers and footers, footnotes, columns, text highlight, subscript and superscript, a different paper size or orientation per section.
 Template variables, signatures and anything tied to a database are out of scope for this library (see "Scope" in the README).
 
 ## Making it your own

@@ -1,9 +1,9 @@
 # docs-designer-template
 
-Word-like A4 page layout, pagination and ruler for browser-based document editors.
+Word-like page layout (A4 and other sizes), pagination and ruler for browser-based document editors.
 Frontend only, framework agnostic (a Tiptap-core engine with thin adapters).
 
-> Status: the editor, A4 pagination, the margin ruler (top and side), a formatting toolbar, the Thai input check, the
+> Status: the editor, pagination, the margin ruler (top and side), a formatting toolbar, the Thai input check, the
 > `<docs-designer-template>` Web Component, the React adapter and a single-file browser bundle are in place.
 > See `CHANGELOG.md` and [docs/journal/](https://github.com/Temkungz/docs-designer-template/blob/main/docs/journal).
 
@@ -110,12 +110,12 @@ The target is the latest stable version of each browser. Internet Explorer and o
 
 ## Known limits
 
-- Paper is A4 only (`setLayout({ size: 'Letter' })` is forced back to A4).
+- One paper size for the whole document (A4 by default; A5, A3, Letter, Legal or a custom size of 100 to 600 mm, portrait or landscape). Printing landscape and custom sizes is checked in Chromium only, not in the print dialog of Safari or Firefox.
 - A table row taller than one page cannot be split; its text overflows into the gap between pages. The same holds for rows tied together by a merged cell that spans rows: they move to the next page as one block.
-- Several editors with **different page margins** on one web page: Chrome and Edge print each with its own margins. The WebKit engine of Safari prints all of them with the margins of the last editor, so give them the same margins if your users print from Safari. Firefox has not been tried here (according to browser compatibility data it supports the CSS feature used, named pages).
+- Several editors with **different paper sizes or page margins** on one web page: Chrome and Edge print each with its own. The WebKit engine of Safari prints all of them with those of the last editor, so give them the same if your users print from Safari. Firefox has not been tried here (according to browser compatibility data it supports the CSS feature used, named pages).
 - Printed page numbers with several editors on one web page: Chrome and Edge number each editor's pages on their own. Other browsers and `printOnly: false` count the whole print job (printed numbers have not been checked in Safari or Firefox). In the several-editor case the total is the page count on screen, so a table row taller than a page, which prints on an extra sheet, can show a number above the total.
 - Font sizes of 150 pt and above (the API allows 400 pt) can put a page break in the wrong place.
-- Printing outputs only the A4 pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
+- Printing outputs only the editor's pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
 - Printed page counts match the screen in the automated test (headless Chromium) and in one real Print to PDF on macOS. Check a print of your own documents in your target browsers;
   page breaks also depend on the fonts of the machine, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
 - The automated browser tests run in Chromium, Firefox and WebKit (`DDT_BROWSER`), see Browser support above. Not tested by hand: a real Thai input method on a phone or on Windows.

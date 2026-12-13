@@ -37,7 +37,8 @@ function pdfPageCount(buf) {
   return (text.match(/\/Type\s*\/Page(?![s\w])/g) || []).length
 }
 
-async function parity(name, doc) {
+/** `paperMm`: the width and height every sheet of the PDF must have. */
+async function parity(name, doc, paperMm) {
   try {
     await page.emulateMedia({ media: 'screen' })
     await page.evaluate((doc) => {
@@ -71,6 +72,15 @@ async function parity(name, doc) {
     const pdfPages = pdfPageCount(pdf)
     assert.equal(pdfPages, screenPages, `screen=${screenPages} pdf=${pdfPages}`)
     await sameBreakText(pdf, screenStarts)
+    if (paperMm) {
+      const boxes = [...pdf.toString('latin1').matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/g)]
+      assert.ok(boxes.length > 0, 'no page box in the PDF')
+      for (const [, width, height] of boxes) {
+        const mm = [Number(width), Number(height)].map((pt) => (pt * 25.4) / 72)
+        // Chromium rounds the sheet to whole device units, a fraction of a millimetre.
+        assert.ok(Math.abs(mm[0] - paperMm[0]) < 0.5 && Math.abs(mm[1] - paperMm[1]) < 0.5, `sheet ${mm.map((v) => v.toFixed(1)).join(' x ')} mm, expected ${paperMm.join(' x ')}`)
+      }
+    }
     console.log(`  ok  - ${name} (${screenPages} pages)`)
   } catch (e) {
     failures++
@@ -86,6 +96,20 @@ await parity('wide margins + 1.5 spacing', makeDoc(Array.from({ length: 12 }, (_
 
 // This mix leaves one line of a paragraph alone at the bottom of some pages and at the top of others.
 await parity('single paragraph lines alone at page ends', makeDoc(Array.from({ length: 60 }, (_, i) => thaiParagraph(i, i % 2 ? 60 : 25)), { widowControl: false }))
+
+const long = Array.from({ length: 24 }, (_, i) => thaiParagraph(i, 80))
+const papers = [
+  [{ size: 'A4' }, [210, 297]],
+  [{ size: 'A4', orientation: 'landscape' }, [297, 210]],
+  [{ size: 'A5' }, [148, 210]],
+  [{ size: 'A3' }, [297, 420]],
+  [{ size: 'A3', orientation: 'landscape' }, [420, 297]],
+  [{ size: 'Letter' }, [215.9, 279.4]],
+  [{ size: 'Legal', orientation: 'landscape' }, [355.6, 215.9]],
+  [{ size: 'custom', widthMm: 120, heightMm: 200 }, [120, 200]],
+  [{ size: 'custom', widthMm: 160, heightMm: 240, orientation: 'landscape' }, [240, 160]],
+]
+for (const [layout, mm] of papers) await parity(`paper ${Object.values(layout).join(' ')}`, makeDoc(long, layout), mm)
 
 import { readdirSync, readFileSync } from 'node:fs'
 const fdir = fileURLToPath(new URL('../fixtures/', import.meta.url)) // not .pathname: a folder name with a space would become %20

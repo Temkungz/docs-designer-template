@@ -111,14 +111,45 @@ await check('setLayout round-trips: getLayout reflects clamped values; out-of-ra
   await assertInv('clamped layout')
 })
 
-await check('setLayout({ size: "Letter" }): not a supported size -> must not throw; layout stays A4 (documented limitation: PAGE_SIZES_MM only has A4)', async () => {
+await check('paper sizes: every named size, landscape and custom keep the invariant; an unknown name leaves the size as it is', async () => {
   await mount(longDoc(10, 60))
+  const papers = [
+    { size: 'Letter' },
+    { size: 'Legal', orientation: 'landscape' },
+    { size: 'A5' },
+    { size: 'A3', orientation: 'portrait' },
+    { size: 'custom', widthMm: 100, heightMm: 100 },
+    { size: 'custom', widthMm: 600, heightMm: 300 },
+    { size: 'A4' },
+  ]
+  for (const paper of papers) {
+    await page.evaluate((patch) => window.ed.setLayout(patch), paper)
+    assert.equal(await page.evaluate(() => window.ed.getLayout().size), paper.size)
+    await assertInv(`paper ${JSON.stringify(paper)}`)
+  }
   const size = await page.evaluate(() => {
-    window.ed.setLayout({ size: 'Letter' })
+    window.ed.setLayout({ size: 'B9' })
     return window.ed.getLayout().size
   })
   assert.equal(size, 'A4')
-  await assertInv('after Letter')
+  await assertInv('after an unknown size')
+})
+
+await check('undo and redo of text still work after the paper size changed', async () => {
+  await mount(longDoc(6, 40))
+  const first = await content()
+  await focusEditor()
+  await page.keyboard.type('abc')
+  const typed = await content()
+  await page.evaluate(() => window.ed.setLayout({ size: 'A5', orientation: 'landscape' }))
+  await settle()
+  await page.keyboard.press('ControlOrMeta+z')
+  assert.equal(await content(), first)
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  assert.equal(await content(), typed)
+  // The paper is a setting of the document like the margins: it is not part of the undo history.
+  assert.equal(await page.evaluate(() => window.ed.getLayout().size), 'A5')
+  await assertInv('after undo and redo')
 })
 
 await check('lineHeight 3 with 5mm margins (spacer shorter than the line strut) keeps page tops aligned', async () => {

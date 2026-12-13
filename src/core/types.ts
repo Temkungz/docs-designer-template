@@ -20,8 +20,8 @@ export interface DocumentEditorOptions {
   /** The text of a page number. Default `n / N` (for example `2 / 5`). */
   pageNumberFormat?: (page: number, total: number) => string
   /**
-   * Printing (Ctrl+P, `window.print()`) outputs only the A4 pages of this editor, even when the host page has a header, side panels or
-   * other widgets around it. Default true. Set false to print the whole host page (the pages keep their A4 breaks) and style it
+   * Printing (Ctrl+P, `window.print()`) outputs only the pages of this editor, even when the host page has a header, side panels or
+   * other widgets around it. Default true. Set false to print the whole host page (the pages keep their breaks) and style it
    * yourself with `@media print`. Needs `:has()` support (Chrome 105+, Safari 15.4+, Firefox 121+); older browsers print the whole page.
    */
   printOnly?: boolean
