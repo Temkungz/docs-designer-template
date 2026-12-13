@@ -1,10 +1,11 @@
-# Continuous integration: every push and pull request runs the same checks as `npm run test:all`.
-# `check` runs everything once on Linux; `browsers` repeats the browser specs on every operating system and browser engine we support.
+# Continuous integration: every pull request, and every push to `main` or a `feature/**` branch, runs the same checks as `npm run test:all`.
+# `check` runs everything once on Linux; `browsers` repeats the browser specs on every operating system and browser engine we support;
+# `node20` runs the built library on the oldest Node in `engines` (the development tools themselves need Node 22 or newer).
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feature/**']
   pull_request:
 
 permissions:
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22]
+        node: [22, 24]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +37,25 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:pack
       - run: npm run test:browser
+
+  node20:
+    name: Built library on Node 20
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: CommonJS entries load
+        run: node -e "for (const e of ['index', 'element', 'full', 'react', 'vue']) require('./dist/' + e + '.cjs')"
+      - name: ES module entries load
+        run: node --input-type=module -e "for (const e of ['index', 'element', 'full', 'react', 'vue']) await import('./dist/' + e + '.js')"
 
   # The browser specs on Windows, macOS and Linux with Chromium, Firefox and WebKit (the Linux + Chromium run is in `check`).
   # Playwright's WebKit is not the real Safari, and nothing here covers a phone keyboard or a real Thai input method: those are tried by hand.

@@ -1,4 +1,5 @@
-import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode } from '../core/index.js'
+import type { AnyExtension } from '@tiptap/core'
+import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
 import { invalidDataIssue, invalidDataReport } from '../spec/invalid-data.js'
 import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
@@ -13,6 +14,8 @@ export interface DocsDesignerEventMap {
   /** `detail` is the whole document, the same object `getValue()` returns. */
   change: CustomEvent<DocumentJson>
   layoutchange: CustomEvent<PageLayout>
+  /** The user pressed the view / edit switch of the toolbar; the element has already applied the mode. */
+  modechange: CustomEvent<DocsDesignerMode>
   pageschange: CustomEvent<number>
   ready: CustomEvent<undefined>
   /** A value, a layout or an attribute could not be used as given. `preventDefault()` stops the console warning. */
@@ -89,7 +92,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _showPageNumbers = false
   private _spellcheck = false
   private _printOnly = true
-  private _thaiInputCheck: false | ThaiInputMode = 'strict'
+  private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
+  private _extensions: AnyExtension[] | null = null
   private _tabKey: TabKeyMode = 'tab'
   private _editorLabel: string | null = null
   private _wantRuler = false
@@ -173,12 +177,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const flag = Boolean(next)
     if (flag === this._printOnly) return
     this._printOnly = flag
-    if (this._editor) {
-      this._pendingValue = this._editor.getValue()
-      this._pendingLayout = undefined
-      this._destroyEditor()
-      this._createEditor()
-    }
+    this._rebuildEditor()
   }
 
   /** What the Tab key does: `'tab'` (default) inserts a tab stop, `'focus'` moves the focus out. Changing it rebuilds the editor from its content. */
@@ -189,12 +188,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const mode: TabKeyMode = next === 'focus' ? 'focus' : 'tab'
     if (mode === this._tabKey) return
     this._tabKey = mode
-    if (this._editor) {
-      this._pendingValue = this._editor.getValue()
-      this._pendingLayout = undefined
-      this._destroyEditor()
-      this._createEditor()
-    }
+    this._rebuildEditor()
   }
 
   /** Accessible name of the page (attribute `editor-label`); `null` = the default. Changing it rebuilds the editor from its content. */
@@ -205,30 +199,45 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const label = next ?? null
     if (label === this._editorLabel) return
     this._editorLabel = label
-    if (this._editor) {
-      this._pendingValue = this._editor.getValue()
-      this._pendingLayout = undefined
-      this._destroyEditor()
-      this._createEditor()
-    }
+    this._rebuildEditor()
   }
 
-  /** The Thai input sequence check: `'strict'` (default), `'basic'` or `false` (off). Changing it rebuilds the editor from its content. */
+  /**
+   * The Thai input sequence check: `'strict'` (default), `'basic'` or `false` (off). It also takes `true` (the default) or an object
+   * (`{ mode, typing, paste }`, JavaScript property only); reading it gives the mode. Changing it rebuilds the editor from its content.
+   */
   get thaiInputCheck(): false | ThaiInputMode {
-    return this._thaiInputCheck
+    const check = this._thaiInputCheck
+    return typeof check === 'object' ? (check.mode ?? 'strict') : check
   }
-  set thaiInputCheck(next: false | ThaiInputMode | null | undefined) {
-    // `false` is the only value that switches the check off; null / undefined fall back to the default ('strict'),
+  set thaiInputCheck(next: boolean | ThaiInputMode | Partial<ThaiInputCheckOptions> | null | undefined) {
+    // `false` is the only value that switches the check off; true / null / undefined fall back to the default ('strict'),
     // the same as removing the attribute.
-    const mode: false | ThaiInputMode = next === false ? false : next === 'basic' ? 'basic' : 'strict'
-    if (mode === this._thaiInputCheck) return
-    this._thaiInputCheck = mode
-    if (this._editor) {
-      this._pendingValue = this._editor.getValue()
-      this._pendingLayout = undefined
-      this._destroyEditor()
-      this._createEditor()
-    }
+    const check =
+      typeof next === 'object' && next !== null
+        ? { ...next, mode: next.mode === 'basic' ? ('basic' as const) : ('strict' as const) }
+        : next === false
+          ? false
+          : next === 'basic'
+            ? 'basic'
+            : 'strict'
+    if (deepEqual(check, this._thaiInputCheck)) return
+    this._thaiInputCheck = check
+    this._rebuildEditor()
+  }
+
+  /**
+   * Extra Tiptap extensions (JavaScript property only). They are read when the editor is created: set it before the element is connected,
+   * or the editor is rebuilt from its content.
+   */
+  get extensions(): AnyExtension[] | null {
+    return this._extensions
+  }
+  set extensions(next: AnyExtension[] | null | undefined) {
+    const list = next ?? null
+    if (list === this._extensions) return
+    this._extensions = list
+    this._rebuildEditor()
   }
 
   /** The scale of the ruler: `'cm'` (default), `'mm'`, `'in'` or `'pt'`. Zero stands at the margin. */
@@ -404,6 +413,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('spellCheck')
     this._upgradeProperty('printOnly')
     this._upgradeProperty('thaiInputCheck')
+    this._upgradeProperty('extensions')
     this._upgradeProperty('tabKey')
     this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
@@ -570,6 +580,15 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this.dispatchEvent(new CustomEvent<T>(type, { detail, bubbles: true, composed: true }))
   }
 
+  /** For the settings an editor cannot change while running: a new editor with the same content. */
+  private _rebuildEditor(): void {
+    if (!this._editor) return
+    this._pendingValue = this._editor.getValue()
+    this._pendingLayout = undefined
+    this._destroyEditor()
+    this._createEditor()
+  }
+
   private _createEditor(): void {
     if (this._editor || !this._connected) return
     const body = this.ownerDocument.createElement('div')
@@ -603,6 +622,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       },
       printOnly: this._printOnly,
       thaiInputCheck: this._thaiInputCheck,
+      extensions: this._extensions ?? undefined,
       tabKey: this._tabKey,
       editorLabel: this._editorLabel ?? undefined,
       onInvalidData: (report) => this._invalidData(report),
@@ -671,6 +691,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       editor,
       onModeChange: (mode) => {
         this.mode = mode
+        this._emit('modechange', mode)
       },
     })
   }

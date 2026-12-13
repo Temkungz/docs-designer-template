@@ -18,7 +18,7 @@ The main demo is the only one that shows every feature. Next, PHP and Go show **
 
 ## Before you start (once)
 
-1. **Node.js 20 or newer** (`node -v`). macOS: `brew install node`, or https://nodejs.org.
+1. **Node.js 22 or newer** (`node -v`). macOS: `brew install node`, or https://nodejs.org.
 2. In the repository root, install the dependencies:
 
    ```bash
@@ -40,7 +40,7 @@ npm run demo:html
 
 ## 2. Next.js demo
 
-Needs Node.js 20 or newer. The demo installs the library from a packed tarball, like a real project would.
+Needs Node.js 22 or newer. The demo installs the library from a packed tarball, like a real project would.
 
 ```bash
 npm run demo:next:pack        # builds the library and packs it into demo/next-app/vendor/

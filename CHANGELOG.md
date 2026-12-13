@@ -11,7 +11,23 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
-## 0.15.0 - 2026-12-11
+## 0.16.0 - 2026-12-13
+
+A Vue component, and the Thai input check can be set in detail from React and the Web Component (minor: new entry point and API).
+
+### Added
+
+- Vue 3 component: `import { DocsDesigner } from 'docs-designer-template/vue'` (Vue >= 3.3, optional peer dependency). Same settings as the React component, `v-model:value`, events `change`, `layout-change`, `pages-change`, `ready`, `mode-change`, `invalid-data`, and the same methods on the component ref. It drives the Web Component, so both behave alike. Types `DocsDesignerProps`, `DocsDesignerHandle`.
+- Web Component: property `extensions` (your own Tiptap extensions) and event `modechange` (the view / edit switch of the toolbar).
+- React prop `thaiInputCheck` and the element property `thaiInputCheck` also take `true` or an object `{ mode, typing, paste }`. Reading the element property still gives the mode. An equal object written inline does not rebuild the editor.
+
+### Changed
+
+- CI: also runs on pushes to `feature/**` branches. The main job uses Node 22 and 24 (the development tools do not run on Node 20), and a new job loads the built library on Node 20.
+- Tests: Vue unit and browser specs, Vue in the pack test (newest Vue 3 and 3.3).
+- Docs: README, USAGE, FEATURES, ARCHITECTURE, THAI-INPUT. The README no longer says the browser tests run in CI: the workflow has not run yet. New known limit about the element's `change` event.
+
+## 0.15.0 - 2026-12-13
 
 Paper sizes other than A4, and landscape (minor: new layout keys, toolbar button and API).
 

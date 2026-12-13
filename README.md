@@ -4,7 +4,7 @@ Word-like page layout (A4 and other sizes), pagination and ruler for browser-bas
 Frontend only, framework agnostic (a Tiptap-core engine with thin adapters).
 
 > Status: the editor, pagination, the margin ruler (top and side), a formatting toolbar, the Thai input check, the
-> `<docs-designer-template>` Web Component, the React adapter and a single-file browser bundle are in place.
+> `<docs-designer-template>` Web Component, the React and Vue adapters and a single-file browser bundle are in place.
 > See `CHANGELOG.md` and [docs/journal/](https://github.com/Temkungz/docs-designer-template/blob/main/docs/journal).
 
 ## Scope
@@ -33,6 +33,7 @@ Entry points (all but `standalone` have ESM, CJS and TypeScript types; `standalo
 | `docs-designer-template/element` | the `<docs-designer-template>` Web Component (registers itself on import). The `ruler` and `toolbar` attributes need `registerRuler` / `registerToolbar` (see docs/USAGE.md) |
 | `docs-designer-template/full` | the same Web Component with the ruler and the toolbar already registered: `import 'docs-designer-template/full'` and both attributes work |
 | `docs-designer-template/react` | `<DocsDesigner />` with an optional `toolbar` prop (React >= 18, optional peer dependency) |
+| `docs-designer-template/vue` | the same for Vue: `<DocsDesigner />` with `v-model:value` (Vue >= 3.3, optional peer dependency) |
 | `docs-designer-template/standalone` | one `<script>` file (element + ruler + toolbar) for plain HTML / PHP / Go templates (also on unpkg / jsDelivr) |
 
 ## Use
@@ -63,12 +64,24 @@ Everything in the toolbar can be changed or replaced (items, fonts, icons, label
 
 Thai typing: repeated or stacked tone marks and vowels are refused by default (WTT 2.0 input sequence check, switchable): **[docs/THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md)**.
 
+Vue (also Nuxt, in the browser only):
+
+```vue
+<script setup lang="ts">
+import { DocsDesigner } from 'docs-designer-template/vue'
+</script>
+
+<template>
+  <DocsDesigner v-model:value="doc" toolbar ruler @pages-change="setPages" />
+</template>
+```
+
 Vue, PHP, Go templates, saving to a backend (it only stores a JSON string): **[docs/USAGE.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/USAGE.md)** (copy-paste snippets; also shipped inside the npm package).
 Runnable demos are in [demo/](https://github.com/Temkungz/docs-designer-template/blob/main/demo) (`npm run demo:html` for the main page and `/bare.html`, `npm run demo:php`, `npm run demo:go`, and `demo/next-app`); the list of what each one shows is in [demo/README.md](https://github.com/Temkungz/docs-designer-template/blob/main/demo/README.md).
 
 ## Layers
 
-`spec` < `core` < `ruler` < `toolbar` < `element` < `react`. A layer may import only from layers below it
+`spec` < `core` < `ruler` < `toolbar` < `element` < `react`, `vue`. A layer may import only from layers below it (`react` and `vue` not from each other)
 (enforced by ESLint, together with `import-x/no-cycle`).
 
 | Folder | Purpose |
@@ -79,6 +92,7 @@ Runnable demos are in [demo/](https://github.com/Temkungz/docs-designer-template
 | `src/toolbar` | Vanilla formatting toolbar (items, fonts, icons and labels are options) |
 | `src/element` | Web Component |
 | `src/react` | Thin React adapter |
+| `src/vue` | Thin Vue adapter over the Web Component |
 
 ## Develop
 
@@ -86,9 +100,9 @@ Runnable demos are in [demo/](https://github.com/Temkungz/docs-designer-template
 npm install
 npm run lint && npm run typecheck && npm test
 npm run build            # dist/ (ESM, CJS, d.ts) + dist/standalone/docs-designer-template.global.js
-npm run test:pack        # pack, install the tarball in empty projects: ESM/CJS/types/React 18+19/standalone in Chromium
+npm run test:pack        # pack, install the tarball in empty projects: ESM/CJS/types/React 18+19/Vue 3.3 and latest/standalone in Chromium
 npm run test:browser     # every tests/browser/*.spec.mjs in headless Chromium (DDT_BROWSER=firefox|webkit for another engine)
-npm run test:all         # all of the above (CI runs the same on every push and pull request; `prepublishOnly` runs everything except the browser tests)
+npm run test:all         # all of the above (CI runs the same on every pull request and on pushes to `main` and `feature/**`; `prepublishOnly` runs everything except the browser tests)
 npm run test:next-demo   # pack, install into demo/next-app, `next build`, drive it in Chromium (slow, needs network)
 npm run demo:html        # http://localhost:5173 (main demo, /bare.html)
 npm run demo:php         # http://localhost:8080 (needs PHP 8+)
@@ -99,12 +113,14 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 
 ## Browser support
 
-| Platform | Automated tests | Tried by hand |
+| Platform | Automated tests passed | Tried by hand |
 | --- | --- | --- |
-| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium, in CI on all three systems | macOS only: no problems found |
-| Safari on macOS | Playwright WebKit (not the Safari app itself), in CI on all three systems | Safari app with the Thai keyboard: no problems found |
-| Firefox on Linux, macOS, Windows | Playwright Firefox, in CI on all three systems | not yet |
+| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS; Linux and Windows wait for the first CI run | macOS only: no problems found |
+| Safari on macOS | Playwright WebKit (not the Safari app itself) on macOS | Safari app with the Thai keyboard: no problems found |
+| Firefox on Linux, macOS, Windows | not yet: waits for the first CI run | not yet |
 | Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |
+
+The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems; it has not run yet.
 
 The target is the latest stable version of each browser. Internet Explorer and older browsers are not supported. A real Windows machine and real phones have not been tried by hand yet, so treat them as untested until that is written here.
 
@@ -118,10 +134,11 @@ The target is the latest stable version of each browser. Internet Explorer and o
 - Printing outputs only the editor's pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
 - Printed page counts match the screen in the automated test (headless Chromium) and in one real Print to PDF on macOS. Check a print of your own documents in your target browsers;
   page breaks also depend on the fonts of the machine, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
-- The automated browser tests run in Chromium, Firefox and WebKit (`DDT_BROWSER`), see Browser support above. Not tested by hand: a real Thai input method on a phone or on Windows.
+- The browser tests can run in Chromium, Firefox and WebKit (`DDT_BROWSER`), see Browser support above. Not tested by hand: a real Thai input method on a phone or on Windows.
 - Text composed by an input method inside the browser is not checked by the Thai input check.
+- The Web Component's `change` event shares its name with the browser's own `change`, which the number fields of the toolbar menus (custom margins and paper size) also send and which bubbles up to the element. In a `change` listener on the element, skip events whose `target` is not the element, or read `getValue()`. The React and Vue components already do.
 - Spell checking is the browser's own and has no toolbar button (`spellcheck` option, off by default). Chrome underlines no misspelled word, English ones included, in a paragraph that contains Thai text (seen in Chrome-based browsers on macOS, also in a plain editable box without this library). To be looked at after 1.0.0.
-- Keyboard shortcuts are tested with real key presses in Chromium (as a Windows page and as a Mac page) and in CI on Linux, Windows and macOS. A browser can keep a few combinations for itself (Ctrl+Shift+J opens the developer tools in Chrome on Windows), which a page cannot take.
+- Keyboard shortcuts are tested with real key presses in Chromium (as a Windows page and as a Mac page), so far on macOS only. A browser can keep a few combinations for itself (Ctrl+Shift+J opens the developer tools in Chrome on Windows), which a page cannot take.
 
 ## Fonts and test data
 

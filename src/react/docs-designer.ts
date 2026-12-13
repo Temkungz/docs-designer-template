@@ -1,14 +1,17 @@
 import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
-import type { AnyExtension, Editor } from '@tiptap/core'
-import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode } from '../core/index.js'
-import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import type { AnyExtension } from '@tiptap/core'
+import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
+import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
 import { createRuler } from '../ruler/index.js'
 import { createIndentRuler } from '../element/indent-ruler.js'
 import type { RulerTextOptions } from '../element/ruler-hook.js'
+import type { DocsDesignerHandle } from '../element/handle.js'
 import { createSideRuler, sideRulerCss, type SideRuler } from '../element/side-ruler.js'
 import { createToolbar, type ToolbarMode, type ToolbarOptions } from '../toolbar/index.js'
+
+export type { DocsDesignerHandle } from '../element/handle.js'
 
 export interface DocsDesignerProps {
   /**
@@ -31,9 +34,10 @@ export interface DocsDesignerProps {
   printOnly?: boolean
   /**
    * Thai input sequence check (WTT 2.0): refuses repeated or stacked tone marks and vowels. Default `'strict'`; `'basic'` is milder,
-   * `false` turns it off. Changing it rebuilds the editor from its current content.
+   * `false` turns it off. An object (`{ mode, typing, paste }`) sets every option. Changing its content rebuilds the editor from its
+   * current content.
    */
-  thaiInputCheck?: false | ThaiInputMode
+  thaiInputCheck?: boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>
   /**
    * What the Tab key does: `'tab'` (default, like Word) inserts a tab stop, `'focus'` moves the focus out of the editor. Escape then Tab
    * always leaves it. Changing it rebuilds the editor from its current content.
@@ -79,31 +83,6 @@ export interface DocsDesignerProps {
   style?: CSSProperties
 }
 
-/** What `ref` gives you: the `DocumentEditor` API, safe to call before the editor is mounted. */
-export interface DocsDesignerHandle {
-  getValue(): DocumentJson
-  setValue(value: DocumentJson): void
-  getLayout(): PageLayout
-  setLayout(patch: Partial<PageLayout>): void
-  getPageCount(): number
-  /** The indent (mm) of the paragraph the caret is in, or `null` before mount / when the caret is not in a paragraph or heading. */
-  getParagraphIndent(): ParagraphIndentMm | null
-  /** Sets that indent on every paragraph and heading in the selection (the ruler's indent markers do the same). */
-  setParagraphIndent(indent: ParagraphIndentMm): void
-  getSpellcheck(): boolean
-  /** Turns the browser's own spell checking on or off at run time. */
-  setSpellcheck(on: boolean): void
-  getShowPageNumbers(): boolean
-  /** Turns the page numbers on or off at run time (the toolbar button does the same). The `showPageNumbers` prop is the starting value. */
-  setShowPageNumbers(show: boolean): void
-  setEditable(editable: boolean): void
-  focus(): void
-  /** The Tiptap editor, or `null` before mount / after unmount. */
-  readonly tiptap: Editor | null
-  /** The underlying `DocumentEditor`, or `null` before mount / after unmount. */
-  readonly editor: DocumentEditor | null
-}
-
 /** The element adds the same with the style of its own host (src/element). */
 const RAIL_STYLE = sideRulerCss('[data-ddt-react-ruler]:has(+ [data-ddt-react] .ddt-element-vrail)')
 
@@ -126,6 +105,8 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
   const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', editorLabel } = props
+  // By content: an object written inline is new on every render and must not rebuild the editor (that would lose the caret).
+  const thaiKey = JSON.stringify(thaiInputCheck)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const rulerHostRef = useRef<HTMLDivElement | null>(null)
@@ -231,7 +212,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
         toolbarApiRef.current?.update()
       },
       printOnly,
-      thaiInputCheck,
+      thaiInputCheck: thaiInputCheck === true ? 'strict' : thaiInputCheck,
       tabKey,
       editorLabel,
       extensions: initial.extensions,
@@ -266,7 +247,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, printOnly, thaiInputCheck, tabKey, editorLabel])
+  }, [showPageNumbers, printOnly, thaiKey, tabKey, editorLabel])
 
   const { value, layout, editable } = props
 
@@ -337,7 +318,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       toolbarApiRef.current = null
       toolbar.destroy()
     }
-  }, [wantToolbar, showPageNumbers, printOnly, thaiInputCheck, tabKey, editorLabel])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, editorLabel])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
   const wantRuler = Boolean(props.ruler) && editableNow
@@ -382,7 +363,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiInputCheck, tabKey, editorLabel])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, editorLabel])
 
   return createElement(
     Fragment,

@@ -1,6 +1,6 @@
 # Architecture
 
-_Last edited: 2026-12-11 21:51 (Asia/Bangkok)_
+_Last edited: 2026-12-13 16:30 (Asia/Bangkok)_
 
 Goal: a Word-like page + ruler editor (A4 by default) that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
@@ -14,7 +14,10 @@ The backend only stores JSON; it never runs this code.
 | ruler | `src/ruler` | yes | draggable margin ruler (vanilla DOM) |
 | toolbar | `src/toolbar` | yes | formatting toolbar (vanilla DOM); items, fonts, icons and labels are options |
 | element | `src/element` | yes | `<docs-designer-template>` Web Component |
-| react | `src/react` | yes | thin React wrapper |
+| react | `src/react` | yes | thin React wrapper (on `core`, `ruler`, `toolbar` and helpers of `element`) |
+| vue | `src/vue` | yes | thin Vue wrapper over `<docs-designer-template>`: props become element properties, element events become Vue events |
+
+`react` and `vue` sit side by side and may not import each other. What both hand out on a component `ref` is one type (`src/element/handle.ts`).
 
 ## Document JSON (`doc@1`)
 

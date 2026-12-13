@@ -327,3 +327,28 @@ describe('DocsDesigner ruler prop', () => {
     expect(document.querySelectorAll('.ddt-ruler, .ddt-element-vrail').length).toBe(0)
   })
 })
+
+describe('DocsDesigner thaiInputCheck prop', () => {
+  it('takes an object; an equal one written inline keeps the editor, another content rebuilds it', async () => {
+    const ref = createRef<DocsDesignerHandle>()
+    const value = doc('abc')
+    await render(createElement(DocsDesigner, { ref, value, thaiInputCheck: { paste: false } }))
+    const editor = ref.current!.editor
+    await render(createElement(DocsDesigner, { ref, value, thaiInputCheck: { paste: false } }))
+    expect(ref.current!.editor).toBe(editor)
+    await render(createElement(DocsDesigner, { ref, value, thaiInputCheck: { paste: false, mode: 'basic' } }))
+    expect(ref.current!.editor).not.toBe(editor)
+    expect(ref.current!.tiptap!.extensionManager.extensions.find((e) => e.name === 'thaiInputCheck')!.options).toMatchObject({ mode: 'basic', paste: false })
+  })
+
+  it('takes true (strict) and false (off)', async () => {
+    const ref = createRef<DocsDesignerHandle>()
+    const onInvalidData = vi.fn()
+    const extension = () => ref.current!.tiptap!.extensionManager.extensions.find((e) => e.name === 'thaiInputCheck')
+    await render(createElement(DocsDesigner, { ref, onInvalidData, thaiInputCheck: true }))
+    expect(extension()!.options.mode).toBe('strict')
+    await render(createElement(DocsDesigner, { ref, onInvalidData, thaiInputCheck: false }))
+    expect(extension()).toBeUndefined()
+    expect(onInvalidData).not.toHaveBeenCalled()
+  })
+})

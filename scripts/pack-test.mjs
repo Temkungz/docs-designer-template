@@ -1,6 +1,7 @@
 // Packs the library, installs the tarball into empty temp projects and checks it the way a real consumer would:
 //   - the tarball contains only allowed files, every `exports` target exists
-//   - ESM import and CJS require of ".", "./element", "./full" and "./react" (React 19, and React 18 for SSR)
+//   - ESM import and CJS require of ".", "./element", "./full", "./react" (React 19, and React 18 for SSR)
+//     and "./vue" (the newest Vue 3, and Vue 3.3 for SSR and types)
 //   - TypeScript resolves types for all subpaths, and `toolbarOptions` rejects unknown keys (moduleResolution NodeNext, Bundler and Node10)
 //   - the standalone <script> bundle loads in headless Chromium and registers <docs-designer-template>
 // Never imports from src/. Everything lives in a temp dir that is removed at the end.
@@ -29,7 +30,7 @@ try {
   const allowed = /^(dist\/[\w./-]+\.(js|cjs|d\.ts|d\.cts|map)|package\.json|README\.md|CHANGELOG\.md|LICENSE|THIRD_PARTY_LICENSES\.md|docs\/USAGE\.md|docs\/FEATURES\.md|docs\/FONTS\.md|docs\/THAI-INPUT\.md)$/
   const leaked = files.filter((p) => !allowed.test(p))
   assert(!leaked.length, 'Unexpected files in tarball: ' + leaked.join(', '))
-  for (const required of ['dist/index.js', 'dist/index.cjs', 'dist/element.js', 'dist/element.cjs', 'dist/full.js', 'dist/full.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/standalone/docs-designer-template.global.js', 'README.md', 'CHANGELOG.md', 'LICENSE']) {
+  for (const required of ['dist/index.js', 'dist/index.cjs', 'dist/element.js', 'dist/element.cjs', 'dist/full.js', 'dist/full.cjs', 'dist/react.js', 'dist/react.cjs', 'dist/vue.js', 'dist/vue.cjs', 'dist/standalone/docs-designer-template.global.js', 'README.md', 'CHANGELOG.md', 'LICENSE']) {
     assert(files.includes(required), 'Missing from tarball: ' + required)
   }
   step(`tarball ok (${files.length} files, ${(packed.size / 1024).toFixed(0)} kB packed)`)
@@ -38,7 +39,7 @@ try {
   const app = join(out, 'app')
   mkdirSync(app)
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'consumer', private: true, type: 'module' }))
-  run('npm', ['install', tgz, 'typescript@~5.9.3', 'react@19', 'react-dom@19', '@types/react@19', '--no-audit', '--no-fund'], app)
+  run('npm', ['install', tgz, 'typescript@~5.9.3', 'react@19', 'react-dom@19', '@types/react@19', 'vue@3', '--no-audit', '--no-fund'], app)
   const pkgDir = join(app, 'node_modules/docs-designer-template')
   const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'))
 
@@ -47,7 +48,7 @@ try {
   const collect = (v) => (typeof v === 'string' ? targets.push(v) : v && Object.values(v).forEach(collect))
   collect(pkg.exports)
   for (const t of targets.filter((t) => t !== './package.json')) assert(existsSync(join(pkgDir, t)), `exports target missing: ${t}`)
-  assert(['.', './element', './full', './react', './standalone', './package.json'].every((k) => k in pkg.exports), 'exports must list ., ./element, ./full, ./react, ./standalone, ./package.json')
+  assert(['.', './element', './full', './react', './vue', './standalone', './package.json'].every((k) => k in pkg.exports), 'exports must list ., ./element, ./full, ./react, ./vue, ./standalone, ./package.json')
   assert(pkg.unpkg && pkg.jsdelivr, 'unpkg/jsdelivr fields missing')
   step('exports map ok')
 
@@ -79,6 +80,11 @@ import 'docs-designer-template/full'
 import { createToolbar, iconSvg, DEFAULT_FONTS } from 'docs-designer-template'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
+import { DocsDesigner as VueDesigner } from 'docs-designer-template/vue'
+import { createSSRApp, h } from 'vue'
+import { renderToString as renderVue } from 'vue/server-renderer'
+const vueHtml = await renderVue(createSSRApp({ render: () => h(VueDesigner, { class: 'ssr-vue', toolbar: true }) }))
+if (!vueHtml.includes('class="ssr-vue"')) throw new Error('Vue SSR render: ' + vueHtml)
 if (typeof createDocumentEditor !== 'function') throw new Error('createDocumentEditor')
 if (typeof DocsDesignerTemplateElement !== 'function' || typeof registerRuler !== 'function') throw new Error('element exports')
 if (defineDocsDesignerTemplate() !== undefined) throw new Error('define must be a no-op without a DOM')
@@ -102,13 +108,20 @@ if (typeof createDocumentEditor !== 'function') throw new Error('createDocumentE
 if (typeof DocsDesignerTemplateElement !== 'function') throw new Error('element export')
 if (defineDocsDesignerTemplate() !== undefined) throw new Error('define must be a no-op without a DOM')
 if (!renderToString(React.createElement(DocsDesigner)).includes('<div')) throw new Error('SSR render')
-console.log(Math.round(mmToPx(210)))
+const { DocsDesigner: VueDesigner } = require('docs-designer-template/vue')
+const { createSSRApp, h } = require('vue')
+require('vue/server-renderer')
+  .renderToString(createSSRApp({ render: () => h(VueDesigner) }))
+  .then((html) => {
+    if (!html.includes('data-ddt-vue')) throw new Error('Vue SSR render: ' + html)
+    console.log(Math.round(mmToPx(210)))
+  })
 `,
   )
   const esm = run('node', ['esm.mjs'], app).trim()
   const cjs = run('node', ['cjs.cjs'], app).trim()
   assert(esm === '794' && cjs === '794', `Unexpected output esm=${esm} cjs=${cjs}`)
-  step('ESM + CJS import of ".", "./element", "./full", "./react" ok (React 19, SSR render ok)')
+  step('ESM + CJS import of ".", "./element", "./full", "./react", "./vue" ok (React 19 and Vue 3, SSR render ok)')
 
   // ---- 4. types, three module resolution modes -----------------------------------------------------------------------
   writeFileSync(
@@ -117,6 +130,8 @@ console.log(Math.round(mmToPx(210)))
 import { DocsDesignerTemplateElement, defineDocsDesignerTemplate } from 'docs-designer-template/element'
 import { DocsDesigner, type DocsDesignerHandle, type DocsDesignerProps } from 'docs-designer-template/react'
 import { createElement, createRef } from 'react'
+import { DocsDesigner as VueDesigner, type DocsDesignerProps as VueProps } from 'docs-designer-template/vue'
+import { h } from 'vue'
 import 'docs-designer-template/full'
 import { createToolbar, type ToolbarOptions, type FontOption } from 'docs-designer-template'
 
@@ -138,7 +153,11 @@ el.addEventListener('change', (e) => void e)
 el.toolbarOptions = { items: ['bold'], fontSizes: [12, 14] }
 // @ts-expect-error a misspelled key must not compile (toolbarOptions is typed as the toolbar options, 0.2.10)
 el.toolbarOptions = { item: ['bold'] }
-export { opts, font, mk, n, s, make, ctor, node, doc, editor, tag }
+const vueProps: VueProps = { value: null, editable: true, ruler: true, thaiInputCheck: { paste: false }, onChange: (v: DocumentJson) => void v.version }
+// @ts-expect-error a wrong prop type must not compile
+const wrongVueProps: VueProps = { editable: 'yes' }
+const vueNode = h(VueDesigner, vueProps)
+export { opts, font, mk, n, s, make, ctor, node, doc, editor, tag, vueNode, wrongVueProps }
 `,
   )
   const modes = {
@@ -153,7 +172,7 @@ export { opts, font, mk, n, s, make, ctor, node, doc, editor, tag }
     )
     run(join(app, 'node_modules/.bin/tsc'), ['-p', `tsconfig.${name}.json`], app)
   }
-  step('types compile for all four subpaths (NodeNext, Bundler, Node10)')
+  step('types compile for all five subpaths (NodeNext, Bundler, Node10)')
 
   // ---- 5. React 18 (peer range is >=18): server render of the CJS and ESM entries ------------------------------------------
   const app18 = join(out, 'app18')
@@ -173,6 +192,41 @@ console.log('react18 ok')
   )
   assert(run('node', ['check.mjs'], app18).trim() === 'react18 ok', 'React 18 check failed')
   step('React 18 server render ok')
+
+  // ---- 5b. the oldest Vue of the peer range (>=3.3): server render and types -----------------------------------------------
+  const vue33 = join(out, 'vue33')
+  mkdirSync(vue33)
+  writeFileSync(join(vue33, 'package.json'), JSON.stringify({ name: 'consumer-vue33', private: true, type: 'module' }))
+  run('npm', ['install', tgz, 'typescript@~5.9.3', 'vue@~3.3.0', '--no-audit', '--no-fund'], vue33)
+  writeFileSync(
+    join(vue33, 'check.mjs'),
+    `import { createSSRApp, h, version } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { DocsDesigner } from 'docs-designer-template/vue'
+if (!version.startsWith('3.3.')) throw new Error('wrong Vue ' + version)
+const html = await renderToString(createSSRApp({ render: () => h(DocsDesigner, { class: 'v33' }) }))
+if (!html.includes('class="v33"')) throw new Error('Vue 3.3 SSR: ' + html)
+console.log('vue33 ok')
+`,
+  )
+  assert(run('node', ['check.mjs'], vue33).trim() === 'vue33 ok', 'Vue 3.3 check failed')
+  writeFileSync(
+    join(vue33, 'types.ts'),
+    `import { DocsDesigner, type DocsDesignerProps } from 'docs-designer-template/vue'
+import { h } from 'vue'
+const props: DocsDesignerProps = { value: null, editable: true }
+// @ts-expect-error a wrong prop type must not compile
+const wrong: DocsDesignerProps = { editable: 'yes' }
+export const node = h(DocsDesigner, props)
+export { wrong }
+`,
+  )
+  writeFileSync(
+    join(vue33, 'tsconfig.json'),
+    JSON.stringify({ compilerOptions: { module: 'ESNext', moduleResolution: 'Bundler', strict: true, noEmit: true, skipLibCheck: false, lib: ['ES2022', 'DOM'], types: [] }, files: ['types.ts'] }),
+  )
+  run(join(vue33, 'node_modules/.bin/tsc'), ['-p', 'tsconfig.json'], vue33)
+  step('Vue 3.3: server render and types ok')
 
   // ---- 6. standalone bundle in a real browser ---------------------------------------------------------------------------------
   const standalone = join(pkgDir, 'dist/standalone/docs-designer-template.global.js')

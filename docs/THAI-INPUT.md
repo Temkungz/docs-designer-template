@@ -34,8 +34,9 @@ Those characters arrive as one finished piece of text; if the keyboard sends the
 
 | Where | How |
 | --- | --- |
-| `<docs-designer-template>` | attribute `thai-input-check="strict"` (default), `"basic"` or `"off"`; property `el.thaiInputCheck = 'basic'` (`false` = off) |
-| `<DocsDesigner>` (React) | prop `thaiInputCheck="basic"`, `thaiInputCheck={false}` |
+| `<docs-designer-template>` | attribute `thai-input-check="strict"` (default), `"basic"` or `"off"`; property `el.thaiInputCheck = 'basic'` (`false` = off, or an object `{ mode, typing, paste }`) |
+| `<DocsDesigner>` (React) | prop `thaiInputCheck="basic"`, `thaiInputCheck={false}`, `thaiInputCheck={{ paste: false }}` |
+| `<DocsDesigner>` (Vue) | prop `thai-input-check="basic"`, `:thai-input-check="false"`, `:thai-input-check="{ paste: false }"` |
 | `createDocumentEditor` | option `thaiInputCheck: 'strict' \| 'basic' \| false`, or an object `{ mode, typing, paste }` |
 | Your own Tiptap setup | `ThaiInputCheck.configure({ mode: 'basic', paste: false })` as an extension, or `createExtensions({ thaiInputCheck: false })` and add your own configured `ThaiInputCheck` through `extra` |
 

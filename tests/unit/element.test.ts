@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler } from '../../src/element/index.js'
+import { Extension } from '@tiptap/core'
+import { DocsDesignerTemplateElement, defineDocsDesignerTemplate, registerRuler, registerToolbar } from '../../src/element/index.js'
+import { createToolbar } from '../../src/toolbar/index.js'
 import type { DocumentJson } from '../../src/spec/index.js'
 import { createRuler } from '../../src/ruler/index.js'
 import { stubRangeRects } from './jsdom-layout-stub.js'
@@ -453,5 +455,48 @@ describe('tab-key of the element', () => {
     el.setAttribute('tab-key', 'focus')
     expect(JSON.stringify(el.getValue().content)).toBe(before)
     el.remove()
+  })
+})
+
+describe('settings the framework adapters need', () => {
+  const connected = (set: (el: DocsDesignerTemplateElement) => void): DocsDesignerTemplateElement => {
+    const el = create()
+    set(el)
+    document.body.append(el)
+    return el
+  }
+  const names = (el: DocsDesignerTemplateElement): string[] => el.editor!.tiptap.extensionManager.extensions.map((e) => e.name)
+
+  it('thaiInputCheck takes an object; reading gives the mode, and an equal object does not rebuild', () => {
+    const el = connected((e) => (e.thaiInputCheck = { paste: false }))
+    const editor = el.editor
+    expect(el.thaiInputCheck).toBe('strict')
+    el.thaiInputCheck = { paste: false }
+    expect(el.editor).toBe(editor)
+    el.thaiInputCheck = { paste: false, mode: 'basic' }
+    expect(el.thaiInputCheck).toBe('basic')
+    expect(el.editor!.tiptap.extensionManager.extensions.find((e) => e.name === 'thaiInputCheck')!.options).toMatchObject({ mode: 'basic', paste: false })
+  })
+
+  it('extensions are part of the editor, set before connect or later', () => {
+    const own = Extension.create({ name: 'hostOwn' })
+    const before = connected((e) => (e.extensions = [own]))
+    expect(names(before)).toContain('hostOwn')
+    const later = connected((e) => (e.value = doc('kept')))
+    later.extensions = [own]
+    expect(names(later)).toContain('hostOwn')
+    expect(textOf(later.value)).toContain('kept')
+  })
+
+  it('modechange fires for the view / edit switch of the toolbar, not for the property', () => {
+    registerToolbar(createToolbar)
+    const seen: string[] = []
+    const el = connected((e) => (e.toolbar = true))
+    el.addEventListener('modechange', (event) => seen.push(event.detail))
+    el.mode = 'view'
+    el.mode = 'edit'
+    el.querySelector<HTMLButtonElement>('button[aria-label="View (read only)"]')!.click()
+    expect(seen).toEqual(['view'])
+    registerToolbar(null)
   })
 })

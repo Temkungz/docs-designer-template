@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-11 21:51 (Asia/Bangkok) - matches version 0.15.0_
+_Last edited: 2026-12-13 16:30 (Asia/Bangkok) - matches version 0.16.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -28,7 +28,7 @@ How to read the tables:
 | Tab key mode and keyboard way out (Escape, then Tab) | ours | - | `tabKey` option (`tab` default, `focus`) / `tab-key` attribute; Escape then Tab always leaves the editor | yes ("Try it" list; press Esc, then Tab) | unit + browser |
 | Accessible name of the page for screen readers (`role="textbox"`, multiline) | ours | - | `editorLabel` option (default `Document editor`) / `editor-label` attribute | yes (the default name) | unit + browser |
 | Toolbar menus from the keyboard: Enter or Space opens a menu on its first entry, arrows move, Escape closes, Tab out closes | ours | - | automatic | yes | browser |
-| Thai input sequence check (WTT 2.0) | ours | - | `thaiInputCheck` option (`strict` default, `basic`, `false`) | yes | unit + browser |
+| Thai input sequence check (WTT 2.0) | ours | - | `thaiInputCheck` option (`strict` default, `basic`, `false`, or `{ mode, typing, paste }`) | yes | unit + browser |
 | Spell checking in the page (off by default; on / off at run time, from code only). The checking is done by the browser, not by this library. Known problem, planned after 1.0.0: Chrome checks no word of a paragraph that contains Thai text | ours (the switch) / browser (the checking) | no (removed in 0.5.0) | `spellcheck: true` option, `spell-check` attribute, `setSpellcheck()` | no | unit (the attribute of the editable area) |
 
 ## Text
@@ -104,7 +104,7 @@ The list is `DEFAULT_SHORTCUTS` (exported, with `shortcutLabel(id)`, `formatShor
 - Tab inserts a tab character. Escape then Tab (or Shift+Tab) leaves the editor instead, so the keyboard is never trapped (WCAG 2.1.2); the option `tabKey: 'focus'` (attribute `tab-key="focus"`) makes a plain Tab leave it too. Inside a list it moves the item one level in (Shift+Tab: out); inside a table it moves to the next cell. The paragraph indent has no key: use the indent buttons or the ruler markers.
 - A browser may keep a few combinations for itself (for example Ctrl+Shift+J opens the developer tools in Chrome on Windows), and a page cannot take them. The tests press keys inside the page, so they cannot see this: try the keys you rely on in your target browsers.
 - Add or change shortcuts with the `extensions` option: a Tiptap extension with `addKeyboardShortcuts()` is appended to the built-in ones and wins over them. The library has no option yet to switch one built-in shortcut off.
-- Tested with real key presses in Chromium, once as a Windows page (Ctrl), once as a Mac page (Cmd) and once on the real system the test runs on (`tests/browser/shortcuts.spec.mjs`); the CI matrix repeats the real run on Linux, Windows and macOS. A real Mac was tried by hand only for typing, not for every shortcut.
+- Tested with real key presses in Chromium, once as a Windows page (Ctrl), once as a Mac page (Cmd) and once on the real system the test runs on (`tests/browser/shortcuts.spec.mjs`); the CI matrix is set up to repeat the real run on Linux, Windows and macOS (not run yet). A real Mac was tried by hand only for typing, not for every shortcut.
 - The list and block quote keys (and the toolbar buttons) toggle both ways, also after select-all (Ctrl/Cmd+A). Before 0.9.2 a second press after select-all did not switch the list or quote off.
 
 ## Tables
@@ -142,4 +142,4 @@ Template variables, signatures and anything tied to a database are out of scope 
 
 - Toolbar: choose, order and replace buttons (`items`, your own buttons with `CustomToolbarItem`), fonts, icons, labels, sizes, margin presets. See "Toolbar and ruler" in [USAGE.md](USAGE.md).
 - Editor: add your own Tiptap extensions with the `extensions` option (they are appended to the built-in ones). Their nodes and marks load and save like the built-in ones. The demo does not show this: it needs a build step.
-- Use only what you need: the core editor, the ruler, the toolbar, the Web Component and the React adapter are separate imports.
+- Use only what you need: the core editor, the ruler, the toolbar, the Web Component and the React and Vue adapters are separate imports.

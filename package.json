@@ -1,6 +1,6 @@
 {
   "name": "docs-designer-template",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Word-like page layout (A4 and other sizes), pagination and ruler for browser-based document editors. Frontend only, framework agnostic.",
   "keywords": [
     "tiptap",
@@ -11,7 +11,9 @@
     "ruler",
     "word",
     "document",
-    "web-component"
+    "web-component",
+    "react",
+    "vue"
   ],
   "author": "AgentT",
   "homepage": "https://github.com/Temkungz/docs-designer-template#readme",
@@ -74,6 +76,16 @@
         "default": "./dist/react.cjs"
       }
     },
+    "./vue": {
+      "import": {
+        "types": "./dist/vue.d.ts",
+        "default": "./dist/vue.js"
+      },
+      "require": {
+        "types": "./dist/vue.d.cts",
+        "default": "./dist/vue.cjs"
+      }
+    },
     "./standalone": "./dist/standalone/docs-designer-template.global.js",
     "./package.json": "./package.json"
   },
@@ -123,7 +135,8 @@
     "tsup": "^9.0.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "vue": "^3.5.47"
   },
   "publishConfig": {
     "access": "public",
@@ -150,6 +163,9 @@
       ],
       "react": [
         "./dist/react.d.ts"
+      ],
+      "vue": [
+        "./dist/vue.d.ts"
       ]
     }
   },
@@ -157,13 +173,17 @@
   "jsdelivr": "./dist/standalone/docs-designer-template.global.js",
   "peerDependencies": {
     "react": ">=18",
-    "react-dom": ">=18"
+    "react-dom": ">=18",
+    "vue": ">=3.3"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
     },
     "react-dom": {
+      "optional": true
+    },
+    "vue": {
       "optional": true
     }
   }

@@ -27,7 +27,8 @@ Every example below can be copied and pasted as it is.
 | Your website is | Use | Needs a bundler (Vite/webpack)? |
 | --- | --- | --- |
 | HTML / PHP / Go template / Laravel Blade / Django template | the single file `docs-designer-template.global.js` + the `<docs-designer-template>` tag | **No** |
-| Vue, Svelte, Angular, Astro | `import 'docs-designer-template/full'` (tag + toolbar + ruler) or `import 'docs-designer-template/element'` (tag only), then use the `<docs-designer-template>` tag | the one your project already has |
+| Vue 3 / Nuxt | `import { DocsDesigner } from 'docs-designer-template/vue'` | the one your project already has |
+| Svelte, Angular, Astro | `import 'docs-designer-template/full'` (tag + toolbar + ruler) or `import 'docs-designer-template/element'` (tag only), then use the `<docs-designer-template>` tag | the one your project already has |
 | React / Next.js | `import { DocsDesigner } from 'docs-designer-template/react'` | the one your project already has |
 | Plain JavaScript, no component | `import { createDocumentEditor } from 'docs-designer-template'` | the one your project already has |
 
@@ -35,7 +36,7 @@ Install from npm (not needed if you use the script tag):
 
 ```bash
 npm install docs-designer-template
-# With React: your project must already have react >= 18 (the library does not install it, it is a peer dependency)
+# With React or Vue: your project must already have react >= 18 or vue >= 3.3 (the library does not install them, they are peer dependencies)
 ```
 
 The file for the script tag is `node_modules/docs-designer-template/dist/standalone/docs-designer-template.global.js`.
@@ -308,48 +309,40 @@ What the component takes care of for you:
 
 ## 7. Vue 3
 
-> **An honest note**: there is no Vue component in this package, you use the Web Component. The example below was built with Vue 3 and Vite
-> (the tag gets defined in the production build), but it has **not been tried by hand in a browser with a real Vue app**. The behavior it relies on
-> (setting `.value` as a property and listening to the `change` CustomEvent) is checked by the automated test `tests/unit/element.test.ts`,
-> section "Vue-style usage". Vue's `:value.prop` and `@change` compile to exactly those two actions.
-
-Tell Vue that `docs-designer-template` is a custom element (`vite.config.ts`):
-
-```ts
-import vue from '@vitejs/plugin-vue'
-export default {
-  plugins: [vue({ template: { compilerOptions: { isCustomElement: (tag) => tag === 'docs-designer-template' } } })],
-}
+```bash
+npm create vite@latest my-app -- --template vue-ts
+cd my-app && npm install && npm install docs-designer-template
 ```
 
-`Editor.vue`:
+`src/App.vue`:
 
 ```vue
 <script setup lang="ts">
-import 'docs-designer-template/full' // registers the <docs-designer-template> tag, the toolbar and the ruler
-import { ref, shallowRef } from 'vue'
+import { ref } from 'vue'
+import { DocsDesigner, type DocsDesignerHandle, type DocumentJson } from 'docs-designer-template/vue'
 
-const props = defineProps<{ initial: object | null }>()
-const emit = defineEmits<{ (e: 'save', json: string): void }>()
-
-const latest = shallowRef<object | null>(props.initial)
+const designer = ref<DocsDesignerHandle>()
+const doc = ref<DocumentJson | null>(null) // null = an empty document
 const pages = ref(1)
-
-function onChange(e: Event) {
-  latest.value = (e as CustomEvent).detail // the whole document JSON
-}
+const save = () => fetch('/api/doc', { method: 'PUT', body: JSON.stringify(designer.value?.getValue()) })
 </script>
 
 <template>
-  <!-- :value.prop = set as a property (not an attribute), which suits objects -->
-  <docs-designer-template toolbar ruler :value.prop="props.initial" @change="onChange" @pageschange="pages = $event.detail" />
   <span>Pages: {{ pages }}</span>
-  <button @click="emit('save', JSON.stringify(latest))">Save</button>
+  <button @click="save">Save</button>
+  <DocsDesigner ref="designer" v-model:value="doc" toolbar ruler style="height: 80vh" @pages-change="pages = $event" />
 </template>
 ```
 
-A Vue caveat: bind `:value.prop` to the **initial** value (`initial`) and keep the latest value separately (`latest`). Do not bind `latest` back into `:value.prop`.
-(The element compares and skips the update when the value is the same, but not binding it back is the safest and fastest way.)
+- Props are the same as in React (section 9). Events: `@change`, `@layout-change`, `@pages-change`, `@ready`, `@mode-change`, `@invalid-data`.
+- `v-model:value` writes back every change of the text. Margins and line spacing fire `@layout-change`, not `@change`: keep them with `@layout-change="doc && (doc = { ...doc, layout: $event })"`.
+- Replace the document to load another one (`doc.value = next`); changing it in place is not watched.
+- The component works in server rendering (Nuxt): the server renders an empty box and the editor is created in the browser. No Vite or compiler option is needed.
+- The component ref has the methods listed in section 9; use it once the component is mounted.
+
+The automated tests run the component with real Vue in a browser (`tests/browser/vue.spec.mjs`), written with render functions. It has not been tried by hand in a Vite or Nuxt app.
+
+You can also use the tag itself in a template (`<docs-designer-template :value.prop="doc" @change="...">`, with `isCustomElement` set in the Vue compiler options and `import 'docs-designer-template/full'`).
 
 ---
 
@@ -544,11 +537,13 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `ruler-indent="false"` | `rulerIndent` (default `true`) | The two paragraph indent markers (first line, whole paragraph) on the ruler above the page. On by default; `ruler-indent="false"` leaves them out. |
 | `tab-key="tab\|focus"` | `tabKey` (`'tab' \| 'focus'`) | What the Tab key does in the page. `tab` (default, like Word): Tab inserts a tab stop (in a list it indents the item, in a table it moves to the next cell). `focus`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, **Escape then Tab** (or Shift+Tab) leaves the editor, so a keyboard user is never trapped (WCAG 2.1.2). Changing it rebuilds the editor from its content. |
 | `editor-label="..."` | `editorLabel` | The accessible name of the page, announced by screen readers. Default `Document editor`. Changing it rebuilds the editor from its content. |
-| `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
+| `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`; also takes `true` or `{ mode, typing, paste }`, reading gives the mode) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
+| (none) | `extensions` | Your own Tiptap extensions. Set it before the tag is in the page; setting it later rebuilds the editor. |
 
 Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
-Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `pageschange` (`detail` = the page count), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
+Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `pageschange` (`detail` = the page count), `modechange` (`detail` = `'view'` or `'edit'`; the view / edit switch of the toolbar), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
+The number fields of the toolbar menus send the browser's own `change`, which also reaches a `change` listener on the element: skip events whose `target` is not the element.
 
 Lifecycle: removing the element from the DOM destroys the editor (no leaked listeners or `<style>`); putting it back creates a new editor from the latest content.
 
@@ -567,6 +562,11 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
+
+### `<DocsDesigner>` (Vue)
+
+Props: the React ones without the `on...` callbacks, `className` and `style` (Vue passes `class` and `style` to the box). `value` works with `v-model:value`. Events: `change`, `update:value`, `layout-change`, `pages-change`, `ready`, `mode-change`, `invalid-data`.
+Ref: the same methods as the React ref.
 
 ### `createDocumentEditor(options)` (no component)
 

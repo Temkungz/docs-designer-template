@@ -3,16 +3,18 @@ import tseslint from 'typescript-eslint'
 import importX from 'eslint-plugin-import-x'
 import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript'
 
-// Layer order (low -> high): spec < core < ruler < toolbar < element < react.
+// Layer order (low -> high): spec < core < ruler < toolbar < element < react, vue.
 // A layer may only import from layers below it.
 const layers = ['spec', 'core', 'ruler', 'toolbar', 'element', 'react']
+// `vue` sits next to `react`: every layer below may not import it either.
+const framework = ['vue']
 const boundary = layers.map((layer, i) => ({
   files: [`src/${layer}/**/*.ts`],
   rules: {
     'no-restricted-imports': [
       'error',
       {
-        patterns: layers.slice(i + 1).map((upper) => ({
+        patterns: [...layers.slice(i + 1), ...framework].map((upper) => ({
           group: [`**/${upper}`, `**/${upper}/**`],
           message: `${layer}/ must not import from ${upper}/ (layer boundary).`,
         })),
@@ -35,6 +37,11 @@ export default tseslint.config(
     },
   },
   ...boundary,
+  {
+    // vue and react are both at the top: neither may import the other.
+    files: ['src/vue/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [{ group: ['**/react', '**/react/**'], message: 'vue/ must not import from react/ (layer boundary).' }] }] },
+  },
   {
     // Browser tests are plain Node scripts that also run code inside the page (window, document, ...).
     files: ['tests/**/*.mjs'],

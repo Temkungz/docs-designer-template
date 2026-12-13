@@ -71,3 +71,31 @@ export function makeChecker() {
   }
   return { state, check }
 }
+
+/** Bundles a small app (source string) that may import 'vue' and the library's Vue entry. */
+export async function bundleVueApp(appSource) {
+  const out = mkdtempSync(join(tmpdir(), 'ddt-vue-'))
+  const entry = join(out, 'app.js')
+  const file = join(out, 'bundle.js')
+  writeFileSync(entry, appSource)
+  await build({
+    entryPoints: [entry],
+    bundle: true,
+    format: 'iife',
+    outfile: file,
+    platform: 'browser',
+    target: 'es2022',
+    nodePaths: [join(root, 'node_modules')],
+    alias: { 'docs-designer-template/vue': join(root, 'src/vue/index.ts') },
+    define: {
+      'process.env.NODE_ENV': '"development"',
+      __VUE_OPTIONS_API__: 'true',
+      __VUE_PROD_DEVTOOLS__: 'false',
+      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+    },
+    logLevel: 'error',
+  })
+  const code = readFileSync(file, 'utf8')
+  rmSync(out, { recursive: true, force: true })
+  return code
+}
