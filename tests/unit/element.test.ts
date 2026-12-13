@@ -230,6 +230,27 @@ describe('layout, page numbers, events', () => {
     expect(details.at(-1)).toEqual(el.getValue())
   })
 
+  // `change` is also the name of the browser's own event, which form controls inside the element send and which bubbles.
+  it('lets no native change of a control inside it reach its own listeners', () => {
+    registerToolbar(createToolbar)
+    const el = create()
+    el.setAttribute('toolbar', '')
+    document.body.append(el)
+    const change = vi.fn()
+    el.addEventListener('change', change)
+    el.querySelector<HTMLButtonElement>('button[aria-label="Page size"]')!.click()
+    const panel = el.querySelector<HTMLElement>('.ddt-tb-panel:not([hidden])')!
+    ;[...panel.querySelectorAll<HTMLButtonElement>('.ddt-tb-item')].find((item) => item.textContent?.trim() === 'Custom…')!.click()
+    panel.querySelector('input')!.dispatchEvent(new Event('change', { bubbles: true }))
+    // A control that an extension draws in the page.
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    el.querySelector('.ddt-element-body')!.append(box)
+    box.click()
+    expect(change).not.toHaveBeenCalled()
+    registerToolbar(null)
+  })
+
   it('setValue does not fire change', () => {
     const el = create()
     document.body.append(el)

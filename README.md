@@ -115,12 +115,12 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 
 | Platform | Automated tests passed | Tried by hand |
 | --- | --- | --- |
-| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS; Linux and Windows wait for the first CI run | macOS only: no problems found |
+| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS; Linux and Windows wait for CI results | macOS only: no problems found |
 | Safari on macOS | Playwright WebKit (not the Safari app itself) on macOS | Safari app with the Thai keyboard: no problems found |
-| Firefox on Linux, macOS, Windows | not yet: waits for the first CI run | not yet |
+| Firefox on Linux, macOS, Windows | not yet: waits for CI results | not yet |
 | Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |
 
-The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems; it has not run yet.
+The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems; it has no test results yet (its first run, on 13 December 2026, stopped at checkout).
 
 The target is the latest stable version of each browser. Internet Explorer and older browsers are not supported. A real Windows machine and real phones have not been tried by hand yet, so treat them as untested until that is written here.
 
@@ -136,7 +136,6 @@ The target is the latest stable version of each browser. Internet Explorer and o
   page breaks also depend on the fonts of the machine, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).
 - The browser tests can run in Chromium, Firefox and WebKit (`DDT_BROWSER`), see Browser support above. Not tested by hand: a real Thai input method on a phone or on Windows.
 - Text composed by an input method inside the browser is not checked by the Thai input check.
-- The Web Component's `change` event shares its name with the browser's own `change`, which the number fields of the toolbar menus (custom margins and paper size) also send and which bubbles up to the element. In a `change` listener on the element, skip events whose `target` is not the element, or read `getValue()`. The React and Vue components already do.
 - Spell checking is the browser's own and has no toolbar button (`spellcheck` option, off by default). Chrome underlines no misspelled word, English ones included, in a paragraph that contains Thai text (seen in Chrome-based browsers on macOS, also in a plain editable box without this library). To be looked at after 1.0.0.
 - Keyboard shortcuts are tested with real key presses in Chromium (as a Windows page and as a Mac page), so far on macOS only. A browser can keep a few combinations for itself (Ctrl+Shift+J opens the developer tools in Chrome on Windows), which a page cannot take.
 

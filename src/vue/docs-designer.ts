@@ -126,7 +126,7 @@ const component = defineComponent({
       if (!createToolbarImpl) registerToolbar(createToolbar)
       const el = document.createElement(DEFAULT_TAG_NAME)
 
-      // The element's events bubble, and so does the native `change` of the toolbar's number fields: take only its own.
+      // The element's events bubble: take only the ones it dispatched itself.
       const on = <T>(type: string, handle: (detail: T, event: Event) => void): void => {
         el.addEventListener(type, (event: Event) => {
           if (event.target === el) handle((event as CustomEvent<T>).detail, event)

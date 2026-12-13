@@ -601,6 +601,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
     rulerHost.className = 'ddt-element-ruler'
     rulerHost.style.cssText = 'display:none;background:#f3f6fb'
     chrome.append(toolbarHost, rulerHost)
+    // The element's `change` means "the document changed". Form controls inside it send a native `change` that bubbles under the same
+    // name with no document: stop it below the element. Listeners on the controls themselves still get it.
+    for (const part of [chrome, body]) part.addEventListener('change', (event) => event.stopPropagation())
     this.replaceChildren(chrome, body)
     this._rulerHost = rulerHost
     this._body = body

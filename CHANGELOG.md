@@ -11,6 +11,15 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.16.1 - 2026-12-13
+
+Fixes (patch).
+
+### Fixed
+
+- Web Component: a form control inside the element (the number fields of the custom margins and paper size menus, or a control drawn by your own extension) no longer makes the element send a second `change` without a document. The browser's `change` now stops inside the element.
+- CI: the first run failed at checkout on every job because this repository uses SHA-256 commit ids, which `actions/checkout` supports from 6.0.3. Both workflows now use `actions/checkout@v7`.
+
 ## 0.16.0 - 2026-12-13
 
 A Vue component, and the Thai input check can be set in detail from React and the Web Component (minor: new entry point and API).
