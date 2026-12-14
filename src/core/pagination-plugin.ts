@@ -86,6 +86,8 @@ function widgetFor(b: ResolvedBreak): Decoration {
         // Inline wrapper: keeps the paragraph ONE block so the line before the break is still justified.
         // The 100%-wide inline-block is an atomic inline, so the browser may break the line before it by itself; it then takes its own line.
         // No invisible character is needed (and none leaks into selections, copy or the PDF text layer).
+        // The <wbr> allows the wrap right before the spacer. Without it Firefox on Windows also took the last two characters of the
+        // Thai line before it to a line of their own, which ran past the bottom margin.
         const wrap = doc.createElement('span')
         wrap.className = 'ddt-pb-line'
         wrap.setAttribute('contenteditable', 'false')
@@ -93,7 +95,7 @@ function widgetFor(b: ResolvedBreak): Decoration {
         fill.className = 'ddt-pagebreak ddt-pb-fill'
         mark(fill)
         fill.style.height = `${b.spacer}px`
-        wrap.appendChild(fill)
+        wrap.append(doc.createElement('wbr'), fill)
         return wrap
       }
       const el = doc.createElement('div')

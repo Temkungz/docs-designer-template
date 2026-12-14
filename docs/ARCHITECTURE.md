@@ -57,6 +57,7 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
 4. For each break the plugin adds a ProseMirror *widget decoration* ("spacer", a block-level box)
    right before the first line of the next page. Its height = rest of the current page + bottom margin + gap + top margin,
    so the next line lands exactly at the top of the next page's content area.
+   Inside a paragraph the spacer sits in an inline wrapper (`.ddt-pb-line`) that starts with a `<wbr>`, so every engine may wrap the line right before it.
    Heights are written in quarter pixels with the rest carried to the next break, because engines drop fractions of their own steps (1/64 or 1/60 px), which would add up.
 5. Page count comes from the last page break and the bottom of the content. Page numbers are drawn as overlays.
 6. Printing: every spacer becomes a real CSS page break (`break-after: page`) and the page margins become an `@page` rule

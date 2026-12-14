@@ -120,7 +120,7 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 | Firefox on Linux, macOS, Windows | Playwright Firefox in CI on Linux and macOS. Windows: not passing yet | not yet |
 | Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |
 
-The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its fifth and sixth runs (versions 0.16.4 and 0.16.5, 14 December 2026). In the sixth run 8 of 11 jobs passed, one layout check failed in Firefox on Windows, and the Firefox and WebKit jobs on macOS did not run because no runner was available (they passed in the fifth run). Version 0.17.0 has not run in CI yet.
+The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its fifth to seventh runs (versions 0.16.4 to 0.17.0, 14 December 2026). In the seventh run 9 of 11 jobs passed. One layout check failed in Firefox on Windows again: a page break re-wrapped the line before it. One arrow key check failed in Chromium on macOS, most likely because the test waited too short a time for the caret. 0.17.1 changes both, and it has not run in CI yet.
 
 The target is the latest stable version of each browser. Internet Explorer and older browsers are not supported. A real Windows machine and real phones have not been tried by hand yet, so treat them as untested until that is written here.
 

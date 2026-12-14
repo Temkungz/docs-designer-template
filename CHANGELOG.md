@@ -11,6 +11,18 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.1 - 2026-12-14
+
+A page break no longer re-wraps the line before it in Firefox on Windows (patch).
+
+### Changed
+
+- Tests: the arrow key walk through a split table row waits until the editor has read the new caret position, instead of 30 ms, and reports the caret and break boxes when it really does not move. It failed once on macOS in CI (run 7, Chromium) and could not be made to fail on a developer Mac.
+
+### Fixed
+
+- In Firefox on Windows a break inside a paragraph could take the last two characters of the line before it to a line of their own, which on screen ran into the bottom margin. The spacer of a break now starts with a `<wbr>`, which allows the wrap right before it. Found with the diagnostics added in 0.17.0 (CI run 7). Not yet confirmed: the fix is only verified once CI runs on Windows.
+
 ## 0.17.0 - 2026-12-14
 
 A table row taller than a page is split over pages (minor).

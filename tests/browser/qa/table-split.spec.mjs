@@ -88,6 +88,22 @@ await check('ArrowDown and ArrowUp walk a split cell line by line, without jumpi
       return range
     })
   const head = () => page.evaluate(() => window.ed.tiptap.state.selection.head)
+  // The editor reads the new selection after the browser's next frame, which is late on a busy machine: wait for it to move.
+  const headAfterKey = (was) =>
+    page.waitForFunction((was) => window.ed.tiptap.state.selection.head !== was, was, { timeout: 2000 }).then(head, head)
+  const caretReport = () =>
+    page.evaluate(() => {
+      const view = window.ed.tiptap.view
+      const at = view.state.selection.head
+      const round = (r) => [r.left, r.top, r.bottom].map(Math.round)
+      return JSON.stringify({
+        after: round(view.coordsAtPos(at, 1)),
+        before: round(view.coordsAtPos(at, -1)),
+        innerHeight,
+        spacers: [...view.dom.querySelectorAll('.ddt-pb-fill')].map((f) => round(f.getBoundingClientRect())),
+        text: [view.state.doc.textBetween(at - 8, at), view.state.doc.textBetween(at, at + 8)],
+      })
+    })
   const [first, last] = await cellRange()
   for (const [key, from, to] of [['ArrowDown', first, last], ['ArrowUp', last, first]]) {
     await focusEditor()
@@ -96,11 +112,10 @@ await check('ArrowDown and ArrowUp walk a split cell line by line, without jumpi
     let at = from
     for (let i = 0; i < 400; i++) {
       await page.keyboard.press(key)
-      await page.waitForTimeout(30)
-      const now = await head()
+      const now = await headAfterKey(at)
       if (now < first || now > last) break
       assert.ok(Math.abs(now - at) < 120, `${key} jumped from ${at} to ${now}`)
-      assert.ok(now !== at, `${key} stuck at ${at}`)
+      if (now === at) assert.fail(`${key} stuck at ${at}: ${await caretReport()}`)
       at = now
     }
     assert.ok(Math.abs(at - to) < 120, `${key} left the cell at ${at}, far from its ${key === 'ArrowDown' ? 'end' : 'start'} ${to}`)
