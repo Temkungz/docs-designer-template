@@ -49,7 +49,17 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 .ddt-pagebreak,.ddt-pb-fill{display:block!important;width:auto!important;height:0!important;break-after:page;page-break-after:always}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror .selectedCell::after{display:none}
-.ddt-cards,.ddt-pagenum{display:none}
+.ddt-cards,.ddt-pagenum,.ddt-rowcuts{display:none}
+.ddt-host .ProseMirror table{-webkit-mask-image:none!important;mask-image:none!important}
+/* A table with a row split over pages: collapsed borders are not closed where the row is cut, separate ones repeated on each part are.
+   Every cell draws its right and bottom line, so the lines stay single; the split row also draws its top. The 1px off the width and
+   off the first cell's padding give every cell the same text width as with collapsed borders on screen, so the lines wrap alike.
+   Child selectors: a table nested in a cell keeps its own borders. */
+.ddt-host .ProseMirror table[data-ddt-split]{border-collapse:separate;border-spacing:0;width:calc(100% - 1px)}
+.ddt-host .ProseMirror table[data-ddt-split]>tbody>tr>:is(td,th){border-width:0 1px 1px 0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.ddt-host .ProseMirror table[data-ddt-split]>tbody>tr>:first-child{border-left-width:1px;padding-left:5px}
+.ddt-host .ProseMirror table[data-ddt-split]>tbody>tr:is(:first-child,[data-ddt-split-row])>*{border-top-width:1px}
+.ddt-host .ProseMirror table[data-ddt-split]>tbody>tr:not([data-ddt-split-row]):has(+tr[data-ddt-split-row])>*{border-bottom-width:0}
 }
 ${PRINT_ONLY_CSS}
 `

@@ -11,6 +11,21 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.0 - 2026-12-14
+
+A table row taller than a page is split over pages (minor).
+
+### Added
+
+- A table row that is taller than the space between the page margins carries on over the next pages, cell by cell, as in Word, and ArrowUp and ArrowDown walk its cells line by line. On screen the borders close at the bottom of a page and open again at the top of the next, and Chromium prints them the same way. Until now the text ran into the gap between pages. Rows tied together by a merged cell that spans rows, and a table inside a cell, are not split. A row that fits on a page still moves to the next page as a whole.
+
+### Changed
+
+- The header rows at the top of a table are no longer left alone at the foot of a page: they move to the next page together with the row under them. They are not repeated on later pages.
+- While a row is split, printing draws that table with separate borders, one line per side, so that each part of the row has its borders closed.
+- Tests: the two known defects for a tall table row are now normal checks, there is a new spec for split rows, and the layout sweep that fails in Firefox on Windows now reports the lines, the page breaks and how the same text wraps without them.
+- Docs: the README describes split rows and their limits and shows the sixth CI run.
+
 ## 0.16.5 - 2026-12-14
 
 Fixes for very large text and for blocks taller than a page (patch).

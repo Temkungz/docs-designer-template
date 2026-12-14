@@ -331,7 +331,7 @@ await check('table row taller than a page: layout terminates, is idempotent (no 
   assert.deepEqual(d, await snap(), 'not idempotent after typing')
 })
 
-await knownDefect('table row taller than a page: every text line stays inside the page content area (rows cannot split, Word splits them)', async () => {
+await check('table row taller than a page: every text line stays inside the page content area (the row is split like in Word)', async () => {
   await mount(tallDoc())
   const r = await invariantTol()
   assert.equal(r.overflow, 0, `${r.overflow} text lines overflow into the page bottom margin / gap`)
@@ -403,7 +403,7 @@ await chromiumCheck('print: documents with a table crossing pages and with in-pa
   await mount(latinDoc(30, 14))
   await printParity('latin 30 paras')
 })
-await knownDefect('print: table row taller than a page prints on the same number of pages as the screen', async () => {
+await chromiumCheck('print: table row taller than a page prints on the same number of pages as the screen', async () => {
   await mount(tallDoc())
   await printParity('tall row')
 })

@@ -102,7 +102,11 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const overlay = doc.createElement('div')
   overlay.className = 'ddt-overlay'
   overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none'
-  paper.append(cards, host, overlay)
+  // above the text: the lines that close and open a table row split between two pages
+  const rowCuts = doc.createElement('div')
+  rowCuts.className = 'ddt-rowcuts'
+  rowCuts.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:2'
+  paper.append(cards, host, overlay, rowCuts)
   root.append(paper)
   element.append(root)
 
@@ -183,6 +187,14 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
         options.onPagesChange?.(count)
       },
       widowControl: () => layout.widowControl !== false,
+      onRowCuts: (cuts) => {
+        rowCuts.textContent = ''
+        for (const cut of cuts) {
+          const line = doc.createElement('div')
+          line.style.cssText = `position:absolute;left:${cut.left}px;top:${cut.top}px;width:${cut.width}px;border-top:${cut.border}`
+          rowCuts.appendChild(line)
+        }
+      },
     }),
   ]
   const initial = loadDocument(options.value, getSchema(extensions))

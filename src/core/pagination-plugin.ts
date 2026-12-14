@@ -3,7 +3,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { computePageBreaks, type PageMetricsPx } from '../spec/index.js'
 import { handleDeleteKey, handleHorizontalKey, handleVerticalKey } from './caret-nav.js'
-import { measureDocument } from './measure.js'
+import { measureDocument, type SplitRow } from './measure.js'
 
 interface ResolvedBreak {
   pos: number
@@ -11,6 +11,27 @@ interface ResolvedBreak {
   columns: number
   spacer: number
   page: number
+  /** Index of the measured unit the break belongs to. */
+  unit: number
+  /** '' for the document; the cell, for a break inside a split table row (cells run over the pages side by side). */
+  flow: string
+  /** How far below the page top a break inside a cell ends: the cell's padding and border. */
+  inset: number
+}
+
+/** Attributes for a table with a split row (hides its borders between the pages, marks it for printing) and for that row. */
+interface SplitMark {
+  from: number
+  to: number
+  attrs: Record<string, string>
+}
+
+/** A line that closes a split row at the bottom of a page, or opens it at the top of the next. Coordinates of the editable area. */
+export interface RowCut {
+  left: number
+  top: number
+  width: number
+  border: string
 }
 
 interface PaginationState {
@@ -26,6 +47,8 @@ export interface PaginationOptions {
   onPages: (pageCount: number) => void
   /** Read on every layout, it is part of the page layout. */
   widowControl: () => boolean
+  /** Where split table rows are cut by a page boundary, so the borders can be drawn there. */
+  onRowCuts: (cuts: RowCut[]) => void
 }
 
 /**
@@ -36,16 +59,20 @@ const quarterPx = (px: number): number => Math.max(0, Math.round(px * 4) / 4)
 
 function widgetFor(b: ResolvedBreak): Decoration {
   // The height is part of the key: ProseMirror keeps the old element for a key it has already drawn.
-  const key = `ddt-${b.kind}-${b.page}-${b.spacer * 4}`
+  const key = `ddt-${b.kind}-${b.page}-${b.flow}-${b.spacer * 4}`
   return Decoration.widget(
     b.pos,
     (view) => {
       const doc = view.dom.ownerDocument
+      const mark = (el: HTMLElement): void => {
+        el.setAttribute('data-ddt-page', String(b.page))
+        if (b.inset) el.setAttribute('data-ddt-inset', String(b.inset))
+      }
       if (b.kind === 'row') {
         const tr = doc.createElement('tr')
         tr.className = 'ddt-pagebreak'
         tr.setAttribute('contenteditable', 'false')
-        tr.setAttribute('data-ddt-page', String(b.page))
+        mark(tr)
         const td = doc.createElement('td')
         td.colSpan = b.columns
         td.style.height = `${b.spacer}px`
@@ -64,7 +91,7 @@ function widgetFor(b: ResolvedBreak): Decoration {
         wrap.setAttribute('contenteditable', 'false')
         const fill = doc.createElement('span')
         fill.className = 'ddt-pagebreak ddt-pb-fill'
-        fill.setAttribute('data-ddt-page', String(b.page))
+        mark(fill)
         fill.style.height = `${b.spacer}px`
         wrap.appendChild(fill)
         return wrap
@@ -72,7 +99,7 @@ function widgetFor(b: ResolvedBreak): Decoration {
       const el = doc.createElement('div')
       el.className = 'ddt-pagebreak'
       el.setAttribute('contenteditable', 'false')
-      el.setAttribute('data-ddt-page', String(b.page))
+      mark(el)
       el.style.height = `${b.spacer}px`
       return el
     },
@@ -82,8 +109,66 @@ function widgetFor(b: ResolvedBreak): Decoration {
   )
 }
 
-function buildDeco(doc: Parameters<typeof DecorationSet.create>[0], breaks: ResolvedBreak[]): DecorationSet {
-  return breaks.length ? DecorationSet.create(doc, breaks.map(widgetFor)) : DecorationSet.empty
+function buildDeco(doc: Parameters<typeof DecorationSet.create>[0], breaks: ResolvedBreak[], marks: SplitMark[] = []): DecorationSet {
+  if (!breaks.length) return DecorationSet.empty
+  return DecorationSet.create(doc, [...breaks.map(widgetFor), ...marks.map((m) => Decoration.node(m.from, m.to, m.attrs))])
+}
+
+/**
+ * A row split over pages is one box, so its borders would run through the page margins and the gap between pages.
+ * Returns the marks that hide that part of each table, and the lines that close and open the row on either side of it.
+ */
+function cutSplitRows(
+  view: EditorView,
+  rows: readonly SplitRow[],
+  metrics: PageMetricsPx,
+  originY: number,
+  scale: number,
+): { marks: SplitMark[]; cuts: RowCut[] } {
+  const bands = new Map<number, [number, number][]>()
+  const cuts: RowCut[] = []
+  const marks: SplitMark[] = []
+  if (!rows.length) return { marks, cuts }
+  const domRect = view.dom.getBoundingClientRect()
+  for (const { tablePos, rowPos } of rows) {
+    const row = view.nodeDOM(rowPos) as HTMLElement | null
+    const table = view.nodeDOM(tablePos) as HTMLElement | null
+    if (!(row instanceof HTMLElement) || !(table instanceof HTMLElement)) continue
+    const rowRect = row.getBoundingClientRect()
+    const tableRect = table.getBoundingClientRect()
+    const top = (rowRect.top - originY) / scale
+    const bottom = (rowRect.bottom - originY) / scale
+    const tableTop = (tableRect.top - originY) / scale
+    const cell = row.querySelector('td,th')
+    const style = cell ? view.dom.ownerDocument.defaultView?.getComputedStyle(cell) : null
+    const border = style ? `${style.borderBottomWidth} ${style.borderBottomStyle} ${style.borderBottomColor}` : '1px solid #444'
+    const left = (tableRect.left - domRect.left) / scale
+    const width = tableRect.width / scale
+    const zero = (originY - domRect.top) / scale
+    for (let page = Math.max(0, Math.floor(top / metrics.pitch)); (page + 1) * metrics.pitch < bottom; page++) {
+      const end = page * metrics.pitch + metrics.contentHeight
+      const next = (page + 1) * metrics.pitch
+      if (end <= top) continue
+      const list = bands.get(tablePos) ?? []
+      list.push([end - tableTop, next - tableTop])
+      bands.set(tablePos, list)
+      cuts.push({ left, width, border, top: zero + end - 1 }, { left, width, border, top: zero + next })
+    }
+    const node = view.state.doc.nodeAt(rowPos)
+    if (node) marks.push({ from: rowPos, to: rowPos + node.nodeSize, attrs: { 'data-ddt-split-row': '' } })
+  }
+  for (const [tablePos, list] of bands) {
+    const node = view.state.doc.nodeAt(tablePos)
+    if (!node) continue
+    const stops = list
+      .sort((a, b) => a[0] - b[0])
+      .map(([a, b]) => `#000 ${a}px,transparent ${a}px,transparent ${b}px,#000 ${b}px`)
+      .join(',')
+    const image = `linear-gradient(to bottom,${stops})`
+    const attrs = { 'data-ddt-split': '', style: `-webkit-mask-image:${image};mask-image:${image}` }
+    marks.push({ from: tablePos, to: tablePos + node.nodeSize, attrs })
+  }
+  return { marks, cuts }
 }
 
 export interface PaginationController {
@@ -113,6 +198,7 @@ export const Pagination = Extension.create<PaginationOptions>({
       },
       onPages: () => {},
       widowControl: () => true,
+      onRowCuts: () => {},
     }
   },
 
@@ -125,10 +211,10 @@ export const Pagination = Extension.create<PaginationOptions>({
           init: () => ({ breaks: [], deco: DecorationSet.empty, version: 0 }),
           apply(tr, value) {
             const meta = tr.getMeta(paginationKey) as
-              | { breaks?: ResolvedBreak[]; relayout?: boolean }
+              | { breaks?: ResolvedBreak[]; marks?: SplitMark[]; relayout?: boolean }
               | undefined
             if (meta?.breaks) {
-              return { breaks: meta.breaks, deco: buildDeco(tr.doc, meta.breaks), version: value.version }
+              return { breaks: meta.breaks, deco: buildDeco(tr.doc, meta.breaks, meta.marks), version: value.version }
             }
             const version = meta?.relayout ? value.version + 1 : value.version
             if (tr.docChanged) {
@@ -188,50 +274,71 @@ export const Pagination = Extension.create<PaginationOptions>({
             const rawScale = exactScale > 0 && Math.abs(exactScale / roughScale - 1) < 0.005 ? exactScale : roughScale
             // values within 0.3 % of 1 are rounding noise, not a zoom
             const scale = Math.abs(rawScale - 1) < 0.003 ? 1 : rawScale
-            const measured = measureDocument(view, rect.top + padTop * scale, scale)
+            const measured = measureDocument(view, rect.top + padTop * scale, scale, metrics.contentHeight)
             const result = computePageBreaks(
               measured.units,
               { contentHeight: metrics.contentHeight, pitch: metrics.pitch },
               { widowControl: options.widowControl() },
             )
-            const resolved: ResolvedBreak[] = []
-            // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next
-            let wanted = 0
-            let written = 0
+            let resolved: ResolvedBreak[] = []
+            // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next one of its flow
+            const carry = new Map<string, { wanted: number; written: number }>()
             for (const b of result.breaks) {
-              const t = measured.target(b.unitIndex)
+              const t = measured.target(b.unitIndex, b.cell, b.cellUnit)
               if (!t) continue
-              wanted += b.spacer
-              const spacer = quarterPx(wanted - written)
-              written += spacer
-              resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page })
+              const flow = b.cell === undefined ? '' : `${b.unitIndex}.${b.cell}`
+              const c = carry.get(flow) ?? { wanted: 0, written: 0 }
+              c.wanted += b.spacer
+              const spacer = quarterPx(c.wanted - c.written)
+              c.written += spacer
+              carry.set(flow, c)
+              const inset = b.cell === undefined ? 0 : (measured.units[b.unitIndex]?.cellInset ?? 0)
+              resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset })
             }
             if (resolved.length || (st && st.breaks.length)) {
               view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
             }
+            const originY = (): number => view.dom.getBoundingClientRect().top + padTop * scale
             // Closed-loop correction: line positions are estimated from text rects, so measure where the
             // spacers really ended up and nudge each height so every page starts exactly on its page top.
-            if (resolved.length) {
-              const originNow = view.dom.getBoundingClientRect().top + padTop * scale
+            // A change inside a split row can change the row's height, so what follows such a row is measured again.
+            for (let pass = 0; pass < 8 && resolved.length; pass++) {
+              const originNow = originY()
               const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
-              if (els.length === resolved.length) {
-                let cum = 0
-                let changed = false
-                const corrected = resolved.map((b, i) => {
-                  const el = els[i] as HTMLElement
-                  // how far this page starts from its page top now; `cum` is what the spacers above are about to gain
-                  // by its page number, not its place in the list: a block taller than a page leaves pages without a break
-                  const off = b.page * metrics.pitch - (el.getBoundingClientRect().bottom - originNow) / scale
-                  if (Math.abs(off) > 0.2) changed = true
-                  const spacer = quarterPx(b.spacer + off - cum)
-                  cum += spacer - b.spacer
-                  return { ...b, spacer }
-                })
-                if (changed) {
-                  view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: corrected }).setMeta('addToHistory', false))
+              if (els.length !== resolved.length) break
+              // `carry` of a flow: what its spacers above are about to gain; a cell starts with what the document gains above its row
+              const cum = new Map<string, number>()
+              let movedRow: number | undefined
+              let again = false
+              let changed = false
+              const corrected = resolved.map((b, i) => {
+                if (movedRow !== undefined && b.unit !== movedRow) {
+                  again = true
+                  return b
                 }
-              }
+                const el = els[i] as HTMLElement
+                // how far this page starts from its page top now
+                // by its page number, not its place in the list: a block taller than a page leaves pages without a break
+                const off = b.page * metrics.pitch + b.inset - (el.getBoundingClientRect().bottom - originNow) / scale
+                const carried = cum.get(b.flow) ?? cum.get('') ?? 0
+                const spacer = quarterPx(b.spacer + off - carried)
+                cum.set(b.flow, carried + spacer - b.spacer)
+                if (Math.abs(off) > 0.2) {
+                  changed = true
+                  if (b.flow) movedRow = b.unit
+                }
+                return { ...b, spacer }
+              })
+              if (!changed) break
+              resolved = corrected
+              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
+              if (!again) break
             }
+            const { marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale)
+            if (marks.length) {
+              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks }).setMeta('addToHistory', false))
+            }
+            options.onRowCuts(cuts)
             if (result.pageCount !== lastPages) {
               lastPages = result.pageCount
               options.onPages(result.pageCount)

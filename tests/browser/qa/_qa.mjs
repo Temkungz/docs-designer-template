@@ -58,7 +58,10 @@ export async function createQa(title, pageOpts) {
       const m = ed.getLayout().marginsMm
       const originTop = pm.getBoundingClientRect().top + px(m.top)
       const sp = [...pm.querySelectorAll('.ddt-pagebreak')]
-      const bad = sp.map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (Number(s.dataset.ddtPage) || i + 1) * pitch })).filter((x) => Math.abs(x.d) > 1.5)
+      // a break inside a split table row ends below the page top, by the cell's padding and border
+      const bad = sp
+        .map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (Number(s.dataset.ddtPage) || i + 1) * pitch - Number(s.dataset.ddtInset || 0) }))
+        .filter((x) => Math.abs(x.d) > 1.5)
       const contentH = px(sheetMm - m.top - m.bottom)
       let overflow = 0
       let worst = 0
@@ -77,7 +80,9 @@ export async function createQa(title, pageOpts) {
           const over = y - (p * pitch + contentH)
           if (over > worst) {
             worst = over
-            worstLine = { page: p + 1, top: +(r.top - originTop - p * pitch).toFixed(1), height: +r.height.toFixed(1), content: +contentH.toFixed(1), fontPx: fs, text: n.textContent.slice(0, 30) }
+            let block = n.parentElement
+            while (block.parentElement !== pm) block = block.parentElement
+            worstLine = { block: [...pm.children].indexOf(block), page: p + 1, top: +(r.top - originTop - p * pitch).toFixed(1), height: +r.height.toFixed(1), content: +contentH.toFixed(1), fontPx: fs, text: n.textContent.slice(0, 30) }
           }
           if (over > 2 + 0.12 * fs) overflow++
         }

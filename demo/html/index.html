@@ -179,6 +179,15 @@
               row('tableCell', 'Heading 1-6', 'Text style menu', shortcutLabel('heading1', platform) + ' to ' + shortcutLabel('heading6', platform).slice(-1)),
               row('tableCell', 'Table', 'Table menu', 'Tab moves to the next cell'),
             ] },
+            { type: 'heading', attrs: { level: 3 }, content: [T('A row longer than a page')] },
+            { type: 'table', content: [
+              row('tableHeader', 'Clause', 'Terms'),
+              { type: 'tableRow', content: [
+                cell('tableCell', 'Scope of work: this one row is taller than a page. It carries on over the next page, as in Word.'),
+                { type: 'tableCell', content: Array.from({ length: 12 }, (_, i) =>
+                  P(T(i + 1 + '. The supplier reports progress in writing every week and corrects any defect within seven days.'))) },
+              ] },
+            ] },
             { type: 'paragraph', content: [T('Click in a table, then open the table menu to add or delete rows and columns or delete the table. To merge cells, drag across them like normal text (or Shift+click) so they turn blue, then choose Merge cells; Split cell undoes a merge.')] },
             { type: 'paragraph', content: [T('Thai input check: type ก then press the tone mark ้ several times, only one appears.')] },
             { type: 'paragraph', content: [T('Paper size: this document is A4 portrait. The page size button in the toolbar changes it to another paper or turns it to landscape; the pages are laid out again at once.')] },

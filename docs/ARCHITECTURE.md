@@ -50,14 +50,15 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
 2. After every change, a plugin measures the laid-out document **without** page spacers (natural positions).
 3. A pure function (`spec/pagination`) walks the measured lines top to bottom and decides, greedily,
    where each page ends: a line that does not fit in the remaining page height moves to the next page.
-   Blocks that must not be split (images, table rows, headings) move as a unit; a heading also stays with the next line.
+   Blocks that must not be split (images, table rows, headings) move as a unit; a heading also stays with the next line, and the header rows of a table stay with the row under them.
+   A single table row taller than a page is the exception: each of its cells is paginated on its own, from the row's start, and the row ends below the longest cell. The page borders of such a row are hidden between pages by a mask on the table, and the lines that close and open it are drawn over the text (rows tied by a merged cell are not split).
    By default (`layout.widowControl` unless `false`) the word processor rule also applies: no single line of a paragraph alone, so a line
    that wraps past a page end moves the line before along. Switched off, lines already on a page stay there while the user types.
 4. For each break the plugin adds a ProseMirror *widget decoration* ("spacer", a block-level box)
    right before the first line of the next page. Its height = rest of the current page + bottom margin + gap + top margin,
    so the next line lands exactly at the top of the next page's content area.
    Heights are written in quarter pixels with the rest carried to the next break, because engines drop fractions of their own steps (1/64 or 1/60 px), which would add up.
-5. Page count = breaks + 1. Page numbers are drawn as overlays.
+5. Page count comes from the last page break and the bottom of the content. Page numbers are drawn as overlays.
 6. Printing: every spacer becomes a real CSS page break (`break-after: page`) and the page margins become an `@page` rule
    (`size: <width>mm <height>mm` plus the layout margins, built in `src/core/styles.ts`), so the printed page boundaries equal the on-screen ones.
    Page numbers are printed through the margin boxes of the same `@page` rule. `counter(page)` counts the whole print job, so while more than one

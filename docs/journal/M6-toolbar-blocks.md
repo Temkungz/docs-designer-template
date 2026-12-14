@@ -15,7 +15,7 @@ A person who downloaded the demo could not see that these features exist. The ru
 | Toolbar items | `heading` (menu: Paragraph, Heading 1-6), `textColor` (menu of colours, `colors` option), `code`, `bulletList`, `orderedList`, `indentDecrease`, `indentIncrease`, `blockquote`, `horizontalRule`, `pageNumbers` (on / off switch for the page numbers, see below), `spellcheck` (on / off switch for the browser's spell checking, see below), `table` (menu: insert 3 x 3, add / delete row and column, merge, split, header row, delete table) | `src/toolbar/create-toolbar.ts`, `types.ts` |
 | Icons | nine new built-in icons; the colour icon draws a bar in the colour at the caret (`--ddt-tb-color`) | `src/toolbar/icons.ts`, `css.ts` |
 | Defaults | all of them are in `DEFAULT_TOOLBAR_ITEMS`; `items` still picks and orders them | `src/toolbar/types.ts` |
-| Demo | the sample document has headings, coloured text, inline code, both lists, a quote, a line, an indented paragraph and a table (two pages); page numbers are on; the "Try it" panel explains the new buttons | `demo/html/index.html` |
+| Demo | the sample document has headings, coloured text, inline code, both lists, a quote, a line, an indented paragraph and a table (two pages at the time; 0.17.0 added a table row longer than a page); page numbers are on; the "Try it" panel explains the new buttons | `demo/html/index.html` |
 | Tests | unit tests for every new control; the demo spec clicks them in a real browser | `tests/unit/toolbar.test.ts`, `tests/browser/element-demo.spec.mjs` |
 | Docs | `docs/FEATURES.md` (Button and Demo columns, Tables), `docs/USAGE.md` section 10, `demo/README.md` | |
 

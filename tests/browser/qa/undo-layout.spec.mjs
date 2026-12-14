@@ -27,12 +27,88 @@ const steady = () =>
         requestAnimationFrame(tick)
       }),
   )
+/**
+ * What is needed to tell why a line ran past its page (Windows Firefox): the block's lines as drawn, its page breaks and where
+ * they sit in the text, and the same block laid out again without any break, to see whether the break changed the wrapping.
+ */
+const explain = ({ block, page: worstPage }) =>
+  page.evaluate(([index, worstPage]) => {
+    const pm = document.querySelector('.ProseMirror')
+    const el = pm.children[index]
+    const px = (mm) => (mm * 96) / 25.4
+    const layout = window.ed.getLayout()
+    const origin = pm.getBoundingClientRect().top + px(layout.marginsMm.top)
+    const round = (v) => Math.round(v * 10) / 10
+    const lines = (root) => {
+      const out = []
+      let offset = 0
+      const range = document.createRange()
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        for (let i = 0; i < n.data.length; i++, offset++) {
+          range.setStart(n, i)
+          range.setEnd(n, i + 1)
+          const r = range.getClientRects()[0]
+          if (!r || !r.width) continue
+          const last = out[out.length - 1]
+          if (!last || r.top - last.raw > r.height / 2) out.push({ at: offset, raw: r.top, h: round(r.height) })
+        }
+      }
+      return out
+    }
+    const breaks = [...el.querySelectorAll('.ddt-pagebreak')].map((s) => {
+      const range = document.createRange()
+      range.setStart(el, 0)
+      range.setEndBefore(s.closest('.ddt-pb-line') ?? s)
+      const r = s.getBoundingClientRect()
+      return { page: s.dataset.ddtPage, at: range.toString().length, top: round(r.top - origin), bottom: round(r.bottom - origin), set: s.style.height }
+    })
+    const drawn = lines(el).map((l) => [l.at, round(l.raw - origin), l.h])
+    const copy = el.cloneNode(true)
+    let bare = null
+    let without
+    copy.querySelectorAll('.ddt-pb-line, .ddt-pagebreak').forEach((n) => n.remove())
+    copy.normalize()
+    copy.style.width = getComputedStyle(el).width
+    copy.style.margin = '0'
+    try {
+      bare = document.createElement('div')
+      bare.className = 'ProseMirror'
+      bare.style.cssText = `width:${getComputedStyle(el).width};line-height:${pm.style.lineHeight};padding:0`
+      bare.appendChild(copy)
+      pm.parentElement.appendChild(bare)
+      const top = copy.getBoundingClientRect().top
+      without = lines(copy).map((l) => [l.at, round(l.raw - top), l.h])
+    } finally {
+      bare?.remove()
+    }
+    // the break that ends the page of the line that ran over, wherever it is
+    const ends = [...pm.querySelectorAll('.ddt-pagebreak')]
+      .filter((s) => Number(s.dataset.ddtPage) === worstPage)
+      .map((s) => {
+        let top = s.closest('.ddt-pb-line') ?? s
+        while (top.parentElement !== pm) top = top.parentElement
+        const r = s.getBoundingClientRect()
+        return { tag: s.tagName, block: [...pm.children].indexOf(top), top: round(r.top - origin), bottom: round(r.bottom - origin), set: s.style.height }
+      })
+    return JSON.stringify({ ends, tag: el.tagName, top: round(el.getBoundingClientRect().top - origin), dpr: devicePixelRatio, font: getComputedStyle(el).fontSize, breaks, drawn, without })
+  }, [block, worstPage])
+
 const assertInv = async (label) => {
   await settle()
   const still = await steady()
   const r = await invariant()
   assert.deepEqual(r.bad, [], `${label}: bad breaks ${JSON.stringify(r.bad.slice(0, 3))}`)
-  assert.equal(r.overflow, 0, `${label}: overflow, worst line ${r.worst.toFixed(1)} px past its page; layout ${still ? 'had settled' : 'was still moving after 2 s'}; ${JSON.stringify(r.worstLine)}`)
+  if (r.overflow) {
+    const detail = await explain(r.worstLine).catch((e) => `explain failed: ${e.message}`)
+    await page.evaluate(() => window.ed.layoutNow())
+    const again = await invariant()
+    assert.fail(
+      `${label}: overflow, worst line ${r.worst.toFixed(1)} px past its page; layout ${still ? 'had settled' : 'was still moving after 2 s'}; ` +
+        `after one more layout ${again.overflow} lines overflow; layout ${JSON.stringify(await page.evaluate(() => window.ed.getLayout()))}; ` +
+        `${JSON.stringify(r.worstLine)}; block ${detail}`,
+    )
+  }
   assert.equal(r.spacers, r.pages - 1, `${label}: spacers ${r.spacers} vs pages ${r.pages}`)
   return r
 }
@@ -108,7 +184,12 @@ await check('setLayout sweep on a 20-page doc: margins 5..60mm, lineHeight 1..2 
   }
   console.log('      (pages by lineHeight 1,1.15,1.3,1.5,1.75,2:', pagesByLh.join(','), ')')
   for (let i = 1; i < pagesByLh.length; i++) assert.ok(pagesByLh[i] >= pagesByLh[i - 1])
-  // asymmetric margins and rapid random changes
+  // asymmetric margins that ran a line over in Firefox on Windows, then rapid random changes
+  for (const [top, right, bottom, left, lh] of [[10.8, 18.1, 27.2, 38.4, 1.8], [10.5, 52, 14.8, 8.7, 1.7], [41.4, 54.4, 10.2, 39, 1.3]]) {
+    const m = { top, right, bottom, left }
+    await page.evaluate(({ m, lh }) => window.ed.setLayout({ marginsMm: m, lineHeight: lh }), { m, lh })
+    await assertInv(`seen failing ${JSON.stringify(m)} lh=${lh}`)
+  }
   const rnd = (a, b) => Math.round((a + Math.random() * (b - a)) * 10) / 10
   for (let i = 0; i < 25; i++) {
     const m = { top: rnd(5, 60), right: rnd(5, 60), bottom: rnd(5, 60), left: rnd(5, 60) }

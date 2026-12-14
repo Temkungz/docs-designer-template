@@ -11,10 +11,19 @@ export interface BreakTarget {
   columns?: number
 }
 
+/** A table row that is taller than a page and is split cell by cell. */
+export interface SplitRow {
+  /** Index of the row in `units`. */
+  unitIndex: number
+  tablePos: number
+  rowPos: number
+}
+
 export interface Measured {
   units: LayoutUnit[]
-  /** Resolve the document position (and spacer kind) for the break before unit `index`. */
-  target(index: number): BreakTarget | null
+  splitRows: SplitRow[]
+  /** Resolve the document position (and spacer kind) for the break before unit `index`, or before `cellUnit` of its cell `cell`. */
+  target(index: number, cell?: number, cellUnit?: number): BreakTarget | null
 }
 
 interface UnitInfo {
@@ -73,16 +82,34 @@ function textLines(el: HTMLElement): { tops: number[]; bottoms: number[] } {
   return { tops, bottoms }
 }
 
+/** One flow of units (the document, or one cell of a split row) and what each unit stands for. */
+interface Flow {
+  units: LayoutUnit[]
+  refs: { info: number; line: number }[]
+}
+
+/** A cell with nothing to see in it never needs a break, and must not keep its row on a page that has no room for it. */
+function isBlank(cell: PMNode): boolean {
+  return cell.childCount === 1 && !!cell.firstChild?.isTextblock && cell.firstChild.content.size === 0
+}
+
+/** Padding plus border above a cell's content, in client pixels before scaling back. */
+function cellInset(el: HTMLElement): number {
+  const style = el.ownerDocument.defaultView?.getComputedStyle(el)
+  return style ? (parseFloat(style.paddingTop) || 0) + (parseFloat(style.borderTopWidth) || 0) : 0
+}
+
 /**
  * Measures the laid-out document. Must be called while NO page spacers are in the DOM.
  * `originY` = client Y of the top of the first page's content area.
  * `scale` = how much the browser magnifies the editor (CSS `zoom` / `transform: scale`): client rects are in
  * magnified pixels, the page metrics are not, so every measured distance is divided by it.
  */
-export function measureDocument(view: EditorView, originY: number, scale = 1): Measured {
+export function measureDocument(view: EditorView, originY: number, scale: number, contentHeight: number): Measured {
   const infos: UnitInfo[] = []
-  const unitInfo: { info: number; line: number }[] = []
-  const units: LayoutUnit[] = []
+  const main: Flow = { units: [], refs: [] }
+  const cellFlows = new Map<number, Flow[]>()
+  const splitRows: SplitRow[] = []
 
   interface Anc {
     node: PMNode
@@ -101,7 +128,7 @@ export function measureDocument(view: EditorView, originY: number, scale = 1): M
   }
 
   let blockId = 0
-  const addBlock = (info: UnitInfo, keepWithNext: boolean) => {
+  const addBlock = (flow: Flow, info: UnitInfo, keepWithNext: boolean) => {
     const idx = infos.length
     infos.push(info)
     const count = info.lineTops.length
@@ -114,19 +141,20 @@ export function measureDocument(view: EditorView, originY: number, scale = 1): M
         lineCount: count,
       }
       if (keepWithNext && l === count - 1) u.keepWithNext = true
-      units.push(u)
-      unitInfo.push({ info: idx, line: l })
+      flow.units.push(u)
+      flow.refs.push({ info: idx, line: l })
     }
     blockId++
   }
 
-  const visit = (node: PMNode, pos: number, anc: Anc[]): void => {
+  const visit = (flow: Flow, node: PMNode, pos: number, anc: Anc[]): void => {
     const name = node.type.name
     if (node.isTextblock) {
       const el = view.nodeDOM(pos) as HTMLElement | null
       if (!el || !(el instanceof HTMLElement)) return
       const { tops, bottoms } = textLines(el)
       addBlock(
+        flow,
         { blockPos: climb(pos, anc), node, el, kind: 'text', lineTops: tops, lineBottoms: bottoms },
         KEEP_WITH_NEXT.has(name),
       )
@@ -134,16 +162,17 @@ export function measureDocument(view: EditorView, originY: number, scale = 1): M
     }
     if (CONTAINERS.has(name)) {
       node.forEach((child, offset) => {
-        visit(child, pos + 1 + offset, [...anc, { node, pos }])
+        visit(flow, child, pos + 1 + offset, [...anc, { node, pos }])
       })
       return
     }
-    if (name === 'table') {
+    // A table inside a cell of a split row stays one box: its rows cannot take their own spacers there.
+    if (name === 'table' && flow === main) {
       // A cell with rowspan > 1 ties the rows it covers together: a page break between two of them would put the
       // spacer row inside the cell (the rows below shift one column left). Such rows form ONE unit, so the break
       // can only come before a row that no cell above reaches into.
       let pending: number[] = []
-      const groups: { pos: number; node: PMNode; el: HTMLElement; top: number; bottom: number }[] = []
+      const groups: { pos: number; node: PMNode; el: HTMLElement; top: number; bottom: number; rows: number }[] = []
       node.forEach((row, offset) => {
         const rowPos = pos + 1 + offset
         const el = view.nodeDOM(rowPos) as HTMLElement | null
@@ -161,25 +190,63 @@ export function measureDocument(view: EditorView, originY: number, scale = 1): M
         })
         pending = next
         const last = groups[groups.length - 1]
-        if (covered && last) last.bottom = r.bottom
-        else groups.push({ pos: rowPos, node: row, el, top: r.top, bottom: r.bottom })
+        if (covered && last) {
+          last.bottom = r.bottom
+          last.rows++
+        } else groups.push({ pos: rowPos, node: row, el, top: r.top, bottom: r.bottom, rows: 1 })
       })
-      for (const g of groups) {
+      // The header rows at the top of a table stay with the first row under them (as long as the table has one).
+      let headerRows = 0
+      while (headerRows < groups.length && isHeaderRow((groups[headerRows] as (typeof groups)[number]).node)) headerRows++
+      if (headerRows === groups.length) headerRows = 0
+      groups.forEach((g, index) => {
+        const tall = (g.bottom - g.top) / scale > contentHeight
         addBlock(
+          flow,
           { blockPos: g.pos, node: g.node, el: g.el, kind: 'row', lineTops: [g.top], lineBottoms: [g.bottom], columns: countColumns(g.node) },
-          false,
+          index < headerRows && !tall,
         )
-      }
+        // Only a row on its own is split: rows tied by a merged cell push each other down, so their cells are not independent.
+        if (tall && g.rows === 1) splitRow(flow.units.length - 1, pos, g.pos, g.node)
+      })
       return
     }
     // Any other block (image, rule, opaque node, ...) is atomic.
     const el = view.nodeDOM(pos) as HTMLElement | null
     if (!el || !(el instanceof HTMLElement)) return
     const r = el.getBoundingClientRect()
-    addBlock({ blockPos: climb(pos, anc), node, el, kind: 'atomic', lineTops: [r.top], lineBottoms: [r.bottom] }, false)
+    addBlock(flow, { blockPos: climb(pos, anc), node, el, kind: 'atomic', lineTops: [r.top], lineBottoms: [r.bottom] }, false)
   }
 
-  view.state.doc.forEach((node, offset) => visit(node, offset, []))
+  function isHeaderRow(row: PMNode): boolean {
+    let header = row.childCount > 0
+    row.forEach((cell) => {
+      if (cell.type.name !== 'tableHeader') header = false
+    })
+    return header
+  }
+
+  function splitRow(unitIndex: number, tablePos: number, rowPos: number, row: PMNode): void {
+    const flows: Flow[] = []
+    let inset = 0
+    row.forEach((cell, cellOffset) => {
+      const cellPos = rowPos + 1 + cellOffset
+      const flow: Flow = { units: [], refs: [] }
+      flows.push(flow)
+      const el = view.nodeDOM(cellPos) as HTMLElement | null
+      if (!el || !(el instanceof HTMLElement) || isBlank(cell)) return
+      inset = Math.max(inset, cellInset(el))
+      // No ancestors: a break position never climbs out of the cell.
+      cell.forEach((child, offset) => visit(flow, child, cellPos + 1 + offset, []))
+    })
+    const unit = main.units[unitIndex] as LayoutUnit
+    unit.cells = flows.map((f) => f.units)
+    unit.cellInset = inset
+    cellFlows.set(unitIndex, flows)
+    splitRows.push({ unitIndex, tablePos, rowPos })
+  }
+
+  view.state.doc.forEach((node, offset) => visit(main, node, offset, []))
 
   const linePos = (info: UnitInfo, line: number): number | null => {
     if (line === 0) return info.blockPos
@@ -191,9 +258,10 @@ export function measureDocument(view: EditorView, originY: number, scale = 1): M
   }
 
   return {
-    units,
-    target(index: number): BreakTarget | null {
-      const ui = unitInfo[index]
+    units: main.units,
+    splitRows,
+    target(index: number, cell?: number, cellUnit?: number): BreakTarget | null {
+      const ui = cell === undefined ? main.refs[index] : cellFlows.get(index)?.[cell]?.refs[cellUnit as number]
       if (!ui) return null
       const info = infos[ui.info] as UnitInfo
       if (info.kind === 'row') return { pos: info.blockPos, kind: 'row', columns: info.columns ?? 1 }

@@ -106,3 +106,47 @@ describe('computePageBreaks', () => {
     }
   })
 })
+
+describe('computePageBreaks: a table row split cell by cell', () => {
+  const inset = 2
+  /** A row at `top` whose cells hold `counts[i]` lines of 10px, followed by one line. */
+  function splitRow(top: number, counts: number[]): LayoutUnit[] {
+    const height = Math.max(...counts) * 10 + 2 * inset
+    const cells = counts.map((count, cell) =>
+      Array.from({ length: count }, (_, l): LayoutUnit => ({ top: top + inset + l * 10, bottom: top + inset + (l + 1) * 10, blockId: cell, lineIndex: l, lineCount: count })),
+    )
+    return [
+      { top: 0, bottom: top, blockId: 10, lineIndex: 0, lineCount: 1 },
+      { top, bottom: top + height, blockId: 11, lineIndex: 0, lineCount: 1, cells, cellInset: inset },
+      { top: top + height, bottom: top + height + 10, blockId: 12, lineIndex: 0, lineCount: 1 },
+    ]
+  }
+
+  it('paginates every cell on its own and keeps the inset free at both ends of a page', () => {
+    const r = computePageBreaks(splitRow(10, [20, 3]), geo, { widowControl: false })
+    // the long cell only: its lines run to 96 (100 minus the inset) and go on at 132 on the next page
+    expect(r.breaks.map((b) => [b.unitIndex, b.cell, b.cellUnit])).toEqual([
+      [1, 0, 8],
+      [1, 0, 17],
+    ])
+    expect(r.breaks[0]?.spacer).toBe(132 - (12 + 80))
+    expect(r.pageCount).toBe(3)
+  })
+
+  it('moves what follows down by what the row has grown', () => {
+    const units = splitRow(10, [12, 11])
+    const r = computePageBreaks(units, geo, { widowControl: false })
+    expect(r.breaks.map((b) => [b.cell, b.page])).toEqual([
+      [0, 1],
+      [1, 1],
+    ])
+    // the row ends below its longest cell on page 2; the line after it follows without a break of its own
+    expect(r.pageCount).toBe(2)
+  })
+
+  it('moves the whole row first when no cell gets a line onto the page', () => {
+    const r = computePageBreaks(splitRow(95, [20, 3]), geo, { widowControl: false })
+    expect(r.breaks[0]).toEqual({ unitIndex: 1, spacer: 35, page: 1 })
+    expect(r.breaks[1]?.cell).toBe(0)
+  })
+})

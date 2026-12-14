@@ -26,10 +26,14 @@ const json = (v) => JSON.stringify(v)
 
 await settle()
 
-await check('starts with the sample document, the JSON box mirrors getValue(), the page counter shows 2 (the sample fills two pages)', async () => {
+await check('starts with the sample document, the JSON box mirrors getValue(), the page counter shows the number of pages (at least 3: one table row is longer than a page)', async () => {
   const boxed = await page.evaluate(() => JSON.parse(document.getElementById('json').value))
   assert.deepEqual(boxed, await value())
-  assert.equal(await page.textContent('#pages'), 'Pages: 2')
+  // the exact number depends on the fonts of the machine
+  const pages = await page.evaluate(() => document.getElementById('editor').getPageCount())
+  assert.ok(pages >= 3, `pages=${pages}`)
+  assert.equal(await page.textContent('#pages'), `Pages: ${pages}`)
+  assert.ok(await page.isVisible('#editor .ProseMirror table[data-ddt-split]'), 'the long row of the sample is split')
 })
 
 await check('the header shows the package version (the __VERSION__ placeholder is replaced) and the "Try it" panel is there', async () => {

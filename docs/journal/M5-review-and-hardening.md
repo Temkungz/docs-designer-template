@@ -38,7 +38,7 @@ and fixed a statement that overpromised "unknown data is never lost" (in fact un
 
 | Limit | Effect | Note |
 | --- | --- | --- |
-| A table row taller than one page | A row cannot be split; the text overflows into the gap between pages, and a printed PDF can have one more page than the screen | Word can split rows; we do not (not needed yet) |
+| A table row taller than one page | Split over pages since 0.17.0. Still not split: rows tied by a merged cell, a table inside a cell, one picture or line taller than the page | Word splits merged rows too; we do not (not needed yet) |
 | Very large text (>= 150pt; the API allows up to 400pt) | The spacer position can be wrong | Fixed in 0.16.5; only a single line taller than the space between the margins still runs past it |
 | The hidden character U+200B | Appears in the printed PDF and in the `getSelection()` string at a mid-paragraph page break | Copy/paste through the editor's clipboard is clean (tested) |
 | Only Chromium was tested | Firefox/Safari are untested | This environment could not download other browsers |

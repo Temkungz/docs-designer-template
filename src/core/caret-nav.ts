@@ -1,6 +1,22 @@
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 
+type EditableSelection = Selection & { modify?: (alter: string, direction: string, granularity: string) => void }
+
+/**
+ * A position where a line wraps is both the end of one line and the start of the next, and only the browser knows on which of them
+ * it draws the caret. Asks it by moving to the start of the line and, when that moved, back to the end again.
+ */
+function atLineEnd(view: EditorView, head: number): boolean {
+  const root = view.root as Document & { getSelection?: () => Selection | null }
+  const sel = (root.getSelection?.() ?? view.dom.ownerDocument.getSelection()) as EditableSelection | null
+  if (!sel?.modify || !sel.isCollapsed || !sel.focusNode) return false
+  sel.modify('move', 'backward', 'lineboundary')
+  if (!sel.focusNode || view.posAtDOM(sel.focusNode, sel.focusOffset) === head) return false
+  sel.modify('move', 'forward', 'lineboundary')
+  return true
+}
+
 /**
  * Vertical caret movement across an in-paragraph page break.
  *
@@ -23,6 +39,8 @@ export function handleVerticalKey(view: EditorView, event: KeyboardEvent): boole
   let caret: { left: number; right: number; top: number; bottom: number }
   try {
     caret = view.coordsAtPos(head)
+    const before = view.coordsAtPos(head, -1)
+    if (before.bottom <= caret.top + 1 && atLineEnd(view, head)) caret = before
   } catch {
     return false
   }
@@ -30,28 +48,35 @@ export function handleVerticalKey(view: EditorView, event: KeyboardEvent): boole
   const page = key === 'PageDown' || key === 'PageUp'
   const view0 = view.dom.ownerDocument.defaultView
   const step = page ? Math.max((view0?.innerHeight ?? 800) * 0.85, lineHeight * 2) : lineHeight
+  // Breaks in the other cells of a split table row are beside the caret, not in its way.
+  const cellOf = (node: Node | null): Element | null => (node instanceof Element ? node : (node?.parentElement ?? null))?.closest('td,th') ?? null
+  const here = cellOf(view.domAtPos(head).node)
+  const inPath = fills.filter((fill) => cellOf(fill) === here)
 
   let targetY: number | null = null
+  let past: HTMLElement | null = null
   if (down) {
     const probe = caret.bottom + step * (page ? 1 : 0.5)
-    for (const fill of fills) {
+    for (const fill of inPath) {
       const r = fill.getBoundingClientRect()
       const adjacent = !page && r.top - caret.bottom <= Math.max(8, lineHeight * 0.6) && r.top - caret.bottom >= -lineHeight
       const inside = page && probe >= r.top - 1 && probe <= r.bottom + 1 && r.top >= caret.top
       if (adjacent || inside) {
         targetY = r.bottom + lineHeight * 0.5
+        past = fill
         break
       }
     }
     if (targetY === null && page) targetY = probe
   } else {
     const probe = caret.top - step * (page ? 1 : 0.5)
-    for (const fill of fills) {
+    for (const fill of inPath) {
       const r = fill.getBoundingClientRect()
       const adjacent = !page && caret.top - r.bottom <= Math.max(8, lineHeight * 0.6) && caret.top - r.bottom >= -lineHeight
       const inside = page && probe >= r.top - 1 && probe <= r.bottom + 1 && r.bottom <= caret.bottom
       if (adjacent || inside) {
         targetY = r.top - lineHeight * 0.5
+        past = fill
         break
       }
     }
@@ -59,6 +84,13 @@ export function handleVerticalKey(view: EditorView, event: KeyboardEvent): boole
   }
   if (targetY === null) return false
 
+  // A point can only be looked up where it is on screen, and the spacer is as tall as two page margins: bring it into view first.
+  if (past && !view.dom.contains(view.root.elementFromPoint(caret.left, targetY))) {
+    past.scrollIntoView({ block: 'center' })
+    const r = past.getBoundingClientRect()
+    targetY = down ? r.bottom + lineHeight * 0.5 : r.top - lineHeight * 0.5
+    caret = view.coordsAtPos(head)
+  }
   const hit = view.posAtCoords({ left: caret.left, top: targetY })
   if (!hit) return false
   const $target = view.state.doc.resolve(hit.pos)
