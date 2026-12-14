@@ -11,6 +11,22 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.16.4 - 2026-12-14
+
+A fix for long documents (patch).
+
+### Fixed
+
+- Page positions drifted in long documents: the text moved up against its page card a little more on every page. An engine stores a height in steps of 1/64 px (1/60 in Firefox) and drops the rest, and the measure-and-correct step never fired because it looked at one page's step at a time. Page breaks are now written in quarter pixels, the rest is carried to the next break, and the correction looks at how far each page really is from its page top. On A5 the text was more than 1.5 px off from page 114 (about 2.7 px at page 200; A4 went about three times slower). It is now within 0.05 px at page 200. Printing was not affected.
+
+### Changed
+
+- Tests: a long A5 document checks that every page starts on its page top.
+- Tests: the mouse click check clicks on whole pixels, which is what the editor receives, and types a Thai consonant instead of a symbol (the Thai input check refuses a symbol after a leading vowel). It failed on Windows.
+- Tests: Playwright's Firefox drops a mouse-up outside the window, so the ruler specs no longer drag out of it where that is not what is tested, and releasing outside the window is now only tested in Chromium and WebKit.
+- Tests: the layout sweep says how far a line went past its page when it fails.
+- Docs: the browser support table in the README shows the results of the fourth CI run.
+
 ## 0.16.3 - 2026-12-14
 
 Fixes for the test run on GitHub (patch). The library code is unchanged.

@@ -7,11 +7,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-import { launch } from '../_shared/harness.mjs'
+import { browserName, launch } from '../_shared/harness.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..', '..')
 const PX_PER_MM = 96 / 25.4
+// Playwright's Firefox drops a mouse-up outside the 1000x700 viewport and turns a move outside it into a jump to (0,0), so there
+// every drag stays inside. Chromium and WebKit also cover leaving the window.
+const inViewport = browserName === 'firefox'
 
 const tmp = mkdtempSync(join(tmpdir(), 'ddt-ruler-'))
 await build({
@@ -185,7 +188,7 @@ await check('keyboard: arrows 1 mm, shift+arrows 5 mm, Home/End, right handle in
 })
 
 await check('margins are clamped at 5/60 mm and the handles can never cross', async () => {
-  await dragBy(handle('horizontal', 'left'), 900, 0, { steps: 4 })
+  await dragBy(handle('horizontal', 'left'), inViewport ? 600 : 900, 0, { steps: 4 })
   await page.mouse.up()
   let ev = await events()
   assert.equal(ev.at(-1).margins.left, 60)
@@ -193,12 +196,12 @@ await check('margins are clamped at 5/60 mm and the handles can never cross', as
   const r = await center(handle('horizontal', 'right'))
   assert.ok(l.x < r.x - 20 * PX_PER_MM, 'left handle stays at least 20 mm left of the right handle')
   await mount()
-  await dragBy(handle('horizontal', 'left'), -500, 0, { steps: 4 })
+  await dragBy(handle('horizontal', 'left'), inViewport ? -120 : -500, 0, { steps: 4 })
   await page.mouse.up()
   ev = await events()
   assert.equal(ev.at(-1).margins.left, 5)
   await mount()
-  await dragBy(handle('horizontal', 'right'), -900, 0, { steps: 4 })
+  await dragBy(handle('horizontal', 'right'), inViewport ? -600 : -900, 0, { steps: 4 })
   await page.mouse.up()
   ev = await events()
   assert.equal(ev.at(-1).margins.right, 60)
@@ -215,8 +218,8 @@ await check('vertical ruler: drag top/bottom handles on a 20-page document, rele
   let ev = await events()
   assert.ok(ev.length > 0 && ev.every((e) => e.axis === 'vertical' && e.final === false), 'vertical only reacts to vertical movement')
   assert.equal(ev.at(-1).margins.top, 30.5) // 40 px = 10.58 mm
-  // release outside the window entirely
-  await page.mouse.move(1200, 900, { steps: 4 })
+  // release outside the window entirely (Firefox: in the far corner, see inViewport)
+  await page.mouse.move(...(inViewport ? [999, 699] : [1200, 900]), { steps: 4 })
   await page.mouse.up()
   ev = await events()
   assert.equal(ev.filter((e) => e.final).length, 1)

@@ -120,7 +120,7 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 | Firefox on Linux, macOS, Windows | not yet: CI runs it and it does not pass yet | not yet |
 | Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |
 
-The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its third run (version 0.16.2, 14 December 2026): 5 of 11 jobs passed. Version 0.16.3 fixes two faults in the tests found there; it has not run in CI yet.
+The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its fourth run (version 0.16.3, 14 December 2026): 5 of 11 jobs passed. Version 0.16.4 fixes a page position drift in long documents and test faults found there; it has not run in CI yet.
 
 The target is the latest stable version of each browser. Internet Explorer and older browsers are not supported. A real Windows machine and real phones have not been tried by hand yet, so treat them as untested until that is written here.
 

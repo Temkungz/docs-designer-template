@@ -11,7 +11,7 @@ const assertInv = async (label) => {
   await settle()
   const r = await invariant()
   assert.deepEqual(r.bad, [], `${label}: bad breaks ${JSON.stringify(r.bad.slice(0, 3))}`)
-  assert.equal(r.overflow, 0, `${label}: overflow`)
+  assert.equal(r.overflow, 0, `${label}: overflow, worst line ${r.worst.toFixed(1)} px past its page`)
   assert.equal(r.spacers, r.pages - 1, `${label}: spacers ${r.spacers} vs pages ${r.pages}`)
   return r
 }
@@ -133,6 +133,14 @@ await check('paper sizes: every named size, landscape and custom keep the invari
   })
   assert.equal(size, 'A4')
   await assertInv('after an unknown size')
+})
+
+await check('a long A5 document keeps every page on its page top (spacer heights must not add up rounding errors)', async () => {
+  const doc = latinDoc(68, 16)
+  doc.layout.size = 'A5'
+  await mount(doc)
+  const r = await assertInv('long A5')
+  assert.ok(r.pages > 140, `only ${r.pages} pages: too short to show a drift`)
 })
 
 await check('undo and redo of text still work after the paper size changed', async () => {

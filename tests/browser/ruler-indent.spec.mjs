@@ -139,7 +139,9 @@ await check('a marker cannot go left of the margin or into the right margin', as
   await page.click(para(1))
   await drag(await centre(marker('left')), -80)
   assert.ok(!(await block(0)).indentLeftMm, 'stays at 0')
-  await drag(await centre(marker('firstLine')), 2000)
+  // as far right as the window goes: Playwright's Firefox drops a mouse-up outside it
+  const first = await centre(marker('firstLine'))
+  await drag(first, page.viewportSize().width - 1 - first.x)
   const { indentFirstLineMm } = await block(0)
   assert.ok(indentFirstLineMm > 100 && indentFirstLineMm < 170, `first line ${indentFirstLineMm} mm stops inside the text area (170 mm wide)`)
 })

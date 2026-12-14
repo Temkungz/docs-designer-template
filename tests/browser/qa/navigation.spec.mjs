@@ -235,7 +235,8 @@ async function pointInPage(pageIndex, which = 'text') {
         if (n.parentElement.closest('.ddt-pagebreak')) continue
         const r = document.createRange()
         r.selectNodeContents(n)
-        for (const rc of r.getClientRects()) if (rc.width > 60 && rc.top <= y && rc.bottom >= y) return { x: rc.left + rc.width / 2, y: (rc.top + rc.bottom) / 2 }
+        // whole pixels: that is what the editor gets from mousedown, so posAtCoords must be asked for the same point
+        for (const rc of r.getClientRects()) if (rc.width > 60 && rc.top <= y && rc.bottom >= y) return { x: Math.floor(rc.left + rc.width / 2), y: Math.floor((rc.top + rc.bottom) / 2) }
       }
       return null
     },
@@ -248,11 +249,13 @@ await check('mouse click on text in page 3 puts the caret exactly there (and Arr
   await page.evaluate(() => window.scrollTo(0, 0))
   const pt = await pointInPage(2)
   assert.ok(pt, 'no text found on page 3')
+  await page.evaluate(() => window.addEventListener('mousedown', (e) => (window.__down = [e.clientX, e.clientY]), { capture: true, once: true }))
   await page.mouse.click(pt.x, pt.y)
   const c = await caret()
   const expected = await page.evaluate(({ x, y }) => window.ed.tiptap.view.posAtCoords({ left: x, top: y })?.pos, pt)
   assert.ok(!c.inSpacer)
-  assert.ok(Math.abs(c.from - expected) <= 1, `caret ${c.from} vs posAtCoords ${expected}`)
+  const seen = await page.evaluate(([a, b]) => ({ down: window.__down, between: window.ed.tiptap.state.doc.textBetween(Math.min(a, b), Math.max(a, b)) }), [c.from, expected])
+  assert.ok(Math.abs(c.from - expected) <= 1, `caret ${c.from} vs posAtCoords ${expected}: clicked ${pt.x},${pt.y}, mousedown ${seen.down}, text between "${seen.between}"`)
   // the caret rect must be on the clicked line
   assert.ok(Math.abs(c.y + 10 - pt.y) < 24 || c.y === 0, `caret y ${c.y} vs click y ${pt.y}`)
   // which page is it on? count spacers before the caret
@@ -264,8 +267,9 @@ await check('mouse click on text in page 3 puts the caret exactly there (and Arr
     return Math.floor((coords.top - pm.getBoundingClientRect().top - px(20)) / (px(297) + 38))
   }, c.from)
   assert.equal(pageIdx, 2, 'caret not on page 3')
-  await page.keyboard.type('★')
-  assert.ok((await textOf()).includes('★'))
+  // A Thai consonant the document does not use: the Thai input check accepts it anywhere (it refuses a symbol after a leading vowel).
+  await page.keyboard.type('\u0e03')
+  assert.ok((await textOf()).includes('\u0e03'))
 })
 
 await check('click in the grey gap between pages and in side margins never leaves the caret in a spacer; typing works', async () => {

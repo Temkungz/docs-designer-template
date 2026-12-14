@@ -28,8 +28,15 @@ export interface PaginationOptions {
   widowControl: () => boolean
 }
 
+/**
+ * Spacer heights go in quarter pixels. An engine stores a height in steps of 1/64 px (1/60 in Firefox) and drops the rest, which adds up
+ * over hundreds of pages; a quarter pixel is exact in both, so what is written is what is laid out.
+ */
+const quarterPx = (px: number): number => Math.max(0, Math.round(px * 4) / 4)
+
 function widgetFor(b: ResolvedBreak): Decoration {
-  const key = `ddt-${b.kind}-${b.page}-${Math.round(b.spacer * 10)}`
+  // The height is part of the key: ProseMirror keeps the old element for a key it has already drawn.
+  const key = `ddt-${b.kind}-${b.page}-${b.spacer * 4}`
   return Decoration.widget(
     b.pos,
     (view) => {
@@ -186,10 +193,16 @@ export const Pagination = Extension.create<PaginationOptions>({
               { widowControl: options.widowControl() },
             )
             const resolved: ResolvedBreak[] = []
+            // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next
+            let wanted = 0
+            let written = 0
             for (const b of result.breaks) {
               const t = measured.target(b.unitIndex)
               if (!t) continue
-              resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer: b.spacer, page: b.page })
+              wanted += b.spacer
+              const spacer = quarterPx(wanted - written)
+              written += spacer
+              resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page })
             }
             if (resolved.length || (st && st.breaks.length)) {
               view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
@@ -204,12 +217,12 @@ export const Pagination = Extension.create<PaginationOptions>({
                 let changed = false
                 const corrected = resolved.map((b, i) => {
                   const el = els[i] as HTMLElement
-                  const actual = (el.getBoundingClientRect().bottom - originNow) / scale + cum
-                  const target = (i + 1) * metrics.pitch
-                  const e = target - actual
-                  cum += e
-                  if (Math.abs(e) > 0.2) changed = true
-                  return { ...b, spacer: Math.max(0, b.spacer + e) }
+                  // how far this page starts from its page top now; `cum` is what the spacers above are about to gain
+                  const off = (i + 1) * metrics.pitch - (el.getBoundingClientRect().bottom - originNow) / scale
+                  if (Math.abs(off) > 0.2) changed = true
+                  const spacer = quarterPx(b.spacer + off - cum)
+                  cum += spacer - b.spacer
+                  return { ...b, spacer }
                 })
                 if (changed) {
                   view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: corrected }).setMeta('addToHistory', false))

@@ -1,6 +1,6 @@
 {
   "name": "docs-designer-template",
-  "version": "0.16.3",
+  "version": "0.16.4",
   "description": "Word-like page layout (A4 and other sizes), pagination and ruler for browser-based document editors. Frontend only, framework agnostic.",
   "keywords": [
     "tiptap",
