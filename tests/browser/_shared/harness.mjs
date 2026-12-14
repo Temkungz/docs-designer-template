@@ -63,8 +63,24 @@ function translateKeys(page) {
   page.keyboard.press = (key, options) => press(platformKey(key), options)
 }
 
+/**
+ * Playwright's WebKit says "Macintosh" in its user agent on Linux and Windows too. Tiptap reads that (with touch support) as an iPad and
+ * binds Ctrl+A to "start of line" instead of select all. No real browser on those systems says that, so the pages get the system's own.
+ */
+function ownSystemUserAgent(browser, system) {
+  const userAgent = `Mozilla/5.0 (${system}) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15`
+  for (const method of ['newPage', 'newContext']) {
+    const create = browser[method].bind(browser)
+    browser[method] = (options) => create({ userAgent, ...options })
+  }
+  return browser
+}
+
 function patchBrowser(browser) {
-  if (process.platform !== 'darwin') return browser
+  if (process.platform !== 'darwin') {
+    if (browserName !== 'webkit') return browser
+    return ownSystemUserAgent(browser, process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'X11; Linux x86_64')
+  }
   const newPage = browser.newPage.bind(browser)
   browser.newPage = async (options) => {
     const page = await newPage(options)

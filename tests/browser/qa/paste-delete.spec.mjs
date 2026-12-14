@@ -194,12 +194,14 @@ await check('Backspace at the first char of a page (line-kind break) deletes exa
 })
 
 await check('Delete right before Thai marks that end at a page break removes them (it used to remove nothing)', async () => {
-  await mount(longDoc(10, 80))
+  // Every word ends in a Thai mark (mai ek), so a line break follows one whatever fonts the system has.
+  const doc = makeDoc(Array.from({ length: 10 }, () => '\u0e17\u0e35\u0e48'.repeat(260)))
+  await mount(doc)
   const marks = /[\u0e31\u0e34-\u0e3a\u0e47-\u0e4e]/
   const tried = []
   const lines = (await spacerInfo()).filter((x) => x.kind === 'line')
   for (let i = 0; i < lines.length; i++) {
-    await mount(longDoc(10, 80))
+    await mount(doc)
     const pos = (await spacerInfo()).filter((x) => x.kind === 'line')[i].pos
     const run = await page.evaluate(
       ({ pos, source }) => {
@@ -215,7 +217,7 @@ await check('Delete right before Thai marks that end at a page break removes the
     tried.push(run)
     await page.evaluate(() => window.ed.tiptap.view.focus())
     for (let off = 1; off <= run; off++) {
-      await mount(longDoc(10, 80))
+      await mount(doc)
       const at = (await spacerInfo()).filter((x) => x.kind === 'line')[i].pos
       await page.evaluate(() => window.ed.tiptap.view.focus())
       await page.evaluate((p) => window.ed.tiptap.commands.setTextSelection(p), at - off)

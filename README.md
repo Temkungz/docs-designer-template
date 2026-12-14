@@ -115,12 +115,12 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 
 | Platform | Automated tests passed | Tried by hand |
 | --- | --- | --- |
-| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS (also in CI). CI on Linux: every non-print spec; the print specs could not run. Windows: not passing yet | macOS only: no problems found |
-| Safari on macOS | Playwright WebKit (not the Safari app itself) on macOS; CI: not passing yet | Safari app with the Thai keyboard: no problems found |
+| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS (also in CI) and, in CI, on Linux, printing included. Windows: not passing yet | macOS only: no problems found |
+| Safari on macOS | Playwright WebKit (not the Safari app itself) on macOS (also in CI) | Safari app with the Thai keyboard: no problems found |
 | Firefox on Linux, macOS, Windows | not yet: CI runs it and it does not pass yet | not yet |
 | Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |
 
-The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its second run (version 0.16.1, 13 December 2026): 2 of 11 jobs passed. Version 0.16.2 fixes three faults in the CI setup and the tests found there; it has not run in CI yet.
+The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its third run (version 0.16.2, 14 December 2026): 5 of 11 jobs passed. Version 0.16.3 fixes two faults in the tests found there; it has not run in CI yet.
 
 The target is the latest stable version of each browser. Internet Explorer and older browsers are not supported. A real Windows machine and real phones have not been tried by hand yet, so treat them as untested until that is written here.
 

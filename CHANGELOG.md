@@ -11,6 +11,16 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.16.3 - 2026-12-14
+
+Fixes for the test run on GitHub (patch). The library code is unchanged.
+
+### Changed
+
+- Tests: on Linux and Windows, Playwright's WebKit says it is a Mac in its user agent. Tiptap then treats the page as an iPad and Ctrl+A moves to the start of the line, so the select-all checks failed there. The test pages now use the system's own user agent.
+- Tests: the check that presses Delete before Thai marks at a page break needed such a break to happen by chance, and with the fonts on Linux and Windows none did. The test document now ends every word in a Thai mark.
+- Docs: the browser support table in the README shows the results of the third CI run.
+
 ## 0.16.2 - 2026-12-14
 
 Fixes for the test run on GitHub (patch). The library code is unchanged.
