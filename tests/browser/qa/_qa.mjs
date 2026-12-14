@@ -66,12 +66,13 @@ export async function createQa(title, pageOpts) {
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         if (n.parentElement?.closest('.ddt-pagebreak, .ddt-pb-line')) continue
         const fs = parseFloat(getComputedStyle(n.parentElement).fontSize) || 16
+        const lineH = ed.getLayout().lineHeight * fs
         const range = document.createRange()
         range.selectNodeContents(n)
         for (const r of range.getClientRects()) {
           if (r.height === 0) continue
-          const y = r.bottom - originTop
-          const p = Math.floor((r.top - originTop + 1 + 0.12 * fs) / pitch)
+          const y = r.bottom - originTop - Math.max(0, (r.height - lineH) / 2) // as in pageInvariant: tall-font glyph boxes
+          const p = Math.floor(((r.top + r.bottom) / 2 - originTop) / pitch)
           const over = y - (p * pitch + contentH)
           worst = Math.max(worst, over)
           if (over > 2 + 0.12 * fs) overflow++

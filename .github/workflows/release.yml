@@ -42,6 +42,8 @@ jobs:
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:pack
+      # The print specs read the PDF text with `pdftotext` (poppler).
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: npm run test:browser
       # Pre-release versions (1.0.0-rc.1) go to the `next` tag so `npm install docs-designer-template` keeps the stable one.
       - name: Publish

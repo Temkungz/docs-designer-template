@@ -36,6 +36,8 @@ jobs:
       # Builds dist/, packs the tarball and checks it the way a consumer would (ESM/CJS, types, standalone bundle).
       - run: npx playwright install --with-deps chromium
       - run: npm run test:pack
+      # The print specs read the PDF text with `pdftotext` (poppler).
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: npm run test:browser
 
   node20:

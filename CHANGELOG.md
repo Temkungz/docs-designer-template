@@ -11,6 +11,20 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.16.2 - 2026-12-14
+
+Fixes for the test run on GitHub (patch). The library code is unchanged.
+
+### Changed
+
+- Tests: the ruler spec always started Chromium, so it failed on every Firefox and WebKit job (those only install their own browser). It now uses the engine chosen by `DDT_BROWSER`, like the other specs.
+- Tests: the page overflow check reported text in the bottom margin when a font's text box is taller than the line (some Thai fonts). It counted the first line of a page as part of the page before. It now takes the page from the middle of the text and measures the line, not the text box. The page breaks themselves did not change.
+- Docs: the browser support table in the README shows the results from CI.
+
+### Fixed
+
+- CI and Release: the job that runs the browser specs on Linux Chromium did not install poppler, so every print check failed with `spawnSync pdftotext ENOENT`. Both workflows now install `poppler-utils`.
+
 ## 0.16.1 - 2026-12-13
 
 Fixes (patch).

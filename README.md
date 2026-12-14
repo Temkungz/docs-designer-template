@@ -115,12 +115,12 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 
 | Platform | Automated tests passed | Tried by hand |
 | --- | --- | --- |
-| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS; Linux and Windows wait for CI results | macOS only: no problems found |
-| Safari on macOS | Playwright WebKit (not the Safari app itself) on macOS | Safari app with the Thai keyboard: no problems found |
-| Firefox on Linux, macOS, Windows | not yet: waits for CI results | not yet |
+| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS (also in CI). CI on Linux: every non-print spec; the print specs could not run. Windows: not passing yet | macOS only: no problems found |
+| Safari on macOS | Playwright WebKit (not the Safari app itself) on macOS; CI: not passing yet | Safari app with the Thai keyboard: no problems found |
+| Firefox on Linux, macOS, Windows | not yet: CI runs it and it does not pass yet | not yet |
 | Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |
 
-The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems; it has no test results yet (its first run, on 13 December 2026, stopped at checkout).
+The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its second run (version 0.16.1, 13 December 2026): 2 of 11 jobs passed. Version 0.16.2 fixes three faults in the CI setup and the tests found there; it has not run in CI yet.
 
 The target is the latest stable version of each browser. Internet Explorer and older browsers are not supported. A real Windows machine and real phones have not been tried by hand yet, so treat them as untested until that is written here.
 
@@ -137,7 +137,7 @@ The target is the latest stable version of each browser. Internet Explorer and o
 - The browser tests can run in Chromium, Firefox and WebKit (`DDT_BROWSER`), see Browser support above. Not tested by hand: a real Thai input method on a phone or on Windows.
 - Text composed by an input method inside the browser is not checked by the Thai input check.
 - Spell checking is the browser's own and has no toolbar button (`spellcheck` option, off by default). Chrome underlines no misspelled word, English ones included, in a paragraph that contains Thai text (seen in Chrome-based browsers on macOS, also in a plain editable box without this library). To be looked at after 1.0.0.
-- Keyboard shortcuts are tested with real key presses in Chromium (as a Windows page and as a Mac page), so far on macOS only. A browser can keep a few combinations for itself (Ctrl+Shift+J opens the developer tools in Chrome on Windows), which a page cannot take.
+- Keyboard shortcuts are tested with real key presses in Chromium (as a Windows page and as a Mac page), on macOS and, in CI, on Linux and Windows. A browser can keep a few combinations for itself (Ctrl+Shift+J opens the developer tools in Chrome on Windows), which a page cannot take.
 
 ## Fonts and test data
 

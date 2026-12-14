@@ -1,37 +1,17 @@
 // Browser test for src/ruler. Run with plain node:  node tests/browser/ruler/ruler.spec.mjs
-// It bundles src/ruler with esbuild (IIFE) into a temp dir, opens it in headless Chromium and drives it
-// with a real mouse and keyboard.
+// It bundles src/ruler with esbuild (IIFE) into a temp dir, opens it in the headless engine chosen by
+// DDT_BROWSER (Chromium by default) and drives it with a real mouse and keyboard.
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, copyFileSync, rmSync, readdirSync } from 'node:fs'
+import { mkdtempSync, copyFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
-import { chromium } from 'playwright'
+import { launch } from '../_shared/harness.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = join(here, '..', '..', '..')
 const PX_PER_MM = 96 / 25.4
-
-function findChrome() {
-  const candidates = [process.env.CHROME_PATH, '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome', '/opt/pw-browsers/chromium/chrome-linux64/chrome']
-  for (const c of candidates) if (c && existsSync(c) && !isDir(c)) return c
-  const base = '/opt/pw-browsers'
-  if (existsSync(base)) {
-    for (const d of readdirSync(base)) {
-      const p = join(base, d, 'chrome-linux64', 'chrome')
-      if (existsSync(p)) return p
-    }
-  }
-  return undefined // let playwright use its own download, if any
-}
-function isDir(p) {
-  try {
-    return readdirSync(p) && true
-  } catch {
-    return false
-  }
-}
 
 const tmp = mkdtempSync(join(tmpdir(), 'ddt-ruler-'))
 await build({
@@ -45,7 +25,7 @@ await build({
 })
 copyFileSync(join(here, 'index.html'), join(tmp, 'index.html'))
 
-const browser = await chromium.launch({ executablePath: findChrome(), args: ['--no-sandbox'], headless: true })
+const browser = await launch()
 const context = await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1 })
 const page = await context.newPage()
 const pageErrors = []

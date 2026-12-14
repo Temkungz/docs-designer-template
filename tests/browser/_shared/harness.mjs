@@ -138,12 +138,14 @@ export const pageInvariant = () => {
     const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT)
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (n.parentElement?.closest('.ddt-pagebreak')) continue
+      // Some Thai fonts draw a text box taller than the line box; it sticks out evenly above and below the line.
+      const lineH = ed.getLayout().lineHeight * parseFloat(getComputedStyle(n.parentElement).fontSize)
       const range = document.createRange()
       range.selectNodeContents(n)
       for (const r of range.getClientRects()) {
         if (r.height === 0) continue
-        const y = r.bottom - originTop
-        const p = Math.floor((r.top - originTop + 1) / pitch)
+        const y = r.bottom - originTop - Math.max(0, (r.height - lineH) / 2) // bottom of the line, not of the glyph box
+        const p = Math.floor(((r.top + r.bottom) / 2 - originTop) / pitch) // the page that holds the middle of the text
         if (y > p * pitch + contentH + 2) overflow++
       }
     }
