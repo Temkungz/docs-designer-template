@@ -268,6 +268,30 @@ await check('lineHeight 3 with 5mm margins (spacer shorter than the line strut) 
   await assertInv('lh3 m5')
 })
 
+// Firefox on Windows can take the last word of the line above a break to a line of its own. Chromium and WebKit do not, so the
+// same thing is forced here: a word joiner with a wide padding in front of the spacer, which may not wrap away from that word.
+await check('a spacer that takes the end of the line above onto an extra line does not push that line past the page', async () => {
+  const style = await page.addStyleTag({ content: '.ddt-pb-line::before{content:"\\2060";padding-left:1.5em}' })
+  try {
+    for (const lineHeight of [1.5, 1.8]) {
+      for (const mm of [10.8, 20, 25.4]) {
+        const doc = longDoc(36, 80)
+        doc.layout = { ...doc.layout, lineHeight, marginsMm: { top: mm, right: mm, bottom: mm, left: mm } }
+        await mount(doc)
+        for (const pass of ['first layout', 'laid out again']) {
+          const r = await invariant()
+          assert.deepEqual(r.bad, [], `${lineHeight}/${mm}mm ${pass}: a page does not start on its page top`)
+          assert.equal(r.overflow, 0, `${lineHeight}/${mm}mm ${pass}: ${r.overflow} lines run into a margin, worst ${JSON.stringify(r.worstLine)}`)
+          await page.evaluate(() => window.ed.layoutNow())
+          await settle()
+        }
+      }
+    }
+  } finally {
+    await style.evaluate((el) => el.remove())
+  }
+})
+
 await check('font-size changes over the whole doc (8,11,16,28,48,72pt) keep the invariant; mixed sizes inside one paragraph too', async () => {
   await mount(latinDoc(16, 14))
   await focusEditor()

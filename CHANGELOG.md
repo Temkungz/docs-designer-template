@@ -11,9 +11,22 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.2 - 2026-12-15
+
+Home and End work again in Firefox next to a page break, and a line that a page break pushes past its page moves to the next one (patch).
+
+### Changed
+
+- Tests: a layout check forces the line above a break onto an extra line, so the fix below is tested in Chromium and WebKit, which do not do this on their own.
+
+### Fixed
+
+- In Firefox, pressing Home or End next to a page break inside a paragraph could put the caret inside the page spacer. This came with the `<wbr>` that 0.17.1 added (CI run 8, Linux and Windows); the `<wbr>` is removed.
+- A break inside a paragraph can push the end of the line above it onto a line of its own, which then ran past the bottom margin (Firefox on Windows, with Thai text). The editor now sees this after placing the breaks, treats that line as one that does not fit, and computes the breaks again. Verified with the forced case in Chromium and WebKit; Firefox on Windows itself is only verified once CI runs there.
+
 ## 0.17.1 - 2026-12-14
 
-A page break no longer re-wraps the line before it in Firefox on Windows (patch).
+An attempt to stop a page break from re-wrapping the line before it in Firefox on Windows. It did not work, see 0.17.2 (patch).
 
 ### Changed
 
@@ -21,7 +34,7 @@ A page break no longer re-wraps the line before it in Firefox on Windows (patch)
 
 ### Fixed
 
-- In Firefox on Windows a break inside a paragraph could take the last two characters of the line before it to a line of their own, which on screen ran into the bottom margin. The spacer of a break now starts with a `<wbr>`, which allows the wrap right before it. Found with the diagnostics added in 0.17.0 (CI run 7). Not yet confirmed: the fix is only verified once CI runs on Windows.
+- In Firefox on Windows a break inside a paragraph could take the last two characters of the line before it to a line of their own, which on screen ran into the bottom margin. The spacer of a break now starts with a `<wbr>`, which allows the wrap right before it. Found with the diagnostics added in 0.17.0 (CI run 7). CI run 8 showed that this changed nothing on Windows and broke Home and End in Firefox; 0.17.2 takes it out.
 
 ## 0.17.0 - 2026-12-14
 

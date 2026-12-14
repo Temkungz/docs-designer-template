@@ -1,7 +1,7 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
-import { computePageBreaks, type PageMetricsPx } from '../spec/index.js'
+import { computePageBreaks, type LayoutUnit, type PageMetricsPx } from '../spec/index.js'
 import { handleDeleteKey, handleHorizontalKey, handleVerticalKey } from './caret-nav.js'
 import { measureDocument, type SplitRow } from './measure.js'
 
@@ -86,8 +86,6 @@ function widgetFor(b: ResolvedBreak): Decoration {
         // Inline wrapper: keeps the paragraph ONE block so the line before the break is still justified.
         // The 100%-wide inline-block is an atomic inline, so the browser may break the line before it by itself; it then takes its own line.
         // No invisible character is needed (and none leaks into selections, copy or the PDF text layer).
-        // The <wbr> allows the wrap right before the spacer. Without it Firefox on Windows also took the last two characters of the
-        // Thai line before it to a line of their own, which ran past the bottom margin.
         const wrap = doc.createElement('span')
         wrap.className = 'ddt-pb-line'
         wrap.setAttribute('contenteditable', 'false')
@@ -95,7 +93,7 @@ function widgetFor(b: ResolvedBreak): Decoration {
         fill.className = 'ddt-pagebreak ddt-pb-fill'
         mark(fill)
         fill.style.height = `${b.spacer}px`
-        wrap.append(doc.createElement('wbr'), fill)
+        wrap.appendChild(fill)
         return wrap
       }
       const el = doc.createElement('div')
@@ -277,73 +275,100 @@ export const Pagination = Extension.create<PaginationOptions>({
             // values within 0.3 % of 1 are rounding noise, not a zoom
             const scale = Math.abs(rawScale - 1) < 0.003 ? 1 : rawScale
             const measured = measureDocument(view, rect.top + padTop * scale, scale, metrics.contentHeight)
-            const result = computePageBreaks(
-              measured.units,
-              { contentHeight: metrics.contentHeight, pitch: metrics.pitch },
-              { widowControl: options.widowControl() },
-            )
-            let resolved: ResolvedBreak[] = []
-            // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next one of its flow
-            const carry = new Map<string, { wanted: number; written: number }>()
-            for (const b of result.breaks) {
-              const t = measured.target(b.unitIndex, b.cell, b.cellUnit)
-              if (!t) continue
-              const flow = b.cell === undefined ? '' : `${b.unitIndex}.${b.cell}`
-              const c = carry.get(flow) ?? { wanted: 0, written: 0 }
-              c.wanted += b.spacer
-              const spacer = quarterPx(c.wanted - c.written)
-              c.written += spacer
-              carry.set(flow, c)
-              const inset = b.cell === undefined ? 0 : (measured.units[b.unitIndex]?.cellInset ?? 0)
-              resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset })
-            }
-            if (resolved.length || (st && st.breaks.length)) {
-              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
-            }
+            // A spacer can take the end of the line above it onto a line of its own (Firefox on Windows does with a Thai word), and
+            // that line then runs past the page. Such a line is marked as one that does not fit, and the breaks are computed again.
             const originY = (): number => view.dom.getBoundingClientRect().top + padTop * scale
-            // Closed-loop correction: line positions are estimated from text rects, so measure where the
-            // spacers really ended up and nudge each height so every page starts exactly on its page top.
-            // A change inside a split row can change the row's height, so what follows such a row is measured again.
-            for (let pass = 0; pass < 8 && resolved.length; pass++) {
-              const originNow = originY()
-              const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
-              if (els.length !== resolved.length) break
-              // `carry` of a flow: what its spacers above are about to gain; a cell starts with what the document gains above its row
-              const cum = new Map<string, number>()
-              let movedRow: number | undefined
-              let again = false
-              let changed = false
-              const corrected = resolved.map((b, i) => {
-                if (movedRow !== undefined && b.unit !== movedRow) {
-                  again = true
-                  return b
-                }
-                const el = els[i] as HTMLElement
-                // how far this page starts from its page top now
-                // by its page number, not its place in the list: a block taller than a page leaves pages without a break
-                const off = b.page * metrics.pitch + b.inset - (el.getBoundingClientRect().bottom - originNow) / scale
-                const carried = cum.get(b.flow) ?? cum.get('') ?? 0
-                const spacer = quarterPx(b.spacer + off - carried)
-                cum.set(b.flow, carried + spacer - b.spacer)
-                if (Math.abs(off) > 0.2) {
-                  changed = true
-                  if (b.flow) movedRow = b.unit
-                }
-                return { ...b, spacer }
+            let resolved: ResolvedBreak[] = []
+            let pageCount: number
+            for (let round = 0; ; round++) {
+              const result = computePageBreaks(
+                measured.units,
+                { contentHeight: metrics.contentHeight, pitch: metrics.pitch },
+                { widowControl: options.widowControl() },
+              )
+              resolved = []
+              // the line just above each break that sits inside a paragraph
+              const above: (LayoutUnit | undefined)[] = []
+              // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next one of its flow
+              const carry = new Map<string, { wanted: number; written: number }>()
+              for (const b of result.breaks) {
+                const t = measured.target(b.unitIndex, b.cell, b.cellUnit)
+                if (!t) continue
+                const flow = b.cell === undefined ? '' : `${b.unitIndex}.${b.cell}`
+                const c = carry.get(flow) ?? { wanted: 0, written: 0 }
+                c.wanted += b.spacer
+                const spacer = quarterPx(c.wanted - c.written)
+                c.written += spacer
+                carry.set(flow, c)
+                const inset = b.cell === undefined ? 0 : (measured.units[b.unitIndex]?.cellInset ?? 0)
+                resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset })
+                const units = b.cell === undefined ? measured.units : measured.units[b.unitIndex]?.cells?.[b.cell]
+                above.push(t.kind === 'line' ? units?.[(b.cellUnit ?? b.unitIndex) - 1] : undefined)
+              }
+              if (resolved.length || round > 0 || (st && st.breaks.length)) {
+                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
+              }
+              // Closed-loop correction: line positions are estimated from text rects, so measure where the
+              // spacers really ended up and nudge each height so every page starts exactly on its page top.
+              // A change inside a split row can change the row's height, so what follows such a row is measured again.
+              for (let pass = 0; pass < 8 && resolved.length; pass++) {
+                const originNow = originY()
+                const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
+                if (els.length !== resolved.length) break
+                // `carry` of a flow: what its spacers above are about to gain; a cell starts with what the document gains above its row
+                const cum = new Map<string, number>()
+                let movedRow: number | undefined
+                let again = false
+                let changed = false
+                const corrected = resolved.map((b, i) => {
+                  if (movedRow !== undefined && b.unit !== movedRow) {
+                    again = true
+                    return b
+                  }
+                  const el = els[i] as HTMLElement
+                  // how far this page starts from its page top now
+                  // by its page number, not its place in the list: a block taller than a page leaves pages without a break
+                  const off = b.page * metrics.pitch + b.inset - (el.getBoundingClientRect().bottom - originNow) / scale
+                  const carried = cum.get(b.flow) ?? cum.get('') ?? 0
+                  const spacer = quarterPx(b.spacer + off - carried)
+                  cum.set(b.flow, carried + spacer - b.spacer)
+                  if (Math.abs(off) > 0.2) {
+                    changed = true
+                    if (b.flow) movedRow = b.unit
+                  }
+                  return { ...b, spacer }
+                })
+                if (!changed) break
+                resolved = corrected
+                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
+                if (!again) break
+              }
+              pageCount = result.pageCount
+              if (round === 3) break
+              const originEnd = originY()
+              const drawn = view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak')
+              if (drawn.length !== resolved.length) break
+              const over = Array.from(drawn).flatMap((el, i) => {
+                const unit = above[i]
+                const b = resolved[i]
+                // a line taller than the page runs past it wherever it goes
+                if (!unit || !b || unit.bottom - unit.top >= metrics.contentHeight) return []
+                // the spacer starts where the line above it ends
+                const end = (el.getBoundingClientRect().top - originEnd) / scale
+                return end > (b.page - 1) * metrics.pitch + metrics.contentHeight + 2 ? [unit] : []
               })
-              if (!changed) break
-              resolved = corrected
-              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
-              if (!again) break
+              if (!over.length) break
+              for (const unit of over) unit.bottom += metrics.contentHeight
+              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: [] }).setMeta('addToHistory', false))
             }
             const { marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale)
             if (marks.length) {
               view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks }).setMeta('addToHistory', false))
             }
             options.onRowCuts(cuts)
-            if (result.pageCount !== lastPages) {
-              lastPages = result.pageCount
-              options.onPages(result.pageCount)
+            if (pageCount !== lastPages) {
+              lastPages = pageCount
+              options.onPages(pageCount)
             }
           }
 
