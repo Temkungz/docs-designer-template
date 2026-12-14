@@ -11,6 +11,22 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.16.5 - 2026-12-14
+
+Fixes for very large text and for blocks taller than a page (patch).
+
+### Fixed
+
+- After a block taller than one page (a long table row, a very large line or picture), every later page break was placed as if no page had been passed without a break, so the following pages did not start on their page tops. The correction step now uses the page number of each break. The tall block itself still runs past its page.
+- With font sizes of about 150 pt and above, a page break inside the large text could push the rest of the paragraph below its page top, so lines ran into the bottom margin and the gap between pages. The page spacer was drawn inside the large text, whose line height made that line taller than the spacer. The spacer is now drawn outside all text marks.
+
+### Changed
+
+- Tests: the known defect for large font sizes is now a normal check, with a second one for typing at a break inside large text.
+- Tests: tests that type right after focusing the editor wait until it has the focus. Without the wait, the first keys could be lost on a slow machine.
+- Tests: the layout sweep waits until the page spacers stop moving, and on a failure reports the line that went past its page.
+- Docs: the README shows the results of the fifth CI run and describes the limit for a single line taller than the page.
+
 ## 0.16.4 - 2026-12-14
 
 A fix for long documents (patch).

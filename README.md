@@ -115,12 +115,12 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 
 | Platform | Automated tests passed | Tried by hand |
 | --- | --- | --- |
-| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS (also in CI) and, in CI, on Linux, printing included. Windows: not passing yet | macOS only: no problems found |
+| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS and, in CI, on Linux and Windows, printing included | macOS only: no problems found |
 | Safari on macOS | Playwright WebKit (not the Safari app itself) on macOS (also in CI) | Safari app with the Thai keyboard: no problems found |
-| Firefox on Linux, macOS, Windows | not yet: CI runs it and it does not pass yet | not yet |
+| Firefox on Linux, macOS, Windows | Playwright Firefox in CI on Linux and macOS. Windows: not passing yet | not yet |
 | Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |
 
-The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its fourth run (version 0.16.3, 14 December 2026): 5 of 11 jobs passed. Version 0.16.4 fixes a page position drift in long documents and test faults found there; it has not run in CI yet.
+The CI workflow (`.github/workflows/ci.yml`) covers these three engines on all three systems. The results above are from its fifth run (version 0.16.4, 14 December 2026): 9 of 11 jobs passed. The two failures were one layout check in Firefox on Windows and one typing test on macOS Chromium that started typing before the editor had the focus. Version 0.16.5 fixes that test and changes how large text is paginated; it has not run in CI yet.
 
 The target is the latest stable version of each browser. Internet Explorer and older browsers are not supported. A real Windows machine and real phones have not been tried by hand yet, so treat them as untested until that is written here.
 
@@ -130,7 +130,7 @@ The target is the latest stable version of each browser. Internet Explorer and o
 - A table row taller than one page cannot be split; its text overflows into the gap between pages. The same holds for rows tied together by a merged cell that spans rows: they move to the next page as one block.
 - Several editors with **different paper sizes or page margins** on one web page: Chrome and Edge print each with its own. The WebKit engine of Safari prints all of them with those of the last editor, so give them the same if your users print from Safari. Firefox has not been tried here (according to browser compatibility data it supports the CSS feature used, named pages).
 - Printed page numbers with several editors on one web page: Chrome and Edge number each editor's pages on their own. Other browsers and `printOnly: false` count the whole print job (printed numbers have not been checked in Safari or Firefox). In the several-editor case the total is the page count on screen, so a table row taller than a page, which prints on an extra sheet, can show a number above the total.
-- Font sizes of 150 pt and above (the API allows 400 pt) can put a page break in the wrong place.
+- A single line of text taller than the space between the page margins (for example 400 pt text on A5) runs past the bottom margin.
 - Printing outputs only the editor's pages (`printOnly`, on by default); this needs the CSS selector `:has()` (Chrome 105, Safari 15.4, Firefox 121+), older browsers print the whole web page.
 - Printed page counts match the screen in the automated test (headless Chromium) and in one real Print to PDF on macOS. Check a print of your own documents in your target browsers;
   page breaks also depend on the fonts of the machine, see [docs/FONTS.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/FONTS.md).

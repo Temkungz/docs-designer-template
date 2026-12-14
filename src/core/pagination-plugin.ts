@@ -76,7 +76,9 @@ function widgetFor(b: ResolvedBreak): Decoration {
       el.style.height = `${b.spacer}px`
       return el
     },
-    { side: -1, key, ignoreSelection: true },
+    // No marks around the widget: inside a large font-size span, the span's own line height would make the spacer's line taller than
+    // the spacer and push the rest of the paragraph down.
+    { side: -1, key, ignoreSelection: true, marks: [] },
   )
 }
 
@@ -218,7 +220,8 @@ export const Pagination = Extension.create<PaginationOptions>({
                 const corrected = resolved.map((b, i) => {
                   const el = els[i] as HTMLElement
                   // how far this page starts from its page top now; `cum` is what the spacers above are about to gain
-                  const off = (i + 1) * metrics.pitch - (el.getBoundingClientRect().bottom - originNow) / scale
+                  // by its page number, not its place in the list: a block taller than a page leaves pages without a break
+                  const off = b.page * metrics.pitch - (el.getBoundingClientRect().bottom - originNow) / scale
                   if (Math.abs(off) > 0.2) changed = true
                   const spacer = quarterPx(b.spacer + off - cum)
                   cum += spacer - b.spacer

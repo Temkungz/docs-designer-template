@@ -1,6 +1,6 @@
 // Thai input sequence check (WTT 2.0) with real keyboard input and a real paste event. Run: node tests/browser/thai-input.spec.mjs
 import assert from 'node:assert/strict'
-import { launch, newPage } from './_shared/harness.mjs'
+import { launch, newPage, waitForFocus } from './_shared/harness.mjs'
 
 const KO = 'ก'
 const THO = '้'
@@ -30,7 +30,7 @@ const mount = (opts = {}, text = '') =>
       window.ed.tiptap.commands.focus('end')
     },
     { opts, text },
-  ).then(() => page.waitForTimeout(60))
+  ).then(() => waitForFocus(page)).then(() => page.waitForTimeout(60))
 const text = () => page.evaluate(() => window.ed.tiptap.getText())
 // Firefox ignores the clipboardData option of the ClipboardEvent constructor (the event keeps an empty one), so the data is attached as a property instead.
 const pasteText = (value) =>

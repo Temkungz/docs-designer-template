@@ -1,6 +1,6 @@
 // Editing behaviour with real keyboard input, tables, lists, headings. Run: node tests/browser/editing.spec.mjs
 import assert from 'node:assert/strict'
-import { launch, newPage, makeDoc, thaiParagraph, pageInvariant } from './_shared/harness.mjs'
+import { launch, newPage, makeDoc, thaiParagraph, pageInvariant, waitForFocus } from './_shared/harness.mjs'
 
 const browser = await launch()
 const { page, errors } = await newPage(browser)
@@ -29,6 +29,7 @@ const invariant = () => page.evaluate(pageInvariant)
 await check('typing Thai at the end of a long document keeps the page invariant', async () => {
   await mount(makeDoc(Array.from({ length: 8 }, (_, i) => thaiParagraph(i, 80))))
   await page.evaluate(() => window.ed.focus())
+  await waitForFocus(page)
   await page.keyboard.press('Control+End')
   await page.keyboard.type('\u0e40\u0e1e\u0e34\u0e48\u0e21\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u0e43\u0e2b\u0e21\u0e48\u0e17\u0e49\u0e32\u0e22\u0e40\u0e2d\u0e01\u0e2a\u0e32\u0e23\u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e17\u0e14\u0e2a\u0e2d\u0e1a\u0e01\u0e32\u0e23\u0e1e\u0e34\u0e21\u0e1e\u0e4c\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22 ', { delay: 5 })
   await page.keyboard.press('Enter')
@@ -46,6 +47,7 @@ await check('typing in the middle of a paragraph that straddles a page break', a
   await page.evaluate(() => {
     window.ed.tiptap.commands.focus('start')
   })
+  await waitForFocus(page)
   const pagesBefore = await page.evaluate(() => window.ed.getPageCount())
   for (let k = 0; k < 4; k++) {
     await page.keyboard.type('\u0e1e\u0e34\u0e21\u0e1e\u0e4c\u0e41\u0e17\u0e23\u0e01\u0e01\u0e25\u0e32\u0e07\u0e22\u0e48\u0e2d\u0e2b\u0e19\u0e49\u0e32 ' + '\u0e17\u0e14\u0e2a\u0e2d\u0e1a '.repeat(30), { delay: 0 })
@@ -63,8 +65,7 @@ await check('undo/redo work across pagination and restore the exact document', a
   await mount(doc)
   const before = JSON.stringify(await page.evaluate(() => window.ed.getValue().content))
   await page.evaluate(() => window.ed.focus())
-  // wait until the editing surface really owns the focus; typing right after focus() can lose the first keys under CPU load
-  await page.waitForFunction(() => !!document.activeElement && !!document.activeElement.closest('.ProseMirror'))
+  await waitForFocus(page)
   await page.keyboard.press('Control+End')
   await page.keyboard.type('\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u0e17\u0e35\u0e48\u0e08\u0e30\u0e16\u0e39\u0e01\u0e22\u0e01\u0e40\u0e25\u0e34\u0e01', { delay: 0 })
   await settle()

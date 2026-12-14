@@ -7,7 +7,7 @@
 // The two forced passes make every key mapping testable on any machine; the CI matrix (ubuntu / windows / macos) adds the real ones.
 // The keys are pressed inside the page, so a key the browser keeps for itself (Ctrl+Shift+J in Chrome opens the developer tools) is not seen here.
 import assert from 'node:assert/strict'
-import { bundleLibrary, launch } from './_shared/harness.mjs'
+import { bundleLibrary, launch, waitForFocus } from './_shared/harness.mjs'
 import { makeChecker } from './_shared/bundles.mjs'
 
 const code = await bundleLibrary()
@@ -62,6 +62,7 @@ async function mount(page, blocks, selection = 'all') {
     if (selection === 'all') window.ed.tiptap.commands.selectAll()
     else window.ed.tiptap.commands.setTextSelection({ from: 1, to: window.ed.tiptap.state.doc.content.size - 1 })
   }, [blocks ?? null, selection])
+  await waitForFocus(page)
   await settle(page)
 }
 

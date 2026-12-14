@@ -337,6 +337,24 @@ await knownDefect('table row taller than a page: every text line stays inside th
   assert.equal(r.overflow, 0, `${r.overflow} text lines overflow into the page bottom margin / gap`)
 })
 
+await check('the pages after a block taller than a page (table row, very large line) still start on their page tops', async () => {
+  const doc = tallDoc()
+  doc.content.content.push(...longDoc(20, 80).content.content)
+  await mount(doc)
+  assert.deepEqual((await invariantTol()).bad, [], 'after a tall table row')
+  const big = longDoc(8, 120)
+  big.content.content.splice(1, 0, { type: 'paragraph', content: [{ type: 'text', text: 'a', marks: [{ type: 'textStyle', attrs: { fontSize: 400 } }] }] })
+  await mount({ ...big, layout: { ...big.layout, size: 'A5', lineHeight: 2 } })
+  assert.deepEqual((await invariantTol()).bad, [], 'after a 400pt line on A5')
+})
+
+await knownDefect('a single line taller than the page stays inside the margins', async () => {
+  const doc = makeDoc([])
+  doc.content.content = [{ type: 'paragraph', content: [{ type: 'text', text: 'a', marks: [{ type: 'textStyle', attrs: { fontSize: 400 } }] }] }]
+  await mount({ ...doc, layout: { ...doc.layout, size: 'A5', lineHeight: 2 } })
+  assert.equal((await invariantTol()).overflow, 0, 'the line runs past the bottom margin')
+})
+
 // ---------- printing ----------
 const pdfPages = (buf) => (buf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length
 function pdfPageTexts(pdf) {

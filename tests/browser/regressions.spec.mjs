@@ -1,6 +1,6 @@
 // Regressions found by the M5 review that need a real browser. Run: node tests/browser/regressions.spec.mjs
 import assert from 'node:assert/strict'
-import { launch, makeDoc, thaiParagraph, pageInvariant } from './_shared/harness.mjs'
+import { launch, makeDoc, thaiParagraph, pageInvariant, waitForFocus } from './_shared/harness.mjs'
 import { bundleStandalone, openBlankPage } from './_shared/bundles.mjs'
 
 const browser = await launch()
@@ -51,6 +51,7 @@ await check('setValue is not undoable in the real browser either (Ctrl+Z keeps t
     })
     window.ed.focus()
   })
+  await waitForFocus(page)
   await page.keyboard.press('Control+z')
   await settle()
   assert.match(JSON.stringify(await page.evaluate(() => window.ed.getValue())), /loaded text/)

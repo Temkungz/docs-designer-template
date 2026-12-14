@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { launch, root, makeDoc } from './_shared/harness.mjs'
+import { launch, root, makeDoc, waitForFocus } from './_shared/harness.mjs'
 import { bundleStandalone, openBlankPage, makeChecker } from './_shared/bundles.mjs'
 import { startServer } from '../../demo/html/serve.mjs'
 
@@ -458,6 +458,7 @@ await check('resting the pointer on a ruler marker in the demo shows its name', 
 
 await check('keyboard way out: Escape then Tab leaves the editor of the demo; a plain Tab inserts a tab', async () => {
   await page.evaluate(() => document.getElementById('editor').editor.tiptap.commands.focus('end'))
+  await waitForFocus(page)
   await settle()
   const before = await page.evaluate(() => JSON.stringify(document.getElementById('editor').getValue()).split('tabStop').length)
   await page.keyboard.press('Tab')

@@ -7,11 +7,32 @@ const q = await createQa('undo-layout')
 const { page, check, knownDefect, settle, mount, invariantTol: invariant, focusEditor } = q
 
 const content = () => page.evaluate(() => JSON.stringify(window.ed.getValue().content))
+/** Waits until the page spacers have stayed the same for three frames (at most 2 s); false = the layout was still moving. */
+const steady = () =>
+  page.evaluate(
+    () =>
+      new Promise((done) => {
+        const read = () => [...document.querySelectorAll('.ddt-pagebreak')].map((e) => `${e.style.height}@${Math.round(e.getBoundingClientRect().bottom)}`).join()
+        const t0 = performance.now()
+        let last = read()
+        let same = 0
+        const tick = () => {
+          const now = read()
+          same = now === last ? same + 1 : 0
+          last = now
+          if (same >= 3) done(true)
+          else if (performance.now() - t0 > 2000) done(false)
+          else requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }),
+  )
 const assertInv = async (label) => {
   await settle()
+  const still = await steady()
   const r = await invariant()
   assert.deepEqual(r.bad, [], `${label}: bad breaks ${JSON.stringify(r.bad.slice(0, 3))}`)
-  assert.equal(r.overflow, 0, `${label}: overflow, worst line ${r.worst.toFixed(1)} px past its page`)
+  assert.equal(r.overflow, 0, `${label}: overflow, worst line ${r.worst.toFixed(1)} px past its page; layout ${still ? 'had settled' : 'was still moving after 2 s'}; ${JSON.stringify(r.worstLine)}`)
   assert.equal(r.spacers, r.pages - 1, `${label}: spacers ${r.spacers} vs pages ${r.pages}`)
   return r
 }
@@ -189,7 +210,7 @@ await check('font-size changes over the whole doc (8,11,16,28,48,72pt) keep the 
   await assertInv('mixed sizes')
 })
 
-await knownDefect('font sizes >= 150pt (API allows up to 400pt) paginate correctly (line taller than the spacer: strut of the in-paragraph spacer line pushes the page top down)', async () => {
+await check('font sizes >= 150pt (API allows up to 400pt) paginate correctly, also where the page break is inside the large text', async () => {
   const fails = []
   for (const size of [150, 250, 400]) {
     const doc = longDoc(5, 40)
@@ -200,6 +221,29 @@ await knownDefect('font sizes >= 150pt (API allows up to 400pt) paginate correct
     if (r.bad.length || r.overflow) fails.push(`${size}pt: ${r.bad.length} misplaced breaks (max |d| ${Math.round(Math.max(0, ...r.bad.map((b) => Math.abs(b.d))))}px), ${r.overflow} lines overflow the bottom margin, pages=${r.pages}`)
   }
   assert.equal(fails.length, 0, fails.join('\n'))
+})
+
+await check('typing right after a page break inside large text keeps the size (the spacer splits the size span in the DOM)', async () => {
+  for (const [size, words] of [[48, 500], [250, 60]]) {
+    const text = Array.from({ length: words }, (_, i) => `word${i}`).join(' ')
+    await mount({ ...latinDoc(1, 2), content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text, marks: [{ type: 'textStyle', attrs: { fontSize: size } }] }] }] } })
+    await settle()
+    await focusEditor()
+    await page.evaluate(() => {
+      const wrap = document.querySelector('.ddt-pb-line')
+      const at = [...wrap.parentNode.childNodes].indexOf(wrap)
+      window.ed.tiptap.commands.setTextSelection(window.ed.tiptap.view.posAtDOM(wrap.parentNode, at))
+    })
+    await page.keyboard.type('abc \u0e01\u0e49\u0e32 ', { delay: 20 })
+    await settle()
+    const sizes = await page.evaluate(() => {
+      const out = []
+      window.ed.tiptap.state.doc.firstChild.forEach((n) => out.push(n.marks.map((m) => m.attrs.fontSize).join()))
+      return out
+    })
+    assert.deepEqual(sizes, [String(size)], `${size}pt: typed text lost the size`)
+    await assertInv(`typed at a break inside ${size}pt`)
+  }
 })
 
 await check('typing while a size is set at a page end: new text takes the size, layout stays valid', async () => {

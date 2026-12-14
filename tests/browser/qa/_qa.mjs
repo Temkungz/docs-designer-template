@@ -58,10 +58,11 @@ export async function createQa(title, pageOpts) {
       const m = ed.getLayout().marginsMm
       const originTop = pm.getBoundingClientRect().top + px(m.top)
       const sp = [...pm.querySelectorAll('.ddt-pagebreak')]
-      const bad = sp.map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (i + 1) * pitch })).filter((x) => Math.abs(x.d) > 1.5)
+      const bad = sp.map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (Number(s.dataset.ddtPage) || i + 1) * pitch })).filter((x) => Math.abs(x.d) > 1.5)
       const contentH = px(sheetMm - m.top - m.bottom)
       let overflow = 0
       let worst = 0
+      let worstLine = null
       const walker = document.createTreeWalker(pm, NodeFilter.SHOW_TEXT)
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         if (n.parentElement?.closest('.ddt-pagebreak, .ddt-pb-line')) continue
@@ -74,11 +75,14 @@ export async function createQa(title, pageOpts) {
           const y = r.bottom - originTop - Math.max(0, (r.height - lineH) / 2) // as in pageInvariant: tall-font glyph boxes
           const p = Math.floor(((r.top + r.bottom) / 2 - originTop) / pitch)
           const over = y - (p * pitch + contentH)
-          worst = Math.max(worst, over)
+          if (over > worst) {
+            worst = over
+            worstLine = { page: p + 1, top: +(r.top - originTop - p * pitch).toFixed(1), height: +r.height.toFixed(1), content: +contentH.toFixed(1), fontPx: fs, text: n.textContent.slice(0, 30) }
+          }
           if (over > 2 + 0.12 * fs) overflow++
         }
       }
-      return { pages: ed.getPageCount(), spacers: sp.length, bad, overflow, worst }
+      return { pages: ed.getPageCount(), spacers: sp.length, bad, overflow, worst, worstLine }
     })
   const caret = () =>
     page.evaluate(async () => {
