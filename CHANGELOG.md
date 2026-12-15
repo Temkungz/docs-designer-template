@@ -11,6 +11,14 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.3 - 2026-12-15
+
+CI run 9 of version 0.17.2 passed on every system and browser; the docs now say so (patch, docs only).
+
+### Changed
+
+- Docs: the README "Browser support" table and the paragraph under it show the ninth CI run (0.17.2): all 11 jobs passed, including Firefox on Linux, macOS and Windows. In the first attempt GitHub found no macOS machine for the Firefox job ("The job was not acquired by Runner of type hosted even after multiple attempts"), so it never started; it was run again and passed. The row for Firefox no longer says "Windows: not passing yet".
+
 ## 0.17.2 - 2026-12-15
 
 Home and End work again in Firefox next to a page break, and a line that a page break pushes past its page moves to the next one (patch).
