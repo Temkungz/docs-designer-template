@@ -11,6 +11,15 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.4 - 2026-12-15
+
+Three documents no longer say things that stopped being true (patch, docs only).
+
+### Changed
+
+- Docs: `docs/FEATURES.md` now matches version 0.17.4. The page break row and the "Tables" section say that a table row taller than one page is split over pages since 0.17.0, and name what is still not split (rows tied by a merged cell, a table inside a cell) and that the header row is not repeated.
+- Docs: in `docs/journal/M5-review-and-hardening.md`, the "Limits that remain" table no longer says that only Chromium was tested, that paper is A4 only, or that a hidden character appears in the printed PDF (these changed in 0.2.12, 0.15.0 and 0.2.19). Each row now says what is true today.
+
 ## 0.17.3 - 2026-12-15
 
 CI run 9 of version 0.17.2 passed on every system and browser; the docs now say so (patch, docs only).

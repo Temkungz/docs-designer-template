@@ -40,9 +40,9 @@ and fixed a statement that overpromised "unknown data is never lost" (in fact un
 | --- | --- | --- |
 | A table row taller than one page | Split over pages since 0.17.0. Still not split: rows tied by a merged cell, a table inside a cell, one picture or line taller than the page | Word splits merged rows too; we do not (not needed yet) |
 | Very large text (>= 150pt; the API allows up to 400pt) | The spacer position can be wrong | Fixed in 0.16.5; only a single line taller than the space between the margins still runs past it |
-| The hidden character U+200B | Appears in the printed PDF and in the `getSelection()` string at a mid-paragraph page break | Copy/paste through the editor's clipboard is clean (tested) |
-| Only Chromium was tested | Firefox/Safari are untested | This environment could not download other browsers |
-| Paper is A4 only | `setLayout({size:'Letter'})` is forced back to A4 | Intentional for now |
+| The hidden character U+200B | Removed in 0.2.19: the page break no longer holds a hidden character | The printed PDF, the `getSelection()` string and copy/paste are clean |
+| Browsers | When M5 was written only Chromium was tested. Since 0.2.12 the browser specs also run in Firefox and WebKit on a Mac, and since 0.2.21 CI runs them on Linux, Windows and macOS (run 9, version 0.17.2: all 11 jobs passed) | A real Windows machine and real phones have not been tried by hand |
+| Paper size | A4 only when M5 was written. A5, A3, Letter, Legal and a custom size, portrait or landscape, since 0.15.0 | One size for the whole document; printing other sizes is checked in Chromium only |
 | Performance of a 300-page document | Typing one character takes about 250 ms | Documents of 12-90 pages take 10-80 ms, measured with `npm run test:perf` |
 | Fonts | No font is shipped with the library | The page count depends on the fonts of the machine, see `docs/FONTS.md` |
 | IME (input methods with a candidate box) | Simulated with CDP and passing, but not tried with a real IME on a real person's machine | Try on macOS/Windows before relying on it |

@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-13 16:30 (Asia/Bangkok) - matches version 0.16.0_
+_Last edited: 2026-12-15 12:36 (Asia/Bangkok) - matches version 0.17.4_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -18,7 +18,7 @@ How to read the tables:
 | --- | --- | --- | --- | --- | --- |
 | Paper size: A4 (default), A5, A3, Letter, Legal or custom, portrait or landscape (`layout.size`, `orientation`, `widthMm`, `heightMm`) | ours | yes (page with two arrows) | `setLayout()`, `layout` attribute / prop; `pageSizes` toolbar option for your own list | yes (the button, a sample paragraph, a "Try it" line) | unit + browser |
 | Page, margins, line height (`layout`) | ours | margins and line spacing menus | `setLayout()`, `layout` attribute; the `layoutchange` event fires only when the layout really changes | yes | unit + browser |
-| Automatic page breaks (headings kept whole and with the next line, table rows move as a unit, breaks inside long paragraphs) | ours | - | automatic | yes | unit + browser |
+| Automatic page breaks (headings kept whole and with the next line, a table row taller than one page is split over pages, rows tied by a merged cell move as a unit, breaks inside long paragraphs) | ours | - | automatic | yes | unit + browser |
 | Prevent single lines at page breaks (widow / orphan control, on by default) | ours | in the line spacing menu | `setLayout({ widowControl: false })` to switch it off, `layout` attribute / prop | yes (the menu, and a "Try it" line) | unit + browser |
 | Page numbers `n / N` (off by default; on / off at run time) | ours | yes (page with a number; follows the `show-page-numbers` attribute both ways) | `showPageNumbers` option / `show-page-numbers` attribute, `setShowPageNumbers()` | yes (switched on, with the button) | unit + browser |
 | Print only the editor's pages, on the document's paper size (Ctrl/Cmd+P). Several editors on one web page each start on a new sheet; their own paper size, margins and page numbers apply in Chrome and Edge, not in Safari (see README, Known limits) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
@@ -131,7 +131,7 @@ el.toolbarOptions = {
 }
 ```
 
-Known limit: a table row taller than one page cannot be split, and neither can rows tied together by a merged cell (see "Known limits" in the README).
+Page breaks and tables: a table row taller than one page is split over pages since 0.17.0 (the lines that close and open the row are drawn at the page edge, and a header row never stays alone at the bottom of a page). Known limits: rows tied together by a merged cell that spans rows are not split, a table inside a cell is not split, and the header row is not repeated on the following pages (see "Known limits" in the README).
 
 ## Not included
 
