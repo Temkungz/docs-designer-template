@@ -16,12 +16,17 @@ export interface SplitRow {
   /** Index of the row in `units`. */
   unitIndex: number
   tablePos: number
+  /** The row, or the first row of a group of rows tied together by merged cells. */
   rowPos: number
+  /** Every row of the unit (one entry unless the unit is a group of rows tied by merged cells). */
+  rowPositions: number[]
 }
 
 export interface Measured {
   units: LayoutUnit[]
   splitRows: SplitRow[]
+  /** After this, rows that were not measured cell by cell yet stay as they are (the document has changed since it was measured). */
+  seal(): void
   /** Resolve the document position (and spacer kind) for the break before unit `index`, or before `cellUnit` of its cell `cell`. */
   target(index: number, cell?: number, cellUnit?: number): BreakTarget | null
 }
@@ -110,6 +115,7 @@ export function measureDocument(view: EditorView, originY: number, scale: number
   const main: Flow = { units: [], refs: [] }
   const cellFlows = new Map<number, Flow[]>()
   const splitRows: SplitRow[] = []
+  let sealed = false
 
   interface Anc {
     node: PMNode
@@ -172,7 +178,13 @@ export function measureDocument(view: EditorView, originY: number, scale: number
       // spacer row inside the cell (the rows below shift one column left). Such rows form ONE unit, so the break
       // can only come before a row that no cell above reaches into.
       let pending: number[] = []
-      const groups: { pos: number; node: PMNode; el: HTMLElement; top: number; bottom: number; rows: number }[] = []
+      interface Member {
+        pos: number
+        node: PMNode
+        top: number
+        bottom: number
+      }
+      const groups: { pos: number; node: PMNode; el: HTMLElement; top: number; bottom: number; rows: number; members: Member[] }[] = []
       node.forEach((row, offset) => {
         const rowPos = pos + 1 + offset
         const el = view.nodeDOM(rowPos) as HTMLElement | null
@@ -190,10 +202,12 @@ export function measureDocument(view: EditorView, originY: number, scale: number
         })
         pending = next
         const last = groups[groups.length - 1]
+        const member = { pos: rowPos, node: row, top: r.top, bottom: r.bottom }
         if (covered && last) {
           last.bottom = r.bottom
           last.rows++
-        } else groups.push({ pos: rowPos, node: row, el, top: r.top, bottom: r.bottom, rows: 1 })
+          last.members.push(member)
+        } else groups.push({ pos: rowPos, node: row, el, top: r.top, bottom: r.bottom, rows: 1, members: [member] })
       })
       // The header rows at the top of a table stay with the first row under them (as long as the table has one).
       let headerRows = 0
@@ -206,8 +220,19 @@ export function measureDocument(view: EditorView, originY: number, scale: number
           { blockPos: g.pos, node: g.node, el: g.el, kind: 'row', lineTops: [g.top], lineBottoms: [g.bottom], columns: countColumns(g.node) },
           index < headerRows && !tall,
         )
-        // Only a row on its own is split: rows tied by a merged cell push each other down, so their cells are not independent.
-        if (tall && g.rows === 1) splitRow(flow.units.length - 1, pos, g.pos, g.node)
+        // Every row, or group of rows tied by a merged cell, can be cut where a page ends: its cells run over the pages on their own.
+        // (The pagination moves the whole row to the next page when no cell can get a line onto this one.) The cells are measured only
+        // when the row reaches the end of a page, which is where it matters.
+        const unitIndex = flow.units.length - 1
+        const unit = flow.units[unitIndex] as LayoutUnit
+        if (tall) splitRow(unitIndex, pos, g.members)
+        else {
+          unit.load = () => {
+            if (sealed) return
+            unit.load = undefined
+            splitRow(unitIndex, pos, g.members)
+          }
+        }
       })
       return
     }
@@ -226,24 +251,45 @@ export function measureDocument(view: EditorView, originY: number, scale: number
     return header
   }
 
-  function splitRow(unitIndex: number, tablePos: number, rowPos: number, row: PMNode): void {
+  function splitRow(unitIndex: number, tablePos: number, members: { pos: number; node: PMNode; top: number; bottom: number }[]): void {
     const flows: Flow[] = []
+    const spans: { from: number; to: number }[] = []
     let inset = 0
-    row.forEach((cell, cellOffset) => {
-      const cellPos = rowPos + 1 + cellOffset
-      const flow: Flow = { units: [], refs: [] }
-      flows.push(flow)
-      const el = view.nodeDOM(cellPos) as HTMLElement | null
-      if (!el || !(el instanceof HTMLElement) || isBlank(cell)) return
-      inset = Math.max(inset, cellInset(el))
-      // No ancestors: a break position never climbs out of the cell.
-      cell.forEach((child, offset) => visit(flow, child, cellPos + 1 + offset, []))
+    members.forEach((member, rowIndex) => {
+      member.node.forEach((cell, cellOffset) => {
+        const cellPos = member.pos + 1 + cellOffset
+        const flow: Flow = { units: [], refs: [] }
+        flows.push(flow)
+        // a merged cell covers the rows below it, as far as the group goes
+        const covered = Math.max(1, Math.min(members.length - rowIndex, (cell.attrs.rowspan as number | undefined) ?? 1))
+        spans.push({ from: rowIndex, to: rowIndex + covered - 1 })
+        const el = view.nodeDOM(cellPos) as HTMLElement | null
+        if (!el || !(el instanceof HTMLElement) || isBlank(cell)) return
+        inset = Math.max(inset, cellInset(el))
+        // No ancestors: a break position never climbs out of the cell.
+        cell.forEach((child, offset) => visit(flow, child, cellPos + 1 + offset, []))
+      })
     })
     const unit = main.units[unitIndex] as LayoutUnit
     unit.cells = flows.map((f) => f.units)
     unit.cellInset = inset
+    if (members.length > 1) {
+      unit.rows = members.map((m) => ({ top: (m.top - originY) / scale, bottom: (m.bottom - originY) / scale }))
+      unit.cellRows = spans
+    }
+    // how far the tallest cell of each row ends above the row's bottom: the padding and border as the browser really lays them out
+    const tails: number[] = members.map((m, r) => {
+      const rowBottom = (m.bottom - originY) / scale
+      let tail = Infinity
+      flows.forEach((f, cell) => {
+        const last = f.units[f.units.length - 1]
+        if (last && (spans[cell] as { to: number }).to === r) tail = Math.min(tail, rowBottom - last.bottom)
+      })
+      return Number.isFinite(tail) && tail >= 0 ? tail : inset
+    })
+    unit.cellTails = tails
     cellFlows.set(unitIndex, flows)
-    splitRows.push({ unitIndex, tablePos, rowPos })
+    splitRows.push({ unitIndex, tablePos, rowPos: (members[0] as { pos: number }).pos, rowPositions: members.map((m) => m.pos) })
   }
 
   view.state.doc.forEach((node, offset) => visit(main, node, offset, []))
@@ -260,6 +306,9 @@ export function measureDocument(view: EditorView, originY: number, scale: number
   return {
     units: main.units,
     splitRows,
+    seal: () => {
+      sealed = true
+    },
     target(index: number, cell?: number, cellUnit?: number): BreakTarget | null {
       const ui = cell === undefined ? main.refs[index] : cellFlows.get(index)?.[cell]?.refs[cellUnit as number]
       if (!ui) return null

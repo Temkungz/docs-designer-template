@@ -17,6 +17,8 @@ interface ResolvedBreak {
   flow: string
   /** How far below the page top a break inside a cell ends: the cell's padding and border. */
   inset: number
+  /** In a group of rows tied by merged cells: the row the cell starts in. Breaks of a lower row depend on the rows above it. */
+  row?: number
 }
 
 /** Attributes for a table with a split row (hides its borders between the pages, marks it for printing) and for that row. */
@@ -110,8 +112,70 @@ function widgetFor(b: ResolvedBreak): Decoration {
 }
 
 function buildDeco(doc: Parameters<typeof DecorationSet.create>[0], breaks: ResolvedBreak[], marks: SplitMark[] = []): DecorationSet {
-  if (!breaks.length) return DecorationSet.empty
+  if (!breaks.length && !marks.length) return DecorationSet.empty
   return DecorationSet.create(doc, [...breaks.map(widgetFor), ...marks.map((m) => Decoration.node(m.from, m.to, m.attrs))])
+}
+
+/**
+ * The rows of a split group of rows tied by merged cells keep the height the page breaks were computed for. Left to the browser, a tall
+ * merged cell would hand its extra height to every row it covers, and a cell in a lower row would no longer be where its breaks are.
+ */
+function pinRows(
+  doc: Parameters<typeof DecorationSet.create>[0],
+  rows: readonly SplitRow[],
+  groups: readonly { unitIndex: number; heights: number[] }[],
+  cutUnits: ReadonlySet<number>,
+): SplitMark[] {
+  const marks: SplitMark[] = []
+  for (const g of groups) {
+    // a group that no page break runs through is laid out by the browser as it is
+    if (!cutUnits.has(g.unitIndex)) continue
+    const row = rows.find((r) => r.unitIndex === g.unitIndex)
+    if (!row) continue
+    row.rowPositions.forEach((pos, i) => {
+      const node = doc.nodeAt(pos)
+      const height = g.heights[i]
+      if (node && height !== undefined) marks.push({ from: pos, to: pos + node.nodeSize, attrs: { 'data-ddt-pin': '', style: `height:${Math.ceil(height * 4) / 4}px` } })
+    })
+  }
+  return marks
+}
+
+/**
+ * The heights of a group are worked out from line rectangles, which count a little more than the last row needs (the half border of
+ * the collapsed lines, rounding). Trims the pin of the last row of each group to what its cells need, so the table ends where its
+ * last line does and what follows it is not pushed down. Returns true when a pin changed.
+ */
+function trimPins(view: EditorView, rows: readonly SplitRow[], pins: SplitMark[], scale: number): boolean {
+  let changed = false
+  for (const group of rows) {
+    const n = group.rowPositions.length
+    const lastPos = group.rowPositions[n - 1]
+    if (n < 2 || lastPos === undefined) continue
+    const pin = pins.find((m) => m.from === lastPos)
+    const lastRow = view.nodeDOM(lastPos)
+    if (!pin || !(lastRow instanceof HTMLElement)) continue
+    const pinned = parseFloat(String(pin.attrs?.style ?? '').replace('height:', ''))
+    let needed = 0
+    group.rowPositions.forEach((pos, i) => {
+      const tr = view.nodeDOM(pos)
+      if (!(tr instanceof HTMLElement)) return
+      for (const cell of Array.from(tr.children) as HTMLElement[]) {
+        // the cells that end in the last row: those of that row and the merged cells that reach it
+        if (i + Math.max(1, (cell as HTMLTableCellElement).rowSpan || 1) - 1 < n - 1) continue
+        const content = Array.from(cell.children).filter((c) => !c.classList.contains('ddt-pagebreak')).pop()
+        if (!content) continue
+        const style = getComputedStyle(cell)
+        const bottom = content.getBoundingClientRect().bottom + (parseFloat(style.paddingBottom) + parseFloat(style.borderBottomWidth) / 2) * scale
+        needed = Math.max(needed, (bottom - lastRow.getBoundingClientRect().top) / scale)
+      }
+    })
+    if (needed > 0 && Number.isFinite(pinned) && pinned > needed + 0.3) {
+      pin.attrs = { ...pin.attrs, style: `height:${Math.ceil(needed * 4) / 4}px` }
+      changed = true
+    }
+  }
+  return changed
 }
 
 /**
@@ -130,14 +194,16 @@ function cutSplitRows(
   const marks: SplitMark[] = []
   if (!rows.length) return { marks, cuts }
   const domRect = view.dom.getBoundingClientRect()
-  for (const { tablePos, rowPos } of rows) {
+  for (const { tablePos, rowPos, rowPositions } of rows) {
     const row = view.nodeDOM(rowPos) as HTMLElement | null
+    // the last row of a group of rows tied by merged cells ends the box
+    const lastRow = (view.nodeDOM(rowPositions[rowPositions.length - 1] ?? rowPos) as HTMLElement | null) ?? row
     const table = view.nodeDOM(tablePos) as HTMLElement | null
-    if (!(row instanceof HTMLElement) || !(table instanceof HTMLElement)) continue
+    if (!(row instanceof HTMLElement) || !(lastRow instanceof HTMLElement) || !(table instanceof HTMLElement)) continue
     const rowRect = row.getBoundingClientRect()
     const tableRect = table.getBoundingClientRect()
     const top = (rowRect.top - originY) / scale
-    const bottom = (rowRect.bottom - originY) / scale
+    const bottom = (lastRow.getBoundingClientRect().bottom - originY) / scale
     const tableTop = (tableRect.top - originY) / scale
     const cell = row.querySelector('td,th')
     const style = cell ? view.dom.ownerDocument.defaultView?.getComputedStyle(cell) : null
@@ -145,15 +211,18 @@ function cutSplitRows(
     const left = (tableRect.left - domRect.left) / scale
     const width = tableRect.width / scale
     const zero = (originY - domRect.top) / scale
+    let cutHere = false
     for (let page = Math.max(0, Math.floor(top / metrics.pitch)); (page + 1) * metrics.pitch < bottom; page++) {
       const end = page * metrics.pitch + metrics.contentHeight
       const next = (page + 1) * metrics.pitch
       if (end <= top) continue
+      cutHere = true
       const list = bands.get(tablePos) ?? []
       list.push([end - tableTop, next - tableTop])
       bands.set(tablePos, list)
       cuts.push({ left, width, border, top: zero + end - 1 }, { left, width, border, top: zero + next })
     }
+    if (!cutHere) continue
     const node = view.state.doc.nodeAt(rowPos)
     if (node) marks.push({ from: rowPos, to: rowPos + node.nodeSize, attrs: { 'data-ddt-split-row': '' } })
   }
@@ -279,6 +348,7 @@ export const Pagination = Extension.create<PaginationOptions>({
             // that line then runs past the page. Such a line is marked as one that does not fit, and the breaks are computed again.
             const originY = (): number => view.dom.getBoundingClientRect().top + padTop * scale
             let resolved: ResolvedBreak[] = []
+            let pins: SplitMark[]
             let pageCount: number
             for (let round = 0; ; round++) {
               const result = computePageBreaks(
@@ -286,7 +356,10 @@ export const Pagination = Extension.create<PaginationOptions>({
                 { contentHeight: metrics.contentHeight, pitch: metrics.pitch },
                 { widowControl: options.widowControl() },
               )
+              // rows are measured cell by cell while the pages are worked out: they have to be measured before any break is drawn
+              measured.seal()
               resolved = []
+              pins = pinRows(view.state.doc, measured.splitRows, result.groups, new Set(result.breaks.filter((b) => b.cell !== undefined).map((b) => b.unitIndex)))
               // the line just above each break that sits inside a paragraph
               const above: (LayoutUnit | undefined)[] = []
               // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next one of its flow
@@ -301,27 +374,34 @@ export const Pagination = Extension.create<PaginationOptions>({
                 c.written += spacer
                 carry.set(flow, c)
                 const inset = b.cell === undefined ? 0 : (measured.units[b.unitIndex]?.cellInset ?? 0)
-                resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset })
+                resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset, row: b.row })
                 const units = b.cell === undefined ? measured.units : measured.units[b.unitIndex]?.cells?.[b.cell]
                 above.push(t.kind === 'line' ? units?.[(b.cellUnit ?? b.unitIndex) - 1] : undefined)
               }
               if (resolved.length || round > 0 || (st && st.breaks.length)) {
-                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
+                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
               }
               // Closed-loop correction: line positions are estimated from text rects, so measure where the
               // spacers really ended up and nudge each height so every page starts exactly on its page top.
               // A change inside a split row can change the row's height, so what follows such a row is measured again.
-              for (let pass = 0; pass < 8 && resolved.length; pass++) {
+              // A cell break in a row below another one waits until the row above is in place, so every split row can take a pass of its own.
+              const passes = 8 + Math.min(120, new Set(resolved.filter((b) => b.flow).map((b) => b.unit)).size)
+              for (let pass = 0; pass < passes && resolved.length; pass++) {
+                if (trimPins(view, measured.splitRows, pins, scale)) {
+                  view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
+                }
                 const originNow = originY()
                 const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
                 if (els.length !== resolved.length) break
                 // `carry` of a flow: what its spacers above are about to gain; a cell starts with what the document gains above its row
                 const cum = new Map<string, number>()
                 let movedRow: number | undefined
+                let movedFrom = 0
                 let again = false
                 let changed = false
                 const corrected = resolved.map((b, i) => {
-                  if (movedRow !== undefined && b.unit !== movedRow) {
+                  // the cells of a lower row start where the rows above end: they wait until that row is in place
+                  if (movedRow !== undefined && (b.unit !== movedRow || (b.row ?? 0) > movedFrom)) {
                     again = true
                     return b
                   }
@@ -334,13 +414,16 @@ export const Pagination = Extension.create<PaginationOptions>({
                   cum.set(b.flow, carried + spacer - b.spacer)
                   if (Math.abs(off) > 0.2) {
                     changed = true
-                    if (b.flow) movedRow = b.unit
+                    if (b.flow && (movedRow === undefined || (b.row ?? 0) < movedFrom)) {
+                      movedRow = b.unit
+                      movedFrom = b.row ?? 0
+                    }
                   }
                   return { ...b, spacer }
                 })
                 if (!changed) break
                 resolved = corrected
-                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved }).setMeta('addToHistory', false))
+                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
                 if (!again) break
               }
               pageCount = result.pageCount
@@ -363,7 +446,7 @@ export const Pagination = Extension.create<PaginationOptions>({
             }
             const { marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale)
             if (marks.length) {
-              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks }).setMeta('addToHistory', false))
+              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: [...marks, ...pins] }).setMeta('addToHistory', false))
             }
             options.onRowCuts(cuts)
             if (pageCount !== lastPages) {

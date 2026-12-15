@@ -20,7 +20,7 @@ function paragraphs(counts: number[], keepWithNext: number[] = []): LayoutUnit[]
 
 describe('computePageBreaks', () => {
   it('returns one page for empty or short content', () => {
-    expect(computePageBreaks([], geo)).toEqual({ breaks: [], pageCount: 1 })
+    expect(computePageBreaks([], geo)).toEqual({ breaks: [], groups: [], pageCount: 1 })
     expect(computePageBreaks(paragraphs([5]), geo).pageCount).toBe(1)
   })
 
@@ -144,9 +144,98 @@ describe('computePageBreaks: a table row split cell by cell', () => {
     expect(r.pageCount).toBe(2)
   })
 
+  it('cuts a row that would fit on one page where the page ends (as Word does), not only a row taller than a page', () => {
+    const r = computePageBreaks(splitRow(70, [4, 1]), geo, { widowControl: false })
+    expect(r.breaks.filter((b) => b.cell === 0)).toHaveLength(1)
+    expect(r.breaks.every((b) => b.cell !== undefined)).toBe(true)
+  })
+
+  it('does not cut a row again at the top of the page it was moved to, when a line box starts a little above the cell', () => {
+    // the text boxes of the lines start 0.6px above where the inset says (a glyph box is taller than its line)
+    const units = splitRow(95, [3, 2]).map((u) => (u.cells ? { ...u, cells: u.cells.map((c) => c.map((l) => ({ ...l, top: l.top - 0.6 }))) } : u))
+    const r = computePageBreaks(units, geo, { widowControl: false })
+    expect(r.breaks).toHaveLength(1)
+    expect(r.breaks[0]?.cell).toBeUndefined()
+  })
+
   it('moves the whole row first when no cell gets a line onto the page', () => {
     const r = computePageBreaks(splitRow(95, [20, 3]), geo, { widowControl: false })
     expect(r.breaks[0]).toEqual({ unitIndex: 1, spacer: 35, page: 1 })
     expect(r.breaks[1]?.cell).toBe(0)
+  })
+})
+
+describe('computePageBreaks: rows tied by a merged cell, split cell by cell', () => {
+  const inset = 2
+  const top = 10
+  function lines(from: number, n: number, blockId: number): LayoutUnit[] {
+    return Array.from({ length: n }, (_, l): LayoutUnit => ({ top: from + inset + l * 10, bottom: from + inset + (l + 1) * 10, blockId, lineIndex: l, lineCount: n }))
+  }
+  /** Two rows of 14px at `top`: a merged cell of `merged` lines across both, one line in each row of the second column. */
+  function group(at: number, merged: number, second: number[] = [1, 1]): LayoutUnit[] {
+    const rows = [{ top: at, bottom: at + 14 }, { top: at + 14, bottom: at + 28 }]
+    const cells = [lines(at, merged, 0), lines(at, second[0] ?? 1, 1), lines(at + 14, second[1] ?? 1, 2)]
+    const unit: LayoutUnit = {
+      top: at, bottom: at + 28, blockId: 11, lineIndex: 0, lineCount: 1, cells, cellInset: inset, rows,
+      cellRows: [{ from: 0, to: 1 }, { from: 0, to: 0 }, { from: 1, to: 1 }],
+    }
+    return [{ top: 0, bottom: at, blockId: 10, lineIndex: 0, lineCount: 1 }, unit, { top: at + 28, bottom: at + 38, blockId: 12, lineIndex: 0, lineCount: 1 }]
+  }
+
+  it('cuts the merged cell at the bottom of every page and keeps the inset free', () => {
+    const r = computePageBreaks(group(top, 20), geo, { widowControl: false })
+    expect(r.breaks.map((b) => [b.unitIndex, b.cell, b.cellUnit, b.row, b.page])).toEqual([
+      [1, 0, 8, 0, 1],
+      [1, 0, 17, 0, 2],
+    ])
+    // the lines go on at the top of the next page, below the inset
+    expect(r.breaks[0]?.spacer).toBe(130 + inset - (top + inset + 80))
+    expect(r.pageCount).toBe(3)
+  })
+
+  it('stretches the last row the merged cell covers, and no other row', () => {
+    const r = computePageBreaks(group(top, 20), geo, { widowControl: false })
+    expect(r.groups).toHaveLength(1)
+    const heights = r.groups[0]?.heights ?? []
+    expect(heights[0]).toBe(14)
+    // 20 lines (200) + 2 spacers (80) + both insets, from the top of the second row
+    expect(heights[1]).toBe(top + inset + 200 + 80 + inset - (top + 14))
+  })
+
+  it('does not split a group that fits on a page: it stays whole', () => {
+    const r = computePageBreaks(group(top, 2), geo, { widowControl: false })
+    expect(r.breaks).toEqual([])
+    expect(r.groups[0]?.heights).toEqual([14, 14])
+  })
+
+  it('starts the cells of a lower row below the rows above it, after the rows have grown', () => {
+    // second column: the first row needs 15 lines (tall), the second row 1 line; the merged cell is short
+    const r = computePageBreaks(group(top, 2, [15, 1]), geo, { widowControl: false })
+    const cuts = r.breaks.map((b) => [b.cell, b.row])
+    expect(cuts).toContainEqual([1, 0])
+    const heights = r.groups[0]?.heights ?? []
+    expect(heights[0]).toBeGreaterThan(14)
+    // the row below follows the grown row and is not shorter than its own content
+    expect(heights[1]).toBeGreaterThanOrEqual(14)
+  })
+
+  it('moves what follows down by what the group has grown', () => {
+    const base = computePageBreaks(group(top, 20), geo, { widowControl: false })
+    const total = (base.groups[0]?.heights ?? []).reduce((a, b) => a + b, 0)
+    expect(total).toBeGreaterThan(28)
+    expect(base.pageCount).toBe(3)
+  })
+
+  it('cuts a group that is shorter than a page where the page ends, and keeps the first lines on that page', () => {
+    // 28px of rows at 85: the first line of the merged cell (87 to 97) fits above 100 minus the inset, the second does not
+    const r = computePageBreaks(group(85, 2), geo, { widowControl: false })
+    expect(r.breaks.some((b) => b.cell === 0 && b.row === 0 && b.cellUnit === 1)).toBe(true)
+    expect(r.breaks.every((b) => b.cell !== undefined)).toBe(true)
+  })
+
+  it('moves a group to the next page when no line of a cell fits, then splits it there', () => {
+    const r = computePageBreaks(group(95, 30), geo, { widowControl: false })
+    expect(r.breaks[0]).toEqual({ unitIndex: 1, spacer: 35, page: 1 })
+    expect(r.breaks.some((b) => b.cell === 0)).toBe(true)
   })
 })

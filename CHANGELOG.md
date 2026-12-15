@@ -11,6 +11,38 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.6 - 2026-12-15
+
+A table row, also one tied by a merged cell, is now split where the page ends, not only when it is taller than a page (patch, bug fix).
+
+### Fixed
+
+- A table row (or a group of rows tied by a merged cell) that crossed the end of a page but was shorter than one page still moved whole to the top of the next page, so a user typing into a merged cell saw the whole block jump instead of running over to the new page. Since 0.17.5 only a block taller than one page was split. Now every row is cut where the page ends and carries on over the next page, cell by cell, like in Word and Google Docs. Checked by typing character by character into a merged cell and into a plain row (36 steps): the first row stays on its page at every step, the rest flows to the next pages.
+- A row starts on a page only when the first piece of its cells fits there (a heading whole, a paragraph of up to three lines whole when "prevent single lines at page breaks" is on, otherwise one line). Before, a row could begin with an empty strip at the foot of a page.
+- The bottom of the last cell of a split row now keeps the space the cell has below its last line, so the row is not taller or shorter than the browser makes it.
+
+### Changed
+
+- The cells of a row are measured only when the row reaches the page end (and always for a row taller than a page), so a long table without cut rows costs as much as before. The correction loop that nudges each page break has more passes when many rows are cut. Worst case measured: a table of 200 rows of 30 lines each (82 pages, almost every page has a cut row) takes about 110 ms to lay out after a keystroke (0.17.5: 8 ms; tables with few cut rows are not slower).
+- The pins that hold the rows of a merged group at their height, and the closing lines at the page edge, are put only on rows that really have a cut.
+- Docs: the README, `docs/FEATURES.md`, `docs/ARCHITECTURE.md` and `docs/journal/M5-review-and-hardening.md` say that every row is split where a page ends (before: only when taller than a page).
+- Tests: `tests/browser/qa/table-split.spec.mjs` has two typing checks (merged cell and plain row, 36 keystrokes each, geometry checked at every step); `tests/browser/regressions.spec.mjs` (B15) now checks that a page break never becomes a table row inside a merged cell and that the rows it covers stay in their columns; `tests/browser/qa/paste-delete.spec.mjs` checks a very large table paste with the tolerant invariant after the layout settles; `tests/unit/pagination.test.ts` has two new unit tests (a group and a row shorter than a page are cut at the page end).
+
+## 0.17.5 - 2026-12-15
+
+Rows tied together by a merged cell are now split over pages when they are taller than one page (patch, bug fix).
+
+### Fixed
+
+- Rows tied by a merged cell that spans rows (`rowspan`) and are taller than one page are split over pages cell by cell, like a single tall row since 0.17.0. Before, such a block moved to the top of the next page and then ran through the bottom margin, the gap between pages and the top margin of the next page. The lines that close and open the cells are drawn at every page edge. A group that fits on one page still moves as one block (0.10.0).
+- To keep the browser from sharing a tall merged cell's extra height over the rows it covers by its own rule, the rows of such a group are held at the heights the page breaks were worked out for (inline `height` on the row, marked with `data-ddt-pin`). The last row the merged cell covers takes the extra height. In print the pins are removed and the printer lays the rows out itself.
+- The page break spacers inside a group of rows are hidden in print (the printer fragments the merged cell on its own); with them the PDF had up to two blank pages more than the screen.
+
+### Changed
+
+- Docs: the README, `docs/FEATURES.md` and `docs/journal/M5-review-and-hardening.md` no longer list "rows tied by a merged cell are not split" as a limit.
+- Tests: `tests/browser/qa/table-split.spec.mjs` turns the known defect for merged rows into checks: 8 merged-cell shapes in 4 page layouts (default, margins and line height, A5, A5 with tight margins) must keep every line inside its cell and the margins, lose no text and end the merged cell with its last row; the PDF has the pages of the screen; deleting and undoing text; CSS zoom. `tests/unit/pagination.test.ts` has unit tests for groups of rows.
+
 ## 0.17.4 - 2026-12-15
 
 Three documents no longer say things that stopped being true (patch, docs only).

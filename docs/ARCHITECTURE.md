@@ -51,7 +51,7 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
 3. A pure function (`spec/pagination`) walks the measured lines top to bottom and decides, greedily,
    where each page ends: a line that does not fit in the remaining page height moves to the next page.
    Blocks that must not be split (images, table rows, headings) move as a unit; a heading also stays with the next line, and the header rows of a table stay with the row under them.
-   A single table row taller than a page is the exception: each of its cells is paginated on its own, from the row's start, and the row ends below the longest cell. The page borders of such a row are hidden between pages by a mask on the table, and the lines that close and open it are drawn over the text (rows tied by a merged cell are not split).
+   A table row is the exception (since 0.17.6 every row, not only one taller than a page): when it crosses the page end, each of its cells is paginated on its own, from the row's start, and the row ends below the longest cell. The lines that close and open such a row are drawn at the page edge. Rows tied by a merged cell (`rowspan`) form one group that is split the same way, cell by cell; the browser would share the extra height of a merged cell over the rows it covers, so the rows of a split group are held at the heights the page breaks were worked out for.
    By default (`layout.widowControl` unless `false`) the word processor rule also applies: no single line of a paragraph alone, so a line
    that wraps past a page end moves the line before along. Switched off, lines already on a page stay there while the user types.
 4. For each break the plugin adds a ProseMirror *widget decoration* ("spacer", a block-level box)

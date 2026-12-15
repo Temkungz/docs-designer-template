@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createQa, longDoc, makeDoc, thaiParagraph } from './_qa.mjs'
 
 const q = await createQa('paste-delete')
-const { page, check, knownDefect, settle, mount, invariant, caret } = q
+const { page, check, knownDefect, settle, mount, invariant, invariantTol, caret } = q
 
 // Firefox ignores the clipboardData option of the ClipboardEvent constructor (the event keeps an empty one), so the data is attached as a property instead.
 const paste = (data) =>
@@ -110,7 +110,12 @@ await check('paste a very large HTML (300 paragraphs with spans + 40-row table):
   await paste({ 'text/html': html })
   await page.evaluate(() => window.ed.layoutNow())
   console.log(`      (paste large html + relayout: ${Date.now() - t0} ms, pages=${await page.evaluate(() => window.ed.getPageCount())})`)
-  await assertInvariant('large html')
+  // The table's rows are cut where a page ends (a break sits inside a cell, below the cell's padding), so the tolerant check is used
+  // and there can be more spacers than pages - 1.
+  await settle()
+  const r = await invariantTol()
+  assert.deepEqual(r.bad, [], 'large html bad breaks ' + JSON.stringify(r.bad.slice(0, 3)))
+  assert.equal(r.overflow, 0, 'large html overflow')
 })
 
 await check('select-all + Delete on a 20-page doc leaves one empty paragraph, 1 page, no spacers; undo restores', async () => {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createQa, longDoc, makeDoc, thaiParagraph } from './_qa.mjs'
 
 const q = await createQa('table-split')
-const { page, check, chromiumCheck, knownDefect, settle, mount, invariantTol, focusEditor } = q
+const { page, check, chromiumCheck, settle, mount, invariantTol, focusEditor } = q
 
 const para = (text) => ({ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] })
 const paras = (n, words = 40, from = 0) => Array.from({ length: n }, (_, i) => para(thaiParagraph(from + i, words)))
@@ -204,10 +204,187 @@ await chromiumCheck('print: the split table repeats its borders on every part, i
   assert.equal((pdf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length, pages)
 })
 
-await knownDefect('rows tied by a merged cell and taller than a page stay inside the margins (they are not split)', async () => {
-  await mount(tableDoc([row(cell(paras(10), { rowspan: 2 }), cell(paras(2))), row(cell(paras(2)))]))
-  await settle()
-  await sound('merged rows')
+// Rows tied by a merged cell (rowspan) are split cell by cell as one group.
+/** Cell text must lie inside its cell, rows must follow each other, a merged cell must end with the last row it covers. */
+const geometry = () =>
+  page.evaluate(() => {
+    const issues = []
+    for (const table of document.querySelectorAll('.ProseMirror > table')) {
+      const trs = [...table.querySelectorAll(':scope > tbody > tr:not(.ddt-pagebreak)')]
+      let prev = null
+      trs.forEach((tr, ri) => {
+        const rr = tr.getBoundingClientRect()
+        if (prev && rr.top < prev.bottom - 1.5) issues.push(`row ${ri} starts ${Math.round(prev.bottom - rr.top)}px above the end of row ${ri - 1}`)
+        prev = rr
+        for (const td of tr.children) {
+          const cr = td.getBoundingClientRect()
+          const walker = document.createTreeWalker(td, NodeFilter.SHOW_TEXT)
+          let lowest = -1e9
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (n.parentElement.closest('.ddt-pagebreak')) continue
+            const size = parseFloat(getComputedStyle(n.parentElement).fontSize) || 16
+            const range = document.createRange()
+            range.selectNodeContents(n)
+            // a glyph box can hang a little below a tight line box (line height 1), as in invariantTol
+            for (const r of range.getClientRects()) if (r.height) lowest = Math.max(lowest, r.bottom - 0.12 * size)
+          }
+          if (lowest > cr.bottom + 1.5) issues.push(`row ${ri}: text ends ${Math.round(lowest - cr.bottom)}px below its cell`)
+          if (td.rowSpan > 1) {
+            const last = trs[ri + td.rowSpan - 1]
+            if (last && Math.abs(cr.bottom - last.getBoundingClientRect().bottom) > 1.5) issues.push(`row ${ri}: merged cell ends ${Math.round(cr.bottom - last.getBoundingClientRect().bottom)}px off its last row`)
+          }
+        }
+      })
+    }
+    return issues
+  })
+const textOf = () => page.evaluate(() => [...document.querySelectorAll('.ProseMirror p')].map((p) => p.textContent.replace(/\s+/g, '')).join('|'))
+const span = (n) => ({ rowspan: n })
+/** Merged-cell shapes: [name, rows]. Every cell has its own text so a lost line shows. */
+const mergedShapes = () => [
+  ['merged cell of 2 rows, taller than a page', [row(cell(paras(10), span(2)), cell(paras(2, 30, 5))), row(cell(paras(2, 30, 7)))]],
+  ['merged cell of 3 rows, taller than a page', [row(cell(paras(9), span(3)), cell(paras(1, 20, 5))), row(cell(paras(1, 20, 6))), row(cell(paras(1, 20, 7))), ...shortRows(2)]],
+  ['short merged cell, tall rows beside it', [row(cell(paras(2), span(2)), cell(paras(8, 40, 3))), row(cell(paras(7, 40, 9)))]],
+  ['both the merged cell and the rows tall', [row(cell(paras(12), span(2)), cell(paras(6, 40, 3))), row(cell(paras(6, 40, 9)))]],
+  ['header row, then a merged group', [header, row(cell(paras(10), span(2)), cell(paras(1, 20, 4))), row(cell(paras(1, 20, 5))), ...shortRows(2)]],
+  ['merged cell in the middle column', [row(cell(paras(1, 20, 1)), cell(paras(11), span(2)), cell(paras(1, 20, 2))), row(cell(paras(1, 20, 3)), cell(paras(1, 20, 4)))]],
+  ['two merged cells that overlap in rows', [row(cell(paras(7), span(2)), cell(paras(1, 20, 2))), row(cell(paras(1, 20, 3), span(2))), row(cell(paras(8, 40, 6)))]],
+  ['two groups after each other', [row(cell(paras(8), span(2)), cell(paras(1, 20, 2))), row(cell(paras(1, 20, 3))), row(cell(paras(8, 40, 4), span(2)), cell(paras(1, 20, 5))), row(cell(paras(1, 20, 6)))]],
+]
+const layouts = [
+  ['A4 default', undefined],
+  ['A4 margins 12.7/30/25/15, line height 1.7', { marginsMm: { top: 12.7, right: 30, bottom: 25, left: 15 }, lineHeight: 1.7 }],
+  ['A5', { size: 'A5' }],
+  ['A5 with tight margins, line height 1', { size: 'A5', marginsMm: { top: 5, right: 5, bottom: 5, left: 5 }, lineHeight: 1 }],
+]
+
+await check('rows tied by a merged cell and taller than a page are split: nothing runs into a margin, nothing is lost, the merged cell ends with its last row', async () => {
+  for (const [shape, rows] of mergedShapes()) {
+    for (const [name, layout] of layouts) {
+      const doc = tableDoc(rows)
+      await mount(doc)
+      if (layout) await page.evaluate((l) => window.ed.setLayout(l), layout)
+      await settle()
+      const label = `${shape} / ${name}`
+      await sound(label)
+      assert.deepEqual(await geometry(), [], label)
+      const before = await textOf()
+      await page.evaluate(() => window.ed.layoutNow())
+      assert.equal(await textOf(), before, label + ': text changed by a second layout')
+    }
+  }
 })
+
+await chromiumCheck('a merged group keeps its rows pinned on screen; print takes the pins off and the PDF has the pages of the screen (at most one fewer)', async () => {
+  for (const [shape, rows] of mergedShapes()) {
+    for (const [name, layout] of layouts) {
+      await mount(tableDoc(rows))
+      if (layout) await page.evaluate((l) => window.ed.setLayout(l), layout)
+      await settle()
+      const label = `${shape} / ${name}`
+      const { pages } = await marks()
+      const pinned = await page.evaluate(() => [...document.querySelectorAll('.ProseMirror tr[data-ddt-pin]')].map((tr) => tr.style.height))
+      if (pinned.length) assert.ok(pinned.every((h) => /px$/.test(h)), label + ': pins ' + JSON.stringify(pinned))
+      await page.emulateMedia({ media: 'print' })
+      const pdf = await page.pdf({ preferCSSPageSize: true })
+      await page.emulateMedia({ media: 'screen' })
+      // the printer fragments a merged cell with its own rule: at the very end of a table it may fit one more line on the last page (never fewer pages than on screen minus one, never more)
+      const printed = (pdf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length
+      assert.ok(printed === pages || printed === pages - 1, `${label}: ${printed} pages in the PDF, ${pages} on screen`)
+    }
+  }
+})
+
+await check('a merged group becomes whole again when text is deleted, and splits again when it is typed back', async () => {
+  await mount(tableDoc([row(cell(paras(10), span(2)), cell(paras(2, 30, 5))), row(cell(paras(2, 30, 7)))]))
+  await settle()
+  const split = (await marks()).tables
+  assert.equal(split, 1)
+  const pagesBefore = await page.evaluate(() => window.ed.getPageCount())
+  await page.evaluate(() => {
+    const t = window.ed.tiptap
+    let from = 0
+    let to = 0
+    t.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'tableCell' && node.attrs.rowspan === 2) {
+        from = pos + 1
+        to = pos + node.nodeSize - 1
+      }
+    })
+    t.chain().deleteRange({ from: from + 1, to }).run()
+  })
+  await settle()
+  await sound('after deleting the merged cell text')
+  assert.deepEqual(await geometry(), [])
+  assert.ok((await page.evaluate(() => window.ed.getPageCount())) <= pagesBefore)
+  await page.evaluate(() => window.ed.tiptap.commands.undo())
+  await settle()
+  await sound('after undo')
+  assert.equal((await marks()).tables, 1)
+})
+
+await check('a merged group splits in a zoomed page (CSS zoom 1.5 and 0.7) and has as many pages as without zoom', async () => {
+  const rows = () => [row(cell(paras(10), span(2)), cell(paras(2, 30, 5))), row(cell(paras(2, 30, 7)))]
+  await mount(tableDoc(rows()))
+  await settle()
+  const plain = await page.evaluate(() => window.ed.getPageCount())
+  try {
+    for (const zoom of [1.5, 0.7]) {
+      await page.evaluate((z) => (document.getElementById('app').style.zoom = z), zoom)
+      await mount(tableDoc(rows()))
+      await settle()
+      assert.equal((await marks()).tables, 1, 'zoom ' + zoom)
+      assert.equal((await marks()).pages, plain, 'zoom ' + zoom + ': pages')
+      assert.deepEqual(await geometry(), [], 'zoom ' + zoom)
+    }
+  } finally {
+    await page.evaluate(() => (document.getElementById('app').style.zoom = ''))
+  }
+})
+
+// Typing into a table near the page end: the row is cut where the page ends, it does not jump to the next page as one block.
+const typingCase = (rows) => async () => {
+  await mount(tableDoc(rows, 0, 0))
+  await page.evaluate(() => {
+    window.ed.tiptap.commands.insertContentAt(0, Array.from({ length: 28 }, (_, i) => ({ type: 'paragraph', content: [{ type: 'text', text: 'บรรทัดก่อนตาราง ' + i }] })))
+    window.ed.layoutNow()
+  })
+  await settle()
+  await page.evaluate(() => {
+    const ed = window.ed.tiptap
+    let pos = -1
+    ed.state.doc.descendants((n, p) => {
+      if (pos < 0 && n.type.name === 'tableCell') {
+        pos = p + 1 + n.firstChild.nodeSize - 1
+        return false
+      }
+    })
+    ed.chain().focus().setTextSelection(pos).run()
+  })
+  await page.waitForTimeout(300)
+  const startPage = () =>
+    page.evaluate(() => {
+      const pm = document.querySelector('.ProseMirror')
+      const px = (mm) => (mm * 96) / 25.4
+      const origin = pm.getBoundingClientRect().top + px(window.ed.getLayout().marginsMm.top)
+      const pitch = px(297) + 38
+      const tr = pm.querySelector('tr:not(.ddt-pagebreak)')
+      return Math.floor((tr.getBoundingClientRect().top - origin) / pitch) + 1
+    })
+  const first = await startPage()
+  assert.equal(first, 1, 'the table starts on page 1')
+  let spans = 0
+  for (let step = 0; step < 36; step++) {
+    await page.keyboard.type('ข้อความยาวๆ พิมพ์ต่อไปเรื่อยๆ ในช่อง ', { delay: 0 })
+    await settle()
+    assert.equal(await startPage(), 1, `step ${step}: the table jumped to the next page as a whole`)
+    await sound(`step ${step}`)
+    assert.deepEqual(await geometry(), [], `step ${step}`)
+    if ((await page.evaluate(() => window.ed.getPageCount())) > 1) spans++
+  }
+  assert.ok(spans > 10, 'the text reached the next pages')
+}
+await check('typing into a merged cell until it passes the page end cuts the block there (it does not move to the next page as a whole)', typingCase([row(cell([para('เริ่ม')], span(2)), cell([para('ขวาบน')])), row(cell([para('ขวาล่าง')]))]))
+await check('typing into a plain row until it passes the page end cuts the row there too', typingCase([row(cell([para('เริ่ม')]), cell([para('ขวา')]))]))
 
 await q.finish()

@@ -24,6 +24,22 @@ export interface LayoutUnit {
   cells?: LayoutUnit[][]
   /** With `cells`: distance from the row's edge to a cell's content (padding and border), kept free at both ends of every page. */
   cellInset?: number
+  /** With `cells`: for each row, how far its tallest cell's last line ends above the row's bottom as measured (the inset when absent). */
+  cellTails?: number[]
+  /**
+   * With `cells`, when the unit is several table rows tied together by merged cells (rowspan): the rows of the group, as measured
+   * (top and bottom in the same coordinates as this unit), and for every cell the rows it covers (`from` is the row it starts in,
+   * `to` the last row it covers, both indexes into `rows`). Cells that start in a lower row begin where the rows above them end,
+   * and the group is as tall as its tallest column. Without it, `cells` are the cells of one row.
+   */
+  rows?: { top: number; bottom: number }[]
+  cellRows?: { from: number; to: number }[]
+  /**
+   * For a table row (or group of rows) that is measured only when it is needed: fills in `cells`, `cellInset` and, for a group, `rows` and
+   * `cellRows`. The pagination calls it when the unit runs past the end of a page, so a table with hundreds of rows is measured cell by
+   * cell only where a page ends.
+   */
+  load?: () => void
 }
 
 export interface PageGeometry {
@@ -41,6 +57,8 @@ export interface PageBreakResult {
   /** A break inside a cell of `units[unitIndex]`: which cell, and the first unit of that cell that starts the next page. */
   cell?: number
   cellUnit?: number
+  /** With `cell` of a group of rows tied by merged cells: the row the cell starts in. */
+  row?: number
 }
 
 export interface PaginationOptions {
@@ -51,6 +69,12 @@ export interface PaginationOptions {
 export interface PaginationResult {
   breaks: PageBreakResult[]
   pageCount: number
+  /**
+   * For a split group of rows tied by merged cells: the height every row has to keep once the breaks are in. The rows of such a group
+   * must not share the growth of a cell among themselves the way a table does, or what is placed under a row would not be where the
+   * breaks were computed for.
+   */
+  groups: { unitIndex: number; heights: number[] }[]
 }
 
 const EPS = 0.5
@@ -62,15 +86,16 @@ export function computePageBreaks(
 ): PaginationResult {
   const { contentHeight, pitch } = geo
   const n = units.length
-  if (n === 0 || contentHeight <= 0 || pitch <= 0) return { breaks: [], pageCount: 1 }
+  if (n === 0 || contentHeight <= 0 || pitch <= 0) return { breaks: [], pageCount: 1, groups: [] }
 
-  const { breaks, shift } = paginate(units, contentHeight, pitch, options.widowControl ?? true, 0)
+  const groups: PaginationResult['groups'] = []
+  const { breaks, shift } = paginate(units, contentHeight, pitch, options.widowControl ?? true, 0, groups)
 
   const last = units[n - 1] as LayoutUnit
   const lastBottom = last.bottom + shift
   let pageCount = Math.floor(Math.max(0, lastBottom - EPS) / pitch) + 1
   for (const b of breaks) pageCount = Math.max(pageCount, b.page + 1)
-  return { breaks, pageCount }
+  return { breaks, pageCount, groups }
 }
 
 /** One vertical flow: the document, or the content of one cell of a split row. `shift` is what the breaks above it have added. */
@@ -80,6 +105,7 @@ function paginate(
   pitch: number,
   widowControl: boolean,
   initialShift: number,
+  groups?: PaginationResult['groups'],
 ): { breaks: PageBreakResult[]; shift: number } {
   const n = units.length
   const breaks: PageBreakResult[] = []
@@ -104,21 +130,83 @@ function paginate(
     const inset = Math.max(0, u.cellInset ?? 0)
     const room = contentHeight - 2 * inset
     if (room <= 0) return
+    if (u.rows && u.cellRows) {
+      splitGroup(u, unitIndex, inset, room)
+      return
+    }
     let bottom = u.bottom + shift
     ;(u.cells as LayoutUnit[][]).forEach((cellUnits, cell) => {
       if (cellUnits.length === 0) return
       // Seen from `inset` higher, a page with the inset kept free at both ends is just a shorter page.
-      const moved = cellUnits.map((c) => ({ ...c, top: c.top - inset, bottom: c.bottom - inset }))
+      // a line's text box can start a fraction above the cell's content box: it never starts above the row, or a row moved to a page top would begin 0.5 px before it
+      const moved = cellUnits.map((c) => ({ ...c, top: Math.max(c.top - inset, u.top), bottom: c.bottom - inset }))
       const flow = paginate(moved, room, pitch, widowControl, shift)
       for (const b of flow.breaks) breaks.push({ unitIndex, cell, cellUnit: b.unitIndex, spacer: b.spacer, page: b.page })
-      bottom = Math.max(bottom, (cellUnits[cellUnits.length - 1] as LayoutUnit).bottom + flow.shift + inset)
+      bottom = Math.max(bottom, (cellUnits[cellUnits.length - 1] as LayoutUnit).bottom + flow.shift + (u.cellTails?.[0] ?? inset))
     })
     shift = bottom - u.bottom
   }
 
-  /** A split row starts on this page only when at least one of its cells gets its first line onto it. */
+  /**
+   * Several rows tied by merged cells. A cell runs over the pages on its own, as in a single split row, but a cell that starts in a lower
+   * row begins where the rows above it end: its place is the one measured plus what the rows above have grown. A row is as tall as its
+   * own cells and as the cells that end in it need, so a tall merged cell stretches the LAST row it covers (the rows above keep their
+   * height), and the heights are handed back to be kept as they are.
+   */
+  const splitGroup = (u: LayoutUnit, unitIndex: number, inset: number, room: number): void => {
+    const rows = u.rows as { top: number; bottom: number }[]
+    const spans = u.cellRows as { from: number; to: number }[]
+    const cells = u.cells as LayoutUnit[][]
+    const base = shift
+    const finalBottom = new Array<number>(cells.length).fill(-Infinity)
+    const heights: number[] = []
+    let growth = 0
+    rows.forEach((row, r) => {
+      const rowTop = row.top + base + growth
+      cells.forEach((cellUnits, cell) => {
+        if ((spans[cell] as { from: number }).from !== r || cellUnits.length === 0) return
+        const moved = cellUnits.map((c) => ({ ...c, top: Math.max(c.top - inset, row.top), bottom: c.bottom - inset }))
+        const flow = paginate(moved, room, pitch, widowControl, base + growth)
+        for (const b of flow.breaks) breaks.push({ unitIndex, cell, cellUnit: b.unitIndex, spacer: b.spacer, page: b.page, row: r })
+        finalBottom[cell] = (cellUnits[cellUnits.length - 1] as LayoutUnit).bottom + flow.shift + (u.cellTails?.[(spans[cell] as { to: number }).to] ?? inset)
+      })
+      let height = row.bottom - row.top
+      cells.forEach((_, cell) => {
+        if ((spans[cell] as { to: number }).to === r && (finalBottom[cell] as number) > -Infinity) height = Math.max(height, (finalBottom[cell] as number) - rowTop)
+      })
+      heights.push(height)
+      growth += height - (row.bottom - row.top)
+    })
+    groups?.push({ unitIndex, heights })
+    const last = rows[rows.length - 1] as { bottom: number }
+    shift = last.bottom + base + growth - u.bottom
+  }
+
+  /**
+   * How many of its first lines a block must keep together on a page (the same rule as the break search below): a heading stays whole,
+   * and with widow/orphan control a block of two or three lines stays whole and a longer one needs two lines on each side of a cut.
+   */
+  const firstChunk = (c: readonly LayoutUnit[]): number => {
+    const first = c[0] as LayoutUnit
+    const count = first.lineCount
+    if (count <= 1) return 1
+    if ((c[count - 1] as LayoutUnit | undefined)?.keepWithNext) return count
+    if (widowControl) return count <= 3 ? count : 2
+    return 1
+  }
+
+  /**
+   * A split row starts on this page only when at least one of its cells gets the first part of its first block onto it: a cell whose
+   * first paragraph would move to the next page whole leaves the row with an empty strip at the foot of this page.
+   */
   const startsHere = (u: LayoutUnit, pageEnd: number): boolean =>
-    (u.cells ?? []).some((c) => c.length > 0 && (c[0] as LayoutUnit).bottom + shift + (u.cellInset ?? 0) <= pageEnd + EPS)
+    (u.cells ?? []).some((c, cell) => {
+      // in a group of rows only the cells of the first row can begin here: the others start lower, after them
+      if (u.cellRows && (u.cellRows[cell] as { from: number }).from !== 0) return false
+      if (c.length === 0) return false
+      const last = c[Math.min(firstChunk(c), c.length) - 1] as LayoutUnit
+      return last.bottom + shift + (u.cellInset ?? 0) <= pageEnd + EPS
+    })
 
   while (i < n) {
     if (++guard > maxIterations) break
@@ -130,6 +218,7 @@ function paginate(
     const pageStart = p * pitch
     const pageEnd = pageStart + contentHeight
     const atPageTop = vtop <= pageStart + EPS
+    if (u.load && !u.cells && vbottom > pageEnd + EPS) u.load()
 
     let needBreak: boolean
     if (forced.has(i)) needBreak = !atPageTop

@@ -78,7 +78,7 @@ await check('<docs-designer-template ruler> written BEFORE the script still show
   assert.deepEqual(shown, { before: false, after: true })
 })
 
-await check('a merged cell that spans rows is never cut by a page break: the rows it covers stay together (B15)', async () => {
+await check('a page break never becomes a table row inside a merged cell: the rows it covers stay in their columns (B15)', async () => {
   // A table (header row, one row whose first cell spans two rows, one more row) placed after `lines` short paragraphs. Sweeping `lines`
   // moves the page edge through the table, so some value puts the edge between the two rows the merged cell covers.
   const cell = (text, attrs = {}) => ({ type: 'tableCell', attrs, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
@@ -100,7 +100,9 @@ await check('a merged cell that spans rows is never cut by a page break: the row
     }, doc)
     await settle()
     const seen = await page.evaluate(() => {
-      const spacers = [...document.querySelectorAll('.ProseMirror table .ddt-pagebreak')]
+      // Since 0.17.5 the merged cell itself can be cut where a page ends (the break is inside the cell, not a row of the table);
+      // a spacer ROW between the rows it covers would shift the rows below it one column to the left.
+      const spacers = [...document.querySelectorAll('.ProseMirror table tr.ddt-pagebreak')]
       const spans = [...document.querySelectorAll('.ProseMirror table td[rowspan], .ProseMirror table th[rowspan]')]
       const cut = spacers.filter((sp) => {
         const s = sp.getBoundingClientRect()
@@ -116,11 +118,11 @@ await check('a merged cell that spans rows is never cut by a page break: the row
       return { cut, spacers: spacers.length, lefts: third, secondRowLeft: lefts[1] }
     })
     cutInside += seen.cut
-    if (seen.spacers) tablesSplitByAPageBreak++
+    tablesSplitByAPageBreak += await page.evaluate(() => (document.querySelector('.ProseMirror table .ddt-pagebreak') ? 1 : 0))
     // Row 3 has two cells: they sit in the 2nd and 3rd column, i.e. where row 2's 2nd and 3rd cells sit.
     assert.deepEqual(seen.lefts, seen.secondRowLeft.slice(1), `lines=${lines}: the last row is shifted`)
   }
-  assert.equal(cutInside, 0, 'a page break was drawn inside the merged cell')
+  assert.equal(cutInside, 0, 'a page break row was drawn inside the merged cell')
   assert.ok(tablesSplitByAPageBreak > 0, 'the sweep never put a page break in the table, so it proved nothing')
   await page.evaluate(() => window.ed.destroy())
 })

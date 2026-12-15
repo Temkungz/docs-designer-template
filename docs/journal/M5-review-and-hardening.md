@@ -38,7 +38,7 @@ and fixed a statement that overpromised "unknown data is never lost" (in fact un
 
 | Limit | Effect | Note |
 | --- | --- | --- |
-| A table row taller than one page | Split over pages since 0.17.0. Still not split: rows tied by a merged cell, a table inside a cell, one picture or line taller than the page | Word splits merged rows too; we do not (not needed yet) |
+| A table row that crosses the end of a page | Split over pages wherever the page ends since 0.17.6 (0.17.0 to 0.17.5: only when taller than a page); rows tied by a merged cell are split too. Still not split: a table inside a cell, one picture or line taller than the page | Word splits merged rows too; Google Docs behaviour was not checked |
 | Very large text (>= 150pt; the API allows up to 400pt) | The spacer position can be wrong | Fixed in 0.16.5; only a single line taller than the space between the margins still runs past it |
 | The hidden character U+200B | Removed in 0.2.19: the page break no longer holds a hidden character | The printed PDF, the `getSelection()` string and copy/paste are clean |
 | Browsers | When M5 was written only Chromium was tested. Since 0.2.12 the browser specs also run in Firefox and WebKit on a Mac, and since 0.2.21 CI runs them on Linux, Windows and macOS (run 9, version 0.17.2: all 11 jobs passed) | A real Windows machine and real phones have not been tried by hand |

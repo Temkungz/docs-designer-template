@@ -55,6 +55,9 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
    Every cell draws its right and bottom line, so the lines stay single; the split row also draws its top. The 1px off the width and
    off the first cell's padding give every cell the same text width as with collapsed borders on screen, so the lines wrap alike.
    Child selectors: a table nested in a cell keeps its own borders. */
+/* The rows of a group tied by merged cells are kept at their height on screen (it holds the page gaps); the printer makes its own pages. */
+.ddt-host .ProseMirror tr[data-ddt-pin]{height:auto!important}
+.ddt-host .ProseMirror tr[data-ddt-pin] .ddt-pagebreak{display:none!important}
 .ddt-host .ProseMirror table[data-ddt-split]{border-collapse:separate;border-spacing:0;width:calc(100% - 1px)}
 .ddt-host .ProseMirror table[data-ddt-split]>tbody>tr>:is(td,th){border-width:0 1px 1px 0;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 .ddt-host .ProseMirror table[data-ddt-split]>tbody>tr>:first-child{border-left-width:1px;padding-left:5px}
