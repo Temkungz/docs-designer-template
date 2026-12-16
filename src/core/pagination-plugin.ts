@@ -350,6 +350,91 @@ export const Pagination = Extension.create<PaginationOptions>({
             let resolved: ResolvedBreak[] = []
             let pins: SplitMark[]
             let pageCount: number
+            // Opt-in notes on how the correction went (a page sets `data-ddt-trace-on` on the editor to get them in `data-ddt-trace`):
+            // they are for the tests, which can then say why a break stayed off on a runner that cannot be reproduced anywhere else.
+            const traceOn = view.dom.hasAttribute('data-ddt-trace-on')
+            const trace: unknown[] = []
+            // How far the spacers stand from where their pages start now, in the editor's own pixels: the largest value and where it is.
+            const worstOff = (): { worst: number; at: number } | null => {
+              const originNow = originY()
+              const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
+              if (els.length !== resolved.length) return null
+              let worst = 0
+              let at = -1
+              els.forEach((el, i) => {
+                const b = resolved[i] as ResolvedBreak
+                const off = Math.abs(b.page * metrics.pitch + b.inset - (el.getBoundingClientRect().bottom - originNow) / scale)
+                if (off > worst) {
+                  worst = off
+                  at = i
+                }
+              })
+              return { worst, at }
+            }
+            // Closed-loop correction: line positions are estimated from text rects, so measure where the
+            // spacers really ended up and nudge each height so every page starts exactly on its page top.
+            // A change inside a split row can change the row's height, so what follows such a row is measured again.
+            // A cell break in a row below another one waits until the row above is in place, so every split row can take a pass of its own.
+            // Every cut row can need two passes (the pass that moves it and the pass that finds it in place) and Firefox on Linux does:
+            // with fewer passes the last rows of a long table were left a few pixels off.
+            const correct = (note: string): void => {
+              const passes = 8 + 2 * Math.min(120, new Set(resolved.filter((b) => b.flow).map((b) => b.unit)).size)
+              let exit = 'budget'
+              const log: number[] = []
+              for (let pass = 0; pass < passes && resolved.length; pass++) {
+                if (trimPins(view, measured.splitRows, pins, scale)) {
+                  view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
+                }
+                const originNow = originY()
+                const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
+                if (els.length !== resolved.length) {
+                  exit = 'count ' + els.length + '/' + resolved.length
+                  break
+                }
+                // `carry` of a flow: what its spacers above are about to gain; a cell starts with what the document gains above its row
+                const cum = new Map<string, number>()
+                let movedRow: number | undefined
+                let movedFrom = 0
+                let again = false
+                let changed = false
+                let worst = 0
+                const corrected = resolved.map((b, i) => {
+                  // the cells of a lower row start where the rows above end: they wait until that row is in place
+                  if (movedRow !== undefined && (b.unit !== movedRow || (b.row ?? 0) > movedFrom)) {
+                    again = true
+                    return b
+                  }
+                  const el = els[i] as HTMLElement
+                  // how far this page starts from its page top now
+                  // by its page number, not its place in the list: a block taller than a page leaves pages without a break
+                  const off = b.page * metrics.pitch + b.inset - (el.getBoundingClientRect().bottom - originNow) / scale
+                  worst = Math.max(worst, Math.abs(off))
+                  const carried = cum.get(b.flow) ?? cum.get('') ?? 0
+                  const spacer = quarterPx(b.spacer + off - carried)
+                  cum.set(b.flow, carried + spacer - b.spacer)
+                  if (Math.abs(off) > 0.2) {
+                    changed = true
+                    if (b.flow && (movedRow === undefined || (b.row ?? 0) < movedFrom)) {
+                      movedRow = b.unit
+                      movedFrom = b.row ?? 0
+                    }
+                  }
+                  return { ...b, spacer }
+                })
+                if (traceOn) log.push(Math.round(worst * 100) / 100)
+                if (!changed) {
+                  exit = 'settled'
+                  break
+                }
+                resolved = corrected
+                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
+                if (!again) {
+                  exit = 'last pass applied'
+                  break
+                }
+              }
+              if (traceOn) trace.push({ note, passes, exit, worstPerPass: log.slice(-12), breaks: resolved.length })
+            }
             for (let round = 0; ; round++) {
               const result = computePageBreaks(
                 measured.units,
@@ -381,53 +466,7 @@ export const Pagination = Extension.create<PaginationOptions>({
               if (resolved.length || round > 0 || (st && st.breaks.length)) {
                 view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
               }
-              // Closed-loop correction: line positions are estimated from text rects, so measure where the
-              // spacers really ended up and nudge each height so every page starts exactly on its page top.
-              // A change inside a split row can change the row's height, so what follows such a row is measured again.
-              // A cell break in a row below another one waits until the row above is in place, so every split row can take a pass of its own.
-              // Every cut row can need two passes (the pass that moves it and the pass that finds it in place) and Firefox on Linux does:
-              // with fewer passes the last rows of a long table were left a few pixels off.
-              const passes = 8 + 2 * Math.min(120, new Set(resolved.filter((b) => b.flow).map((b) => b.unit)).size)
-              for (let pass = 0; pass < passes && resolved.length; pass++) {
-                if (trimPins(view, measured.splitRows, pins, scale)) {
-                  view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
-                }
-                const originNow = originY()
-                const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
-                if (els.length !== resolved.length) break
-                // `carry` of a flow: what its spacers above are about to gain; a cell starts with what the document gains above its row
-                const cum = new Map<string, number>()
-                let movedRow: number | undefined
-                let movedFrom = 0
-                let again = false
-                let changed = false
-                const corrected = resolved.map((b, i) => {
-                  // the cells of a lower row start where the rows above end: they wait until that row is in place
-                  if (movedRow !== undefined && (b.unit !== movedRow || (b.row ?? 0) > movedFrom)) {
-                    again = true
-                    return b
-                  }
-                  const el = els[i] as HTMLElement
-                  // how far this page starts from its page top now
-                  // by its page number, not its place in the list: a block taller than a page leaves pages without a break
-                  const off = b.page * metrics.pitch + b.inset - (el.getBoundingClientRect().bottom - originNow) / scale
-                  const carried = cum.get(b.flow) ?? cum.get('') ?? 0
-                  const spacer = quarterPx(b.spacer + off - carried)
-                  cum.set(b.flow, carried + spacer - b.spacer)
-                  if (Math.abs(off) > 0.2) {
-                    changed = true
-                    if (b.flow && (movedRow === undefined || (b.row ?? 0) < movedFrom)) {
-                      movedRow = b.unit
-                      movedFrom = b.row ?? 0
-                    }
-                  }
-                  return { ...b, spacer }
-                })
-                if (!changed) break
-                resolved = corrected
-                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
-                if (!again) break
-              }
+              correct('round ' + round)
               pageCount = result.pageCount
               if (round === 3) break
               const originEnd = originY()
@@ -446,10 +485,20 @@ export const Pagination = Extension.create<PaginationOptions>({
               for (const unit of over) unit.bottom += metrics.contentHeight
               view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: [] }).setMeta('addToHistory', false))
             }
-            const { marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale)
-            if (marks.length) {
-              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: [...marks, ...pins] }).setMeta('addToHistory', false))
+            let { marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale)
+            // The last correction was applied without looking at it again, and the split marks come after it: look at the result once
+            // more and correct again while a break is more than half a pixel off (a few tries, so a layout that never settles ends).
+            for (let attempt = 0; ; attempt++) {
+              if (marks.length) {
+                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: [...marks, ...pins] }).setMeta('addToHistory', false))
+              }
+              const w = resolved.length ? worstOff() : { worst: 0, at: -1 }
+              if (traceOn) trace.push({ verify: attempt, worst: w ? Math.round(w.worst * 100) / 100 : null, at: w?.at ?? null, marks: marks.length })
+              if (!w || w.worst <= 0.5 || attempt === 2) break
+              correct('verify ' + attempt)
+              ;({ marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale))
             }
+            if (traceOn) view.dom.setAttribute('data-ddt-trace', JSON.stringify(trace).slice(0, 4000))
             options.onRowCuts(cuts)
             if (pageCount !== lastPages) {
               lastPages = pageCount

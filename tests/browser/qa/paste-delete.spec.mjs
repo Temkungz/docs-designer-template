@@ -103,7 +103,11 @@ await check('paste Word-like HTML (tables, nested lists, styles): no errors, str
 
 await check('paste a very large HTML (300 paragraphs with spans + 40-row table): time + invariant', async () => {
   await mount(makeDoc(['']))
-  await page.evaluate(() => window.ed.tiptap.view.focus())
+  await page.evaluate(() => {
+    // ask the layout for notes on how its correction went (they are printed when the check fails)
+    window.ed.tiptap.view.dom.setAttribute('data-ddt-trace-on', '')
+    window.ed.tiptap.view.focus()
+  })
   const rows = Array.from({ length: 40 }, (_, i) => `<tr><td>\u0e41\u0e16\u0e27 ${i}</td><td>${words(40)}</td></tr>`).join('')
   const html = Array.from({ length: 300 }, (_, i) => `<p class=MsoNormal><span style="font-size:14pt">\u0e22\u0e48\u0e2d\u0e2b\u0e19\u0e49\u0e32 ${i}</span> <b>${words(25)}</b></p>`).join('') + `<table><tbody>${rows}</tbody></table>`
   const t0 = Date.now()
@@ -121,9 +125,15 @@ await check('paste a very large HTML (300 paragraphs with spans + 40-row table):
     await page.evaluate(() => window.ed.layoutNow())
     await settle()
     const again = await invariantTol()
-    const details = JSON.stringify({ pages: r.pages, spacers: r.spacers, bad: r.bad.slice(0, 6), afterOneMoreLayout: { pages: again.pages, bad: again.bad.slice(0, 6) } })
+    const trace = await page.evaluate(() => window.ed.tiptap.view.dom.getAttribute('data-ddt-trace'))
+    const details = JSON.stringify({ pages: r.pages, spacers: r.spacers, bad: r.bad.slice(0, 6), afterOneMoreLayout: { pages: again.pages, bad: again.bad.slice(0, 6) }, trace })
     assert.deepEqual(r.bad, [], 'large html bad breaks ' + details)
   }
+  // the layout looked at its own result at the end: the last look found every break within half a pixel
+  const notes = JSON.parse((await page.evaluate(() => window.ed.tiptap.view.dom.getAttribute('data-ddt-trace'))) || '[]')
+  const looks = notes.filter((n) => n.verify !== undefined)
+  assert.ok(looks.length >= 1, 'no trace of the final look: ' + JSON.stringify(notes))
+  assert.ok(looks[looks.length - 1].worst <= 0.5, 'the final look found a break off: ' + JSON.stringify(notes))
   assert.equal(r.overflow, 0, 'large html overflow')
 })
 

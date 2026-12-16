@@ -11,6 +11,22 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.9 - 2026-12-16
+
+The page-break correction now looks at its own result before it stops, and can say how it went (patch, bug fix and tests). In Firefox on the Linux runner of the CI the last two page breaks of a long table stayed 3.95 and 8.03 px off (runs 12, 13 and 14) and no reason could be found outside the CI.
+
+### Fixed
+
+- The correction of the page breaks in `src/core/pagination-plugin.ts` was applied once at the end without being measured again, and the marks that draw the cut rows came after it, also unmeasured. The layout now measures every break again after the marks are in place and, while one is more than half a pixel off its page top, runs the correction again (at most two more times, so a layout that never settles still ends). This is a safety net: it changes nothing when every break is already in place.
+
+### Added
+
+- A page can set the attribute `data-ddt-trace-on` on the editor element to get notes in `data-ddt-trace` (JSON) about the correction: how many passes each run used, why it stopped (settled, last pass applied, pass budget used, break count mismatch), the worst distance of a break per pass, and what the final looks found. It is off by default and meant for tests; it is not part of the public API.
+
+### Changed
+
+- Tests: "paste a very large HTML" in `tests/browser/qa/paste-delete.spec.mjs` turns the notes on, prints them in its failure message, and asserts that the final look found every break within half a pixel.
+
 ## 0.17.8 - 2026-12-16
 
 The browser spec that fails only in Firefox on the Linux runner of the CI now says where the page breaks that are off sit (patch, tests only; nothing in `src/` changed).
