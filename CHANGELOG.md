@@ -11,6 +11,15 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.8 - 2026-12-16
+
+The browser spec that fails only in Firefox on the Linux runner of the CI now says where the page breaks that are off sit (patch, tests only; nothing in `src/` changed).
+
+### Changed
+
+- Tests: `tests/browser/qa/_qa.mjs` (`invariantTol`) adds to every page break that is off its page top the kind of break (block or line), its height, page, inset, whether it sits in a table cell, the row and the row's position, and the text before and after it; nothing is added while all breaks are right.
+- Tests: when "paste a very large HTML" in `tests/browser/qa/paste-delete.spec.mjs` fails, its message lists those details for up to six breaks and measures them again after one more layout, so the next CI run says whether the breaks were only late or are worked out wrong. The check still fails in Firefox on Ubuntu (run 12 and 13 of the CI: breaks 37 and 38 of 40 are 3.95 and 8.03 px off); the cause is not found yet and could not be reproduced outside the CI.
+
 ## 0.17.7 - 2026-12-15
 
 The page breaks of a long table are now all put in place, also in Firefox on Linux, and the zoom check no longer expects the same page count from a font that wraps differently (patch, bug fix).

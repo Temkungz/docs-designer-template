@@ -58,10 +58,32 @@ export async function createQa(title, pageOpts) {
       const m = ed.getLayout().marginsMm
       const originTop = pm.getBoundingClientRect().top + px(m.top)
       const sp = [...pm.querySelectorAll('.ddt-pagebreak')]
+      // What a break that is off looks like, so a failure that cannot be reproduced elsewhere says where it sits (type of break, row, text around it).
+      const describe = (s) => {
+        const wrap = s.closest('.ddt-pb-line') ?? s
+        const tr = s.closest('tr:not(.ddt-pagebreak)')
+        const table = s.closest('table')
+        const rows = table ? [...table.querySelectorAll(':scope > tbody > tr:not(.ddt-pagebreak), :scope > tr:not(.ddt-pagebreak)')] : []
+        const around = (n, take) => (n?.textContent ?? '').slice(take < 0 ? take : 0, take < 0 ? undefined : take).replace(/\s+/g, ' ')
+        return {
+          tag: s.tagName.toLowerCase() + (s.closest('.ddt-pb-line') ? ' (line)' : ''),
+          height: s.style.height,
+          page: Number(s.dataset.ddtPage) || null,
+          inset: Number(s.dataset.ddtInset || 0),
+          inCell: !!s.closest('td,th'),
+          row: tr ? rows.indexOf(tr) : -1,
+          rows: rows.length,
+          rowPx: tr ? [Math.round(tr.getBoundingClientRect().top - originTop), Math.round(tr.getBoundingClientRect().height)] : null,
+          top: Math.round((s.getBoundingClientRect().top - originTop) * 100) / 100,
+          before: around(wrap.previousSibling, -24),
+          after: around(wrap.nextSibling, 24),
+        }
+      }
       // a break inside a split table row ends below the page top, by the cell's padding and border
       const bad = sp
-        .map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (Number(s.dataset.ddtPage) || i + 1) * pitch - Number(s.dataset.ddtInset || 0) }))
+        .map((s, i) => ({ i, d: s.getBoundingClientRect().bottom - originTop - (Number(s.dataset.ddtPage) || i + 1) * pitch - Number(s.dataset.ddtInset || 0), s }))
         .filter((x) => Math.abs(x.d) > 1.5)
+        .map(({ i, d, s }) => ({ i, d, ...describe(s) }))
       const contentH = px(sheetMm - m.top - m.bottom)
       let overflow = 0
       let worst = 0

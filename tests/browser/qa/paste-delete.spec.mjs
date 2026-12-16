@@ -114,7 +114,16 @@ await check('paste a very large HTML (300 paragraphs with spans + 40-row table):
   // and there can be more spacers than pages - 1.
   await settle()
   const r = await invariantTol()
-  assert.deepEqual(r.bad, [], 'large html bad breaks ' + JSON.stringify(r.bad.slice(0, 3)))
+  if (r.bad.length) {
+    // This check fails in Firefox on the Linux runner of the CI and nowhere else: say as much as possible about it. After one more layout
+    // the same breaks are measured again (a break that is right then was only late; one that stays off is worked out wrong), and the
+    // page numbers and the break counts are listed.
+    await page.evaluate(() => window.ed.layoutNow())
+    await settle()
+    const again = await invariantTol()
+    const details = JSON.stringify({ pages: r.pages, spacers: r.spacers, bad: r.bad.slice(0, 6), afterOneMoreLayout: { pages: again.pages, bad: again.bad.slice(0, 6) } })
+    assert.deepEqual(r.bad, [], 'large html bad breaks ' + details)
+  }
   assert.equal(r.overflow, 0, 'large html overflow')
 })
 
