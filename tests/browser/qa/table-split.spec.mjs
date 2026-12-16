@@ -328,18 +328,45 @@ await check('a merged group splits in a zoomed page (CSS zoom 1.5 and 0.7) and h
   await mount(tableDoc(rows()))
   await settle()
   const plain = await page.evaluate(() => window.ed.getPageCount())
+  const textLines = () =>
+    page.evaluate(() => {
+      let n = 0
+      const walker = document.createTreeWalker(document.querySelector('.ProseMirror'), NodeFilter.SHOW_TEXT)
+      for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+        if (t.parentElement?.closest('.ddt-pagebreak, .ddt-pb-line')) continue
+        const range = document.createRange()
+        range.selectNodeContents(t)
+        n += [...range.getClientRects()].filter((r) => r.height > 0).length
+      }
+      return n
+    })
+  const plainLines = await textLines()
   try {
     for (const zoom of [1.5, 0.7]) {
       await page.evaluate((z) => (document.getElementById('app').style.zoom = z), zoom)
       await mount(tableDoc(rows()))
       await settle()
       assert.equal((await marks()).tables, 1, 'zoom ' + zoom)
-      assert.equal((await marks()).pages, plain, 'zoom ' + zoom + ': pages')
       assert.deepEqual(await geometry(), [], 'zoom ' + zoom)
+      // A font can wrap differently at a fractional size (the CI browsers do at 0.7), and that alone can change the page count by one:
+      // the page count has to be the same only when the lines are the same.
+      const lines = await textLines()
+      const pages = (await marks()).pages
+      if (lines === plainLines) assert.equal(pages, plain, 'zoom ' + zoom + ': pages')
+      else assert.ok(Math.abs(pages - plain) <= 1, `zoom ${zoom}: ${pages} pages against ${plain} (lines ${lines} against ${plainLines})`)
     }
   } finally {
     await page.evaluate(() => (document.getElementById('app').style.zoom = ''))
   }
+})
+
+await check('a long table with a cut row on almost every page ends with every page break in place', async () => {
+  const rows = Array.from({ length: 120 }, (_, i) => row(cell(paras(3, 40 + (i % 5) * 7, i)), cell(paras(1, 20, i + 3))))
+  await mount(tableDoc(rows, 1, 1))
+  await settle()
+  assert.ok((await marks()).pages > 30, 'a long table: ' + (await marks()).pages + ' pages')
+  await sound('120 rows')
+  assert.deepEqual(await geometry(), [], '120 rows')
 })
 
 // Typing into a table near the page end: the row is cut where the page ends, it does not jump to the next page as one block.

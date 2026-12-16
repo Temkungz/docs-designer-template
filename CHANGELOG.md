@@ -11,6 +11,18 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.7 - 2026-12-15
+
+The page breaks of a long table are now all put in place, also in Firefox on Linux, and the zoom check no longer expects the same page count from a font that wraps differently (patch, bug fix).
+
+### Fixed
+
+- A table with many cut rows (more than about a dozen pages of rows that cross a page end) could end with the last page breaks a few pixels off, so a page did not start exactly on its page top. The correction loop that nudges each break needs one pass for every cut row and, in Firefox on Linux, a second pass for some of them; it had a pass for each cut row and eight more. It now has two passes for each cut row and eight more (a layout without cut rows is not slower). Found by the first CI run of 0.17.6 (`paste-delete` in Firefox on ubuntu: breaks 37 and 38 of 40 were 4 and 8 px off).
+
+### Changed
+
+- Tests: `tests/browser/qa/table-split.spec.mjs` has a new check, a table of 120 rows with a cut row on almost every page (it fails when the correction loop is cut to ten passes). The zoom check of a merged group (CSS zoom 1.5 and 0.7) demands the same page count as without zoom only when the text has the same number of lines; a font that wraps differently at a fractional size can give one page more or less, and the Playwright Chromium of the CI does at 0.7 (7 pages against 8). The geometry of the cells is still checked at every zoom.
+
 ## 0.17.6 - 2026-12-15
 
 A table row, also one tied by a merged cell, is now split where the page ends, not only when it is taller than a page (patch, bug fix).

@@ -385,7 +385,9 @@ export const Pagination = Extension.create<PaginationOptions>({
               // spacers really ended up and nudge each height so every page starts exactly on its page top.
               // A change inside a split row can change the row's height, so what follows such a row is measured again.
               // A cell break in a row below another one waits until the row above is in place, so every split row can take a pass of its own.
-              const passes = 8 + Math.min(120, new Set(resolved.filter((b) => b.flow).map((b) => b.unit)).size)
+              // Every cut row can need two passes (the pass that moves it and the pass that finds it in place) and Firefox on Linux does:
+              // with fewer passes the last rows of a long table were left a few pixels off.
+              const passes = 8 + 2 * Math.min(120, new Set(resolved.filter((b) => b.flow).map((b) => b.unit)).size)
               for (let pass = 0; pass < passes && resolved.length; pass++) {
                 if (trimPins(view, measured.splitRows, pins, scale)) {
                   view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
