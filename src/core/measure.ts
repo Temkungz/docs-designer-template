@@ -172,8 +172,10 @@ export function measureDocument(view: EditorView, originY: number, scale: number
       })
       return
     }
-    // A table inside a cell of a split row stays one box: its rows cannot take their own spacers there.
-    if (name === 'table' && flow === main) {
+    // The rows of a table are units of their own, in the document and (since 0.17.11) in a cell of a row that is split over pages:
+    // a table inside a cell is cut between its rows, as Word does. A row of such a table is not split itself, and a table inside
+    // that row stays one box with it (one level of nesting is cut; a nested row taller than a page still runs over the page end).
+    if (name === 'table') {
       // A cell with rowspan > 1 ties the rows it covers together: a page break between two of them would put the
       // spacer row inside the cell (the rows below shift one column left). Such rows form ONE unit, so the break
       // can only come before a row that no cell above reaches into.
@@ -223,6 +225,7 @@ export function measureDocument(view: EditorView, originY: number, scale: number
         // Every row, or group of rows tied by a merged cell, can be cut where a page ends: its cells run over the pages on their own.
         // (The pagination moves the whole row to the next page when no cell can get a line onto this one.) The cells are measured only
         // when the row reaches the end of a page, which is where it matters.
+        if (flow !== main) return
         const unitIndex = flow.units.length - 1
         const unit = flow.units[unitIndex] as LayoutUnit
         if (tall) splitRow(unitIndex, pos, g.members)

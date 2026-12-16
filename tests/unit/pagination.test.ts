@@ -165,6 +165,56 @@ describe('computePageBreaks: a table row split cell by cell', () => {
   })
 })
 
+describe('computePageBreaks: a table inside a split row, its rows are units of the cell', () => {
+  const inset = 2
+  /** An outer row at `top` with one cell: a line of text, then a table of `rows` rows of 10px (the first `header` of them header rows), then a line. */
+  function nestedTable(rows: number, header = 0, top = 10): LayoutUnit[] {
+    const cell: LayoutUnit[] = [{ top: top + inset, bottom: top + inset + 10, blockId: 0, lineIndex: 0, lineCount: 1 }]
+    for (let r = 0; r < rows; r++) {
+      const u: LayoutUnit = { top: top + inset + 10 + r * 10, bottom: top + inset + 20 + r * 10, blockId: 1 + r, lineIndex: 0, lineCount: 1 }
+      if (r < header) u.keepWithNext = true
+      cell.push(u)
+    }
+    const end = top + inset + 10 + rows * 10
+    cell.push({ top: end, bottom: end + 10, blockId: 100, lineIndex: 0, lineCount: 1 })
+    const height = rows * 10 + 20 + 2 * inset
+    return [
+      { top: 0, bottom: top, blockId: 50, lineIndex: 0, lineCount: 1 },
+      { top, bottom: top + height, blockId: 51, lineIndex: 0, lineCount: 1, cells: [cell], cellInset: inset },
+    ]
+  }
+
+  it('cuts the table before a row, never inside one, with the inset kept free at both ends of a page', () => {
+    const units = nestedTable(30)
+    const r = computePageBreaks(units, geo, { widowControl: false })
+    const cuts = r.breaks.filter((b) => b.cell === 0)
+    // seen from the inset, the cell starts at 10 and a page ends at 96 (100 minus the inset at both ends): 8 lines of 10px fit, the ninth starts the next page
+    expect(cuts.length).toBeGreaterThanOrEqual(3)
+    for (const c of cuts) expect(c.cellUnit).toBeGreaterThanOrEqual(1)
+    expect(cuts[0]?.cellUnit).toBe(8)
+    expect(r.pageCount).toBeGreaterThanOrEqual(4)
+  })
+
+  it('keeps a header row with the row under it', () => {
+    // the first nested row is a header row: it is never the last thing on a page
+    for (let before = 0; before < 12; before++) {
+      const units = nestedTable(20, 1, 10 + before * 10)
+      const header = (units[1]?.cells?.[0] as LayoutUnit[])[1] as LayoutUnit
+      const r = computePageBreaks(units, geo, { widowControl: false })
+      const cut = r.breaks.find((b) => b.cell === 0)
+      // no cut lands right after the header row (unit 2 would start a page while the header stays below)
+      expect(cut?.cellUnit === 2).toBe(false)
+      expect(header.keepWithNext).toBe(true)
+    }
+  })
+
+  it('leaves a table that fits the page whole', () => {
+    const r = computePageBreaks(nestedTable(5), geo, { widowControl: false })
+    expect(r.breaks).toHaveLength(0)
+    expect(r.pageCount).toBe(1)
+  })
+})
+
 describe('computePageBreaks: rows tied by a merged cell, split cell by cell', () => {
   const inset = 2
   const top = 10

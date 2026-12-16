@@ -11,6 +11,21 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.11 - 2026-12-16
+
+A table inside a table cell is now cut between its own rows where a page ends, as Word does (patch, bug fix). Until now such a table was one box: when it was taller than the rest of the page it moved to the top of the next page, and when it was taller than a whole page its last rows ran through the bottom margin, the gap between the pages and the top margin of the next page.
+
+### Fixed
+
+- A table inside a cell of a row that crosses the end of a page is cut before the nested row that does not fit, and the rows after it go on at the top of the next page. The borders close and open at the page edge as they do for the outer row. A nested table of 45 rows (about one and a half pages) used to leave a large empty block on page 1 and push seven rows through the margins; it now fills page 1 and goes on at the top of page 2. A nested table that fits on a page is moved to the next page only when its first row does not fit.
+- Typing, deleting rows, undo, the arrow keys (they walk the nested rows one by one across the cut), CSS zoom and print (the PDF has the pages of the screen) work with a cut nested table.
+
+### Changed
+
+- Known limits (the README and `docs/FEATURES.md` say so): only one level of nesting is cut, so a table inside a nested row stays one box with that row; a nested row taller than a page is not split (it runs over the page end, as a single line taller than a page does); the header row of a nested table is not repeated on the next page (Microsoft's support answers say Word cannot repeat it in a nested table either).
+- Tests: `tests/browser/qa/table-split.spec.mjs` has 11 shapes of nested tables (between paragraphs, 20, 45 and 90 rows, in both cells, with a header row, in a merged cell, in a lower row of a merged group, with a merged cell inside, two levels deep, rows of several lines) over 4 page layouts; typing, deleting rows and undo; the arrow keys over a cut; zoom 1.5 and 0.7; a nested row taller than a page; the PDF page count. `tests/unit/pagination.test.ts` has three tests of a table inside a split row.
+- Docs: README, `docs/FEATURES.md`, `docs/ARCHITECTURE.md` and the limits table in `docs/journal/M5-review-and-hardening.md` say that a table inside a cell is cut between its rows, and name what is still not cut.
+
 ## 0.17.10 - 2026-12-16
 
 The Next.js demo now says what was wrong when you load a document the editor has to repair, as the main demo does (patch, demo, tests and docs only; nothing in `src/` changed).

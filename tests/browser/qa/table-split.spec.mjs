@@ -414,4 +414,235 @@ const typingCase = (rows) => async () => {
 await check('typing into a merged cell until it passes the page end cuts the block there (it does not move to the next page as a whole)', typingCase([row(cell([para('เริ่ม')], span(2)), cell([para('ขวาบน')])), row(cell([para('ขวาล่าง')]))]))
 await check('typing into a plain row until it passes the page end cuts the row there too', typingCase([row(cell([para('เริ่ม')]), cell([para('ขวา')]))]))
 
+// A table inside a cell of a row that is split is cut between its own rows (0.17.11), as Word does.
+const nrow = (i) => row(cell([para('ย่อย ' + i)]), cell([para('ค่า ' + i)]))
+const nestedTable = (n, from = 0, head = false) => ({
+  type: 'table',
+  content: [...(head ? [row(th([para('หัวย่อย')]), th([para('ค่า')]))] : []), ...Array.from({ length: n }, (_, i) => nrow(from + i))],
+})
+/** Nested shapes: [name, document, rows of the nested tables, expected cuts inside nested tables (at least)]. */
+const nestedShapes = () => [
+  ['nested table of 45 rows between two paragraphs', tableDoc([row(cell([para('ก่อน'), nestedTable(45), para('หลัง')]), cell(paras(1, 10)))]), 45, 1],
+  ['nested table of 20 rows that fits one page, outer row crossing the page end', tableDoc([row(cell([para('ก่อน'), nestedTable(20), para('หลัง')]), cell(paras(1, 10)))], 9, 1), 20, 0],
+  ['nested table of 90 rows, more than two pages', tableDoc([row(cell([nestedTable(90)]), cell(paras(1, 10)))]), 90, 2],
+  ['a nested table in each of two cells', tableDoc([row(cell([nestedTable(40)]), cell([para('ขวา'), nestedTable(55, 100)]))]), 95, 1],
+  ['nested table with a header row', tableDoc([row(cell([para('ก่อน'), nestedTable(50, 0, true)]), cell(paras(1, 10)))]), 51, 1],
+  ['nested table after a long paragraph, short rows follow the outer row', tableDoc([row(cell([...paras(4, 60), nestedTable(35)]), cell(paras(1, 10))), ...shortRows(3)]), 35, 1],
+  ['nested table in a merged cell of 2 rows', tableDoc([row(cell([nestedTable(45)], span(2)), cell(paras(1, 20, 2))), row(cell(paras(1, 20, 3)))]), 45, 1],
+  [
+    'nested table with a merged cell in it',
+    tableDoc([row(cell([{ type: 'table', content: [row(cell([para('ผสม')], span(2)), cell([para('ก')])), row(cell([para('ข')])), ...Array.from({ length: 40 }, (_, i) => nrow(i))] }]), cell(paras(1, 10)))]),
+    42,
+    1,
+  ],
+  ['nested table in a lower row of a merged group', tableDoc([row(cell(paras(2, 30), span(2)), cell(paras(1, 20, 2))), row(cell([para('ก่อน'), nestedTable(45)]))]), 45, 1],
+  [
+    'a small table inside a nested row (two levels)',
+    tableDoc([row(cell([{ type: 'table', content: Array.from({ length: 40 }, (_, i) => row(cell([para('ย่อย ' + i), { type: 'table', content: [row(cell([para('ใน')]), cell([para('สุด')]))] }]), cell([para('ค่า')]))) }]), cell(paras(1, 10)))]),
+    // 40 nested rows and the small table in each
+    80,
+    1,
+  ],
+  ['nested table of 3-line rows', tableDoc([row(cell([{ type: 'table', content: Array.from({ length: 14 }, (_, i) => row(cell(paras(1, 8, i)), cell([para('ค่า')]))) }]), cell(paras(1, 10)))]), 14, 1],
+]
+/** Rows of nested tables follow each other, stay inside the content area of their page, and none is lost. */
+const nestedGeometry = () =>
+  page.evaluate(() => {
+    const issues = []
+    const ed = window.ed
+    const pm = document.querySelector('.ProseMirror')
+    const px = (mm) => (mm * 96) / 25.4
+    const sheetMm = window.DDT.pageSizeMm(ed.getLayout()).height
+    const pitch = px(sheetMm) + 38
+    const m = ed.getLayout().marginsMm
+    // a zoomed page magnifies every client rect
+    const scale = pm.getBoundingClientRect().width / pm.offsetWidth
+    const originTop = pm.getBoundingClientRect().top + px(m.top) * scale
+    const contentH = px(sheetMm - m.top - m.bottom)
+    let rows = 0
+    let cuts = 0
+    for (const table of pm.querySelectorAll('td table, th table')) {
+      cuts += table.querySelectorAll(':scope > tbody > tr.ddt-pagebreak').length
+      let prev = null
+      ;[...table.querySelectorAll(':scope > tbody > tr:not(.ddt-pagebreak)')].forEach((tr, ri) => {
+        rows++
+        const r = tr.getBoundingClientRect()
+        const top = (r.top - originTop) / scale
+        const bottom = (r.bottom - originTop) / scale
+        if (prev && top < prev - 1.5) issues.push(`nested row ${ri} starts ${Math.round(prev - top)}px above the end of the row before it`)
+        prev = bottom
+        const pg = Math.floor((top + bottom) / 2 / pitch)
+        if (r.height / scale < contentH && bottom > pg * pitch + contentH + 2) issues.push(`nested row ${ri} runs ${Math.round(bottom - (pg * pitch + contentH))}px past the end of page ${pg + 1}`)
+      })
+    }
+    return { issues, rows, cuts }
+  })
+
+await check('a table inside a split row is cut between its rows: nothing runs into a margin, no row is lost, text is the same after a second layout', async () => {
+  for (const [shape, doc, nestedRows, minCuts] of nestedShapes()) {
+    for (const [name, layout] of layouts) {
+      await mount(doc)
+      if (layout) await page.evaluate((l) => window.ed.setLayout(l), layout)
+      await settle()
+      const label = `${shape} / ${name}`
+      await sound(label)
+      assert.deepEqual(await geometry(), [], label)
+      const g = await nestedGeometry()
+      assert.deepEqual(g.issues, [], label)
+      assert.equal(g.rows, nestedRows, label + ': nested rows')
+      // a smaller sheet or margins only make more cuts
+      if (!layout) assert.ok(g.cuts >= minCuts, `${label}: ${g.cuts} cuts inside nested tables, at least ${minCuts} expected`)
+      const before = await textOf()
+      await page.evaluate(() => window.ed.layoutNow())
+      assert.equal(await textOf(), before, label + ': text changed by a second layout')
+    }
+  }
+})
+
+await check('a nested table that fits a page moves whole only when no row of it fits, never leaves rows past the page end', async () => {
+  await mount(tableDoc([row(cell([para('ก่อน'), nestedTable(20), para('หลัง')]), cell(paras(1, 10)))], 9, 1))
+  await settle()
+  await sound('fits one page')
+  const g = await nestedGeometry()
+  assert.deepEqual(g.issues, [])
+  assert.equal(g.rows, 20)
+})
+
+await check('typing in a nested table keeps its cuts right; deleting rows makes it whole again and undo brings the cut back', async () => {
+  await mount(tableDoc([row(cell([para('ก่อน'), nestedTable(45), para('หลัง')]), cell(paras(1, 10)))]))
+  await settle()
+  const cutsNow = async () => (await nestedGeometry()).cuts
+  assert.ok((await cutsNow()) >= 1)
+  await focusEditor()
+  // put the caret in the text of a nested cell and type
+  await page.evaluate(() => {
+    let at = 0
+    window.ed.tiptap.state.doc.descendants((node, pos) => {
+      if (!at && node.type.name === 'tableCell' && node.textContent.startsWith('ย่อย 3')) at = pos + 2 + 6
+    })
+    window.ed.tiptap.commands.setTextSelection(at)
+  })
+  for (let step = 0; step < 12; step++) {
+    await page.keyboard.type('พิมพ์ต่อเนื่องในช่องย่อย ', { delay: 0 })
+    await settle()
+    await sound(`typing step ${step}`)
+    const g = await nestedGeometry()
+    assert.deepEqual(g.issues, [], `typing step ${step}`)
+    assert.equal(g.rows, 45, `typing step ${step}: rows`)
+  }
+  // delete 40 of the 45 rows: the nested table fits the page again
+  await page.evaluate(() => {
+    const t = window.ed.tiptap
+    let nested = null
+    t.state.doc.descendants((node, pos, parent) => {
+      if (!nested && node.type.name === 'table' && parent && parent.type.name === 'tableCell') nested = { pos, node }
+    })
+    let from = nested.pos + 1
+    let to = from
+    nested.node.forEach((rowNode, _offset, index) => {
+      if (index < 5) from += rowNode.nodeSize
+      if (index < 45) to += rowNode.nodeSize
+    })
+    t.chain().deleteRange({ from, to: to - nested.node.lastChild.nodeSize }).run()
+  })
+  await settle()
+  await settle()
+  await sound('after deleting rows')
+  const after = await nestedGeometry()
+  assert.deepEqual(after.issues, [])
+  assert.ok(after.rows < 45)
+  await page.evaluate(() => window.ed.tiptap.commands.undo())
+  await settle()
+  await settle()
+  await sound('after undo')
+  const undone = await nestedGeometry()
+  assert.deepEqual(undone.issues, [])
+  assert.equal(undone.rows, 45)
+  assert.ok(undone.cuts >= 1, 'the cut did not come back after undo')
+})
+
+await check('ArrowDown and ArrowUp walk the rows of a nested table over a page cut, one row at a time; Backspace at the start of the first row after the cut does not touch the cut', async () => {
+  await mount(tableDoc([row(cell([para('ก่อน'), nestedTable(45), para('หลัง')]), cell(paras(1, 10)))]))
+  await settle()
+  const where = () =>
+    page.evaluate(() => {
+      const { $from } = window.ed.tiptap.state.selection
+      return $from.parent.textContent
+    })
+  const goTo = (text) =>
+    page.evaluate((t) => {
+      let at = 0
+      window.ed.tiptap.state.doc.descendants((node, pos) => {
+        if (!at && node.isTextblock && node.textContent === t) at = pos + 1
+      })
+      window.ed.tiptap.commands.setTextSelection(at)
+      window.ed.tiptap.commands.scrollIntoView()
+    }, text)
+  await focusEditor()
+  await goTo('ย่อย 0')
+  assert.equal(await where(), 'ย่อย 0')
+  for (let i = 1; i <= 44; i++) {
+    await page.keyboard.press('ArrowDown')
+    await page.waitForFunction((t) => window.ed.tiptap.state.selection.$from.parent.textContent === t, 'ย่อย ' + i, { timeout: 2000 }).catch(() => {})
+    assert.equal(await where(), 'ย่อย ' + i, `ArrowDown number ${i}`)
+  }
+  for (let i = 43; i >= 0; i--) {
+    await page.keyboard.press('ArrowUp')
+    await page.waitForFunction((t) => window.ed.tiptap.state.selection.$from.parent.textContent === t, 'ย่อย ' + i, { timeout: 2000 }).catch(() => {})
+    assert.equal(await where(), 'ย่อย ' + i, `ArrowUp to ${i}`)
+  }
+  // the first row after the cut: find it by the spacer that sits in front of it
+  const firstAfter = await page.evaluate(() => {
+    const sp = document.querySelector('.ProseMirror td table tr.ddt-pagebreak')
+    return sp?.nextElementSibling?.querySelector('p')?.textContent ?? null
+  })
+  assert.ok(firstAfter, 'no cut inside the nested table')
+  await goTo(firstAfter)
+  const rowsBefore = (await nestedGeometry()).rows
+  await page.keyboard.press('Backspace')
+  await settle()
+  assert.equal((await nestedGeometry()).rows, rowsBefore, 'Backspace at the start of a nested cell removed a row')
+  await sound('after Backspace')
+})
+
+await check('a nested row taller than a page is the limit: it is not cut, but the layout settles, no text is lost and the other nested rows are still cut', async () => {
+  const tallRow = row(cell(paras(12)), cell([para('ค่า')]))
+  await mount(tableDoc([row(cell([para('ก่อน'), nestedTable(10), { type: 'table', content: [tallRow] }, nestedTable(30, 100), para('หลัง')]), cell(paras(1, 10)))]))
+  await settle()
+  const before = await textOf()
+  await page.evaluate(() => window.ed.layoutNow())
+  await settle()
+  assert.equal(await textOf(), before, 'text changed by a second layout')
+  assert.ok((await marks()).pages >= 2)
+  assert.ok((await nestedGeometry()).cuts >= 1, 'the rows after the tall row are not cut')
+})
+
+await check('a nested split table in a zoomed page (CSS zoom 1.5 and 0.7)', async () => {
+  try {
+    for (const zoom of [1.5, 0.7]) {
+      await page.evaluate((z) => (document.getElementById('app').style.zoom = z), zoom)
+      await mount(tableDoc([row(cell([para('ก่อน'), nestedTable(45), para('หลัง')]), cell(paras(1, 10)))]))
+      await settle()
+      const g = await nestedGeometry()
+      assert.deepEqual(g.issues, [], 'zoom ' + zoom)
+      assert.equal(g.rows, 45)
+    }
+  } finally {
+    await page.evaluate(() => (document.getElementById('app').style.zoom = ''))
+  }
+})
+
+await chromiumCheck('print: a nested split table has the pages of the screen in the PDF (at most one fewer), rows in order', async () => {
+  for (const [shape, doc] of nestedShapes()) {
+    await mount(doc)
+    await settle()
+    const { pages } = await marks()
+    await page.emulateMedia({ media: 'print' })
+    const pdf = await page.pdf({ preferCSSPageSize: true })
+    await page.emulateMedia({ media: 'screen' })
+    const printed = (pdf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length
+    assert.ok(printed === pages || printed === pages - 1, `${shape}: ${printed} pages in the PDF, ${pages} on screen`)
+  }
+})
+
 await q.finish()
