@@ -94,6 +94,23 @@ try {
   assert.equal(await page.textContent('.ProseMirror'), 'loaded json')
   console.log('ok - Load JSON')
 
+  // A document the editor has to repair is explained on the page (like the main demo), and the box shows what the editor really uses.
+  const status = () => page.textContent('[data-testid=status]')
+  const bad = { ...doc, layout: { ...doc.layout, marginsMm: { ...doc.layout.marginsMm, top: -5 } } }
+  await page.fill('[data-testid=json]', JSON.stringify(bad))
+  await page.click('button:has-text("Load JSON")')
+  await settle()
+  assert.match(await status(), /^Loaded with problems: .*top: -5 is outside .*\[out-of-range\]/)
+  assert.equal((await json()).layout.marginsMm.top, 5)
+  assert.equal(await page.textContent('.ProseMirror'), 'loaded json')
+  // A value that is no document at all is refused and the document stays.
+  await page.fill('[data-testid=json]', '"oops"')
+  await page.click('button:has-text("Load JSON")')
+  await settle()
+  assert.match(await status(), /^Not loaded, the document is unchanged: /)
+  assert.equal(await page.textContent('.ProseMirror'), 'loaded json')
+  console.log('ok - a document that needs repair or is refused is explained on the page')
+
   assert.deepEqual(errors, [])
   console.log('ok - no console errors')
   await browser.close()

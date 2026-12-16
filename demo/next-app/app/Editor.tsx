@@ -43,7 +43,7 @@ export default function Editor() {
         >
           Save
         </button>
-        <span style={{ fontSize: 12 }}>{status}</span>
+        <span data-testid="status" style={{ fontSize: 12 }}>{status}</span>
         <strong data-testid="pages" style={{ marginLeft: 'auto' }}>Pages: {pages}</strong>
       </div>
 
@@ -64,6 +64,16 @@ export default function Editor() {
             setJsonText('')
           }}
           onPagesChange={setPages}
+          // Same message as the main demo: a value or layout the editor could not use as it was given. A repaired document is
+          // read back from the editor, so the box shows what the editor really uses (not what was typed).
+          onInvalidData={(report) => {
+            const done = report.code === 'rejected' ? 'Not loaded, the document is unchanged' : 'Loaded with problems'
+            setStatus(done + ': ' + report.issues.map((issue) => issue.message + ' [' + issue.code + ']').join('; '))
+            if (report.code !== 'rejected' && handle.current) {
+              setValue(handle.current.getValue())
+              setJsonText('')
+            }
+          }}
         />
         <div>
           <h2 style={{ fontSize: 14, margin: '0 0 6px' }}>Document JSON (live)</h2>

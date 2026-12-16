@@ -11,6 +11,19 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.17.10 - 2026-12-16
+
+The Next.js demo now says what was wrong when you load a document the editor has to repair, as the main demo does (patch, demo, tests and docs only; nothing in `src/` changed).
+
+### Fixed
+
+- Demo: `demo/next-app` did not pass `onInvalidData`. Loading JSON that the editor repairs (for example a top margin of `-5`) printed "Loaded." and kept `-5` in the JSON box while the editor used `5`; the problem was only in the console. The page now shows "Loaded with problems: ... [out-of-range]" (or "Not loaded, the document is unchanged: ..." for a value that is no document) and the box shows what the editor really uses after a repair.
+
+### Changed
+
+- Tests: `npm run test:next-demo` loads a document with a top margin of `-5` and a value that is no document, and checks the message on the page and the box.
+- Docs: the last lines of `demo/next-app/README.md` said the demo's own buttons call `handle.tiptap.chain()`; the toolbar has been the library's own for a long time. They now say that, and describe `onInvalidData`.
+
 ## 0.17.9 - 2026-12-16
 
 The page-break correction now looks at its own result before it stops, and can say how it went (patch, bug fix and tests). In Firefox on the Linux runner of the CI the last two page breaks of a long table stayed 3.95 and 8.03 px off (runs 12, 13 and 14) and no reason could be found outside the CI.

@@ -21,5 +21,5 @@ How it is wired:
   `next/dynamic(..., { ssr: false })` because the editor needs the browser (DOM, layout measuring).
 - `app/DesignerClient.tsx` imports `DocsDesigner` from `docs-designer-template/react`.
   `next/dynamic` does not forward `ref`, so the handle is passed as the normal prop `handleRef`.
-- The toolbar calls `handle.tiptap.chain().focus().toggleBold().run()` and friends (commands that do not
-  exist, e.g. `setTextAlign` without the extension, are skipped).
+- The toolbar and the ruler are the library's own (`toolbar` and `ruler` props); the demo has no buttons of its own for formatting.
+- `onInvalidData` shows what the editor could not use when you press Load JSON (for example a top margin of `-5`, which the editor repairs to `5`). Without it the report only goes to `console.warn`.
