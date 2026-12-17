@@ -11,6 +11,19 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.18.6 - 2026-12-17
+
+Five browser checks of the tall-line work no longer depend on the fonts of the machine (patch, tests only; the library code is unchanged).
+
+### Changed
+
+- Tests: `tests/browser/qa/tall-line.spec.mjs` and `tests/browser/qa/click-side.spec.mjs` had been written and run only with the fonts of the Linux test machine. On a Mac (default font Tahoma: tall letters, a baseline that lies below the capped box) five checks failed, also with the code of 0.18.4, and they would have failed on the macOS and Windows jobs of the CI. What they assumed, and what they check now:
+  - A 400 pt line is as tall as the content area, to within the rounding (A5 portrait). On A5 landscape and on a 100 mm square the paragraph's own small text sits on the baseline, which with a font like Tahoma lies below the capped box, so the line is taller by what sticks out (19 px and 72 px with Tahoma). The allowed excess is worked out from the font that is really used (`strutAllowance`: the paragraph's line height, plus how far the baseline lies below the capped box, plus 8 px for rounding), measured on the span of the big font, and the failure message of the first check prints the font's ascent, descent and the strut.
+  - The paper of the sheet covers the capped line (the content area) and not the whole line box, which may stick out below the paper on a tiny page.
+  - A paragraph with the letters `Hy Hy` at 400 pt has at least two tall lines on a page of its own (before, `Hy` was assumed to be too wide to share a line, which is true for Liberation and not for Tahoma), and the small text on the line of a tall glyph may end below the content area by the same allowance.
+  - The click on the right half of a tall `H` is tested on a custom page 151 x 148 mm with 20 mm margins (text width 111 mm), which holds an `H` but never the `H` and the `y` beside it, so the `H` is the last letter of its line in any font (on A5 landscape the two letters fit side by side in Tahoma and the click was not at a page end).
+  - Checked in the cloud with a font made to look like Tahoma (`@font-face` on Liberation Sans with `ascent-override` 100 %, `descent-override` 20.7 %, `size-adjust` 97 %): the old specs fail there as on the Mac (line 409 px against 397 px, `'Hy' !== 'H'`) and the new ones pass, also with the normal fonts of the cloud.
+
 ## 0.18.5 - 2026-12-17
 
 The End key and the arrow keys at the end of a page keep the caret on the right side of the page break (patch, bug fix; also for ordinary text, not only for a tall line).

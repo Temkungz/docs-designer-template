@@ -200,7 +200,10 @@ await check('a click between an edit and the next layout puts the caret where it
 })
 
 await check('a very tall line: a click on the right half of a letter puts the caret next to that letter', async () => {
-  await mount(makeDoc([thaiParagraph(0, 20), big('Hy', 450)], { size: 'A5', orientation: 'landscape' }))
+  // A page whose text width (111 mm, 420 px) holds an H of 400 pt in any font (at most 0.75 em, about 400 px) but not the H and the y beside it
+  // (at least 1.1 em), so the y is on the next page whatever font the system has: the H is the last letter of its line. (On an A5 landscape
+  // page the two letters fit side by side in the narrower fonts, e.g. Tahoma on a Mac, and the click then is not at a page end.)
+  await mount(makeDoc([thaiParagraph(0, 20), big('Hy', 450)], { size: 'custom', widthMm: 151, heightMm: 148, marginsMm: { top: 20, right: 20, bottom: 20, left: 20 } }))
   await settle()
   const geo = await page.evaluate(() => {
     const p = [...document.querySelector('.ProseMirror').children].filter((e) => !e.classList.contains('ddt-pagebreak')).pop()

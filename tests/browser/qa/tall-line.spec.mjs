@@ -36,20 +36,54 @@ const paragraphs = () =>
 /** How far a block starts below the top of the page it is on. */
 const belowPageTop = (top, pitch) => top - Math.round(top / pitch) * pitch
 
-for (const [name, layout, slack = 3] of [
+/**
+ * How much taller than the capped box (the content area) the line of a very large font may be. The box of the big font is centred on the
+ * middle of the font's own ascent and descent, so when the cap is much smaller than the font the baseline can lie outside it, and the
+ * small text of the paragraph (its "strut", which sits on the baseline) then makes the line taller by what sticks out. That depends on
+ * the font (Liberation on Linux, a system font on a Mac, Segoe or Arial on Windows), so it is worked out from the font that is really used:
+ * the strut's own line height, plus how far the baseline lies below the capped box ((ascent - descent - cap) / 2, when that is positive), plus
+ * 8 px for rounding and for the small text's own line box, which differs a little by engine (measured on a Mac: 3.6 px in Chromium, 4.2 px in WebKit).
+ */
+const strutAllowance = (index, content) =>
+  page.evaluate(
+    ([index, content]) => {
+      const p = [...document.querySelector('.ProseMirror').children].filter((e) => !e.classList.contains('ddt-pagebreak'))[index]
+      const span = p.querySelector('span[data-ddt-big]') || p // the span of the big font, not the first span of the paragraph
+      const cs = getComputedStyle(span)
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+      const m = ctx.measureText('H')
+      const ascent = m.fontBoundingBoxAscent
+      const descent = m.fontBoundingBoxDescent
+      const pcs = getComputedStyle(p)
+      const strut = parseFloat(pcs.lineHeight) || parseFloat(pcs.fontSize) * 1.5
+      const below = Math.max(0, (ascent - descent - content) / 2)
+      return { allowance: strut + below + 8, ascent, descent, strut }
+    },
+    [index, content],
+  )
+
+for (const [name, layout, strutMayShow = false] of [
   ['A5 portrait', { size: 'A5' }],
-  ['A5 landscape', landscape],
+  ['A5 landscape', landscape, true],
   // (the 3 px of slack is the rounding of a line box; Firefox makes it 1 to 2 px taller.)
+  // Where the third entry is true, the strut of the paragraph may add to the line (see strutAllowance); it depends on the font.
   // A page this small is beyond what a line can be limited to: the paragraph's own small text (its "strut") sits below the capped box of
   // a font that is far larger than the page, and the line grows by a few tens of pixels. The pages still start where they should.
-  ['custom 100 x 100 mm', { size: 'custom', widthMm: 100, heightMm: 100, marginsMm: { top: 10, right: 10, bottom: 10, left: 10 } }, 60],
+  ['custom 100 x 100 mm', { size: 'custom', widthMm: 100, heightMm: 100, marginsMm: { top: 10, right: 10, bottom: 10, left: 10 } }, true],
 ]) {
   await check(`${name}: a 400pt line fits the content area and the next paragraph starts at a page top`, async () => {
     await mount(docOf([thaiParagraph(0, 10), big('H', 400), thaiParagraph(1, 10)], layout))
     await settle()
     const { pitch, content, list } = await paragraphs()
     const tall = list[1]
-    assert.ok(tall.bottom - tall.top <= content + slack, `the line is ${Math.round(tall.bottom - tall.top)} px, the content area ${Math.round(content)} px`)
+    // A5 pages: the line is the capped box to within the rounding. A page as small as the custom one: the strut may add its share.
+    const a = await strutAllowance(1, content)
+    const allowed = strutMayShow ? a.allowance : 3
+    assert.ok(
+      tall.bottom - tall.top <= content + allowed,
+      `the line is ${Math.round(tall.bottom - tall.top)} px, the content area ${Math.round(content)} px (allowed ${Math.round(allowed)}; font ascent ${Math.round(a.ascent)}, descent ${Math.round(a.descent)}, strut ${Math.round(a.strut)})`,
+    )
     assert.ok(Math.abs(belowPageTop(tall.top, pitch)) < 1.5, 'the tall line does not start at a page top')
     assert.ok(Math.abs(belowPageTop(list[2].top, pitch)) < 1.5, `the paragraph after it starts ${belowPageTop(list[2].top, pitch).toFixed(1)} px from a page top`)
     assert.equal((await invariantTol()).bad.length, 0)
@@ -125,9 +159,12 @@ for (const [name, layout] of [['A5 landscape', landscape], ['custom 100 mm squar
     await mount(docOf([thaiParagraph(0, 10), big('Y', 400), thaiParagraph(1, 10)], layout))
     await settle()
     const { bands, caret, line } = await clipBands()
+    const { content } = await paragraphs()
     assert.equal(bands.length, 1, `one sheet lets the line through, got ${bands.length}`)
     assert.ok(caret[1] - caret[0] > line[1] - line[0], 'the caret is taller than the line box (the font, not the line height, sets it)')
-    assert.ok(bands[0][0] <= line[0] + 1 && bands[0][1] >= line[1] - 1, 'the sheet covers the whole line')
+    // the capped box (the content area) is on the sheet; what the strut of the paragraph adds below it may reach past the paper on a tiny page
+    const covered = Math.min(line[1], line[0] + content)
+    assert.ok(bands[0][0] <= line[0] + 1 && bands[0][1] >= covered - 1, `the sheet covers the capped line (the sheet ends ${Math.round(bands[0][1])} px below the line top, the capped line ${Math.round(covered)} px)`)
   })
 }
 
@@ -226,11 +263,13 @@ const textLinesOf = (index) =>
 await check('small text after a tall glyph in the same paragraph starts on the page after it and never runs over the glyph', async () => {
   const mk = (text, pt) => ({ type: 'text', text, ...(pt ? { marks: [{ type: 'textStyle', attrs: { fontSize: pt } }] } : {}) })
   for (const layout of [landscape, { size: 'A5' }]) {
-    await mount(docOf([thaiParagraph(0, 10), { type: 'paragraph', content: [mk('abc def '), mk('Hy', 400), mk(' ghi jkl ' + 'mno '.repeat(30))] }, thaiParagraph(1, 10)], layout))
+    await mount(docOf([thaiParagraph(0, 10), { type: 'paragraph', content: [mk('abc def '), mk('Hy Hy', 400), mk(' ghi jkl ' + 'mno '.repeat(30))] }, thaiParagraph(1, 10)], layout))
     await settle()
     const { content, small, tall, pages } = await textLinesOf(1)
     assert.ok(tall.length >= 2 && pages >= 4, `${JSON.stringify(layout)}: the tall glyphs have a page each (${tall}, ${pages} pages)`)
-    for (const r of small) assert.ok(r.bottom <= content + 3, `${JSON.stringify(layout)}: a small line ends ${r.bottom - content}px below the content area (page ${r.page})`)
+    // small text that stands on the line of a tall glyph sits on its baseline, which can lie below the capped box (see strutAllowance)
+    const { allowance } = await strutAllowance(1, content)
+    for (const r of small) assert.ok(r.bottom <= content + allowance, `${JSON.stringify(layout)}: a small line ends ${r.bottom - content}px below the content area (page ${r.page}, allowed ${Math.round(allowance)})`)
     // the small lines that come after the last tall glyph are on a page of their own (the glyph's page ends with its own line)
     const lastTall = Math.max(...tall)
     const after = small.filter((r) => r.page > lastTall)
