@@ -2,7 +2,7 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { computePageBreaks, type LayoutUnit, type PageMetricsPx } from '../spec/index.js'
-import { handleDeleteKey, handleHorizontalKey, handleVerticalKey } from './caret-nav.js'
+import { handleDeleteKey, handleHorizontalKey, handleLineBoundaryKey, handleVerticalKey } from './caret-nav.js'
 import { measureDocument, type SplitRow } from './measure.js'
 import { createTallCaret } from './tall-caret.js'
 
@@ -164,6 +164,37 @@ function rememberClickSide(view: EditorView, event: MouseEvent): void {
   }
   if (upstream === st.upstream) return
   view.dispatch(view.state.tr.setMeta(paginationKey, { upstream }).setMeta('addToHistory', false))
+}
+
+/**
+ * Which side of an in-paragraph page break the browser has put the caret on, before ProseMirror writes the selection back.
+ * A key that takes the caret to the break (End on the last line of a page, an arrow key) leaves it at the end of the line above, and
+ * the browser draws it there; ProseMirror then writes the same position after the break's widget, which is the start of the line below
+ * (and a page further down). Read while the selection transaction is being made, the DOM selection is still the browser's own.
+ * Returns the side, or null when it cannot be told (the DOM selection is not at the break, e.g. the selection was set by code).
+ */
+function nativeSide(view: EditorView, head: number): 'up' | 'down' | null {
+  if (view.composing) return null
+  const root = view.root as Document & { getSelection?: () => Selection | null }
+  const sel = root.getSelection?.() ?? view.dom.ownerDocument.getSelection()
+  if (!sel || !sel.isCollapsed || !sel.focusNode || !view.dom.contains(sel.focusNode)) return null
+  try {
+    if (view.posAtDOM(sel.focusNode, sel.focusOffset) !== head) return null
+    for (const wrap of Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pb-line'))) {
+      const parent = wrap.parentNode
+      if (!parent) continue
+      const index = Array.prototype.indexOf.call(parent.childNodes, wrap)
+      if (view.posAtDOM(parent, index) !== head) continue
+      const here = view.dom.ownerDocument.createRange()
+      here.setStart(parent, index)
+      here.collapse(true)
+      // -1: before the widget (end of the line above), 0: right at it, 1: after it
+      return here.comparePoint(sel.focusNode, sel.focusOffset) > 0 ? 'down' : 'up'
+    }
+  } catch {
+    return null
+  }
+  return null
 }
 
 /**
@@ -362,6 +393,8 @@ export const Pagination = Extension.create<PaginationOptions>({
 
   addProseMirrorPlugins() {
     const options = this.options
+    // The view of this editor, for the one thing a state update needs from the DOM: where the browser has put the caret (see nativeSide).
+    let liveView: EditorView | null = null
     return [
       new Plugin<PaginationState>({
         key: paginationKey,
@@ -401,6 +434,15 @@ export const Pagination = Extension.create<PaginationOptions>({
               if (value.upstream === null) return { ...value, ...mapped, deco: value.deco.map(tr.mapping, tr.doc) }
               return { ...value, ...mapped, deco: value.deco.map(tr.mapping, tr.doc), upstream: still(tr.mapping.map(value.upstream)) }
             }
+            // The caret was moved by a key (or the pointer) to a page break: it stays on the side the browser put it on.
+            if (tr.selectionSet && sel.empty && liveView && value.breaks.some((b) => b.kind === 'line' && b.pos === sel.head)) {
+              const side = nativeSide(liveView, sel.head)
+              if (side) {
+                const upstream = side === 'up' ? sel.head : null
+                if (upstream === value.upstream) return version === value.version ? value : { ...value, version }
+                return { ...value, version, upstream, deco: buildDeco(tr.doc, value.breaks, value.marks, upstream) }
+              }
+            }
             if (value.upstream !== null && kept(value.upstream) === null) {
               return { ...value, version, upstream: null, deco: buildDeco(tr.doc, value.breaks, value.marks, null) }
             }
@@ -415,9 +457,14 @@ export const Pagination = Extension.create<PaginationOptions>({
               return false
             },
           },
-          handleKeyDown: (view, event) => handleDeleteKey(view, event) || handleHorizontalKey(view, event) || handleVerticalKey(view, event),
+          handleKeyDown: (view, event) =>
+            handleDeleteKey(view, event) ||
+            handleHorizontalKey(view, event) ||
+            handleLineBoundaryKey(view, event, paginationKey.getState(view.state)?.upstream ?? null) ||
+            handleVerticalKey(view, event, (tr, upstream) => tr.setMeta(paginationKey, { upstream }).setMeta('addToHistory', false)),
         },
         view(view) {
+          liveView = view
           let raf = 0
           let destroyed = false
           let lastPages = -1
@@ -694,6 +741,7 @@ export const Pagination = Extension.create<PaginationOptions>({
             },
             destroy() {
               tallCaret.destroy()
+              liveView = null
               destroyed = true
               const win = view.dom.ownerDocument.defaultView
               if (raf && win) win.cancelAnimationFrame(raf)

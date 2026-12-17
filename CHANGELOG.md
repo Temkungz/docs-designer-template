@@ -11,6 +11,20 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.18.5 - 2026-12-17
+
+The End key and the arrow keys at the end of a page keep the caret on the right side of the page break (patch, bug fix; also for ordinary text, not only for a tall line).
+
+### Fixed
+
+- At the end of the last line of a page the same position is also the start of the first line of the next page. End on that line, ArrowDown from it and ArrowUp from the first line of the next page showed the caret at the start of the next page (or on the second line of the next page) instead of at the end of the line the key had moved it to. The plugin now reads where the browser itself put the caret after the key (`nativeSide`) before the editor rewrites it, and remembers that side (`upstream`); ArrowDown and ArrowUp, which the library moves itself, now also mark the side, and at the end of an ordinary line that wraps the caret is put at the end of that line and not at the start of the next one.
+- In Safari (WebKit), Cmd+Left at the start of the first line of a page jumped to the start of the last line of the page before (it treats the position after the page-break spacer as the end of the line above). Home / Cmd+Left at that position, and End / Cmd+Right at the end of the last line above it, now leave the caret where it is (`handleLineBoundaryKey` in `src/core/caret-nav.ts`); on a Mac the keys are Cmd+Left and Cmd+Right, elsewhere Home and End. This was found by running the new spec on a Mac, where Home and End only scroll the page. The same jump was in 0.18.4 and before.
+
+### Changed
+
+- Tests: `tests/browser/qa/page-end-keys.spec.mjs` (new, 14 checks) reads the caret that is really drawn (screenshot with the caret and without it, compared pixel by pixel; engines that do not paint the caret in a screenshot are checked through the selection) for End, Home, ArrowDown, ArrowUp, ArrowRight, ArrowLeft, a round trip, Shift+End and Thai text at a page end (on macOS it presses Cmd+Left and Cmd+Right where other systems press Home and End, and one check forces the Mac platform to run the same code path elsewhere). Five of its checks failed before the fix.
+- Docs: ARCHITECTURE describes how the side is found for the keys.
+
 ## 0.18.4 - 2026-12-17
 
 The caret of a very tall line stays on the page it belongs to (patch, bug fix of 0.18.1 and 0.18.2).

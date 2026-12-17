@@ -1,5 +1,6 @@
-import { TextSelection } from '@tiptap/pm/state'
+import { TextSelection, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
+import { detectShortcutPlatform } from '../spec/shortcuts.js'
 
 type EditableSelection = Selection & { modify?: (alter: string, direction: string, granularity: string) => void }
 
@@ -17,6 +18,49 @@ function atLineEnd(view: EditorView, head: number): boolean {
   return true
 }
 
+/** The widget of the in-paragraph page break that stands exactly at this document position, if there is one. */
+function breakAt(view: EditorView, pos: number): HTMLElement | null {
+  for (const wrap of Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pb-line'))) {
+    const parent = wrap.parentNode
+    if (!parent) continue
+    try {
+      if (view.posAtDOM(parent, Array.prototype.indexOf.call(parent.childNodes, wrap)) === pos) return wrap
+    } catch {
+      /* not in the document any more */
+    }
+  }
+  return null
+}
+
+/**
+ * The key that goes to the start of a line (Home, or Cmd+Left on a Mac) and the key that goes to its end (End, Cmd+Right), when
+ * the caret stands exactly at a page break inside a paragraph.
+ *
+ * That position is the end of the last line of one page and the start of the first line of the next one. WebKit treats the
+ * position it is given after the break as the end of the line above, so Cmd+Left at the start of the first line of a page
+ * jumped to the start of the last line of the page before. The caret is already where such a key would put it when it stands
+ * on the line the key names, so the key is swallowed there; in every other case the browser's own movement is kept.
+ * `upstream` is the break position the caret is drawn at the end of the line above (see `PaginationState.upstream`).
+ */
+export function handleLineBoundaryKey(view: EditorView, event: KeyboardEvent, upstream: number | null): boolean {
+  if (event.ctrlKey || event.altKey || event.isComposing) return false
+  const mac = detectShortcutPlatform() === 'mac'
+  const toStart = mac ? event.key === 'ArrowLeft' && event.metaKey : event.key === 'Home' && !event.metaKey
+  const toEnd = mac ? event.key === 'ArrowRight' && event.metaKey : event.key === 'End' && !event.metaKey
+  if (!toStart && !toEnd) return false
+  const { selection } = view.state
+  if (!selection.empty && !event.shiftKey) return false
+  const head = selection.head
+  if (!breakAt(view, head)) return false
+  const onLineAbove = upstream === head
+  if (toStart ? onLineAbove : !onLineAbove) return false
+  event.preventDefault()
+  return true
+}
+
+/** Marks a transaction with the side of a page break the caret stands on (see `PaginationState.upstream`). */
+export type SideMark = (tr: Transaction, upstream: number | null) => Transaction
+
 /**
  * Vertical caret movement across an in-paragraph page break.
  *
@@ -25,7 +69,7 @@ function atLineEnd(view: EditorView, head: number): boolean {
  * it. We handle exactly that case ourselves: compute a point just past the spacer, ask ProseMirror which position
  * is there, and move (or extend the selection) to it. In every other case we return false and the browser does its normal thing.
  */
-export function handleVerticalKey(view: EditorView, event: KeyboardEvent): boolean {
+export function handleVerticalKey(view: EditorView, event: KeyboardEvent, markSide?: SideMark): boolean {
   const key = event.key
   const down = key === 'ArrowDown' || key === 'PageDown'
   const up = key === 'ArrowUp' || key === 'PageUp'
@@ -96,10 +140,45 @@ export function handleVerticalKey(view: EditorView, event: KeyboardEvent): boole
   const $target = view.state.doc.resolve(hit.pos)
   const to = $target.parent.inlineContent ? hit.pos : selection.head
   if (to === head) return false
-  const tr = view.state.tr.setSelection(
-    event.shiftKey ? TextSelection.create(view.state.doc, selection.anchor, to) : TextSelection.create(view.state.doc, to),
-  )
+
+  // One position is the end of a line and the start of the next. Where the caret lands on a point to the right of the end of the line, it
+  // belongs at the end of that line, as the browser does it within a page: not at the start of the line below.
+  let wantLineEnd = false
+  let upstream: number | null = null
+  if (!event.shiftKey && !page) {
+    const wrap = breakAt(view, to)
+    if (wrap) {
+      upstream = wrap.getBoundingClientRect().top > targetY ? to : null
+    } else if (to > $target.start()) {
+      try {
+        const a = view.coordsAtPos(to, -1)
+        const b = view.coordsAtPos(to, 1)
+        wantLineEnd = b.top - a.top > 2 && Math.abs((a.top + a.bottom) / 2 - targetY) < Math.abs((b.top + b.bottom) / 2 - targetY)
+      } catch {
+        wantLineEnd = false
+      }
+    }
+  }
+  // At the end of a line the selection is first put one character before it, so that moving to the end of the line can be asked of the browser.
+  const place = wantLineEnd ? to - 1 : to
+  const make = (at: number) =>
+    event.shiftKey ? TextSelection.create(view.state.doc, selection.anchor, at) : TextSelection.create(view.state.doc, at)
+  let tr = view.state.tr.setSelection(make(place))
+  if (markSide && !event.shiftKey) tr = markSide(tr, upstream)
   view.dispatch(tr.scrollIntoView())
+  if (wantLineEnd) {
+    const root = view.root as Document & { getSelection?: () => Selection | null }
+    const sel = (root.getSelection?.() ?? view.dom.ownerDocument.getSelection()) as EditableSelection | null
+    sel?.modify?.('move', 'forward', 'lineboundary')
+    let now: number
+    try {
+      now = sel?.focusNode ? view.posAtDOM(sel.focusNode, sel.focusOffset) : -1
+    } catch {
+      now = -1
+    }
+    // the browser did not take it to the end of the line the point was on: the plain position is the next best
+    if (now !== to) view.dispatch(view.state.tr.setSelection(make(to)).scrollIntoView())
+  }
   return true
 }
 
