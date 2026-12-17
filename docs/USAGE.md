@@ -536,6 +536,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | (none) | `rulerOptions` | Your own texts for the ruler tooltips and accessible names, and the indent marker behaviour: `{ labels, indentLabels, indentGuide, indentValueInput, formatIndentValue }` (section 10). |
 | `ruler-indent="false"` | `rulerIndent` (default `true`) | The two paragraph indent markers (first line, whole paragraph) on the ruler above the page. On by default; `ruler-indent="false"` leaves them out. |
 | `tab-key="tab\|focus"` | `tabKey` (`'tab' \| 'focus'`) | What the Tab key does in the page. `tab` (default, like Word): Tab inserts a tab stop (in a list it indents the item, in a table it moves to the next cell). `focus`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, **Escape then Tab** (or Shift+Tab) leaves the editor, so a keyboard user is never trapped (WCAG 2.1.2). Changing it rebuilds the editor from its content. |
+| `tall-line-overflow="clip\|visible"` | `tallLineOverflow` (`'clip' \| 'visible'`) | A line taller than the content area of a page (a very large font on a small page, such as 400 pt on A5). `clip` (default): the line is limited to the content area, the text after it starts on the next page, and what its glyphs draw beyond the edge of the paper is cut off. `visible`: the line keeps its full height and may run over the margin, the gap between two pages and the next page. Changing it rebuilds the editor from its content. |
 | `editor-label="..."` | `editorLabel` | The accessible name of the page, announced by screen readers. Default `Document editor`. Changing it rebuilds the editor from its content. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`; also takes `true` or `{ mode, typing, paste }`, reading gives the mode) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 | (none) | `extensions` | Your own Tiptap extensions. Set it before the tag is in the page; setting it later rebuilds the editor. |
@@ -559,7 +560,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
@@ -576,7 +577,7 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 // ed.getValue() / ed.setValue() / ed.setLayout() / ed.destroy() ...
 ```
 
-Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
+Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
 
 ---
 

@@ -11,6 +11,81 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.18.4 - 2026-12-17
+
+The caret of a very tall line stays on the page it belongs to (patch, bug fix of 0.18.1 and 0.18.2).
+
+### Fixed
+
+- A caret in a very tall line (a 400 pt font on a small page) still ran over the gap and onto the next sheet in a real browser. The browser draws a caret as tall as the font box (about 1.2 times the font size, 646 px for 400 pt, more than the 559 px of an A5 landscape page), and the clip made in 0.18.1 allows everything on the sheets the paragraph stands on, which includes the next sheet. The earlier checks measured the rectangle of a character, not the caret that is drawn, and the screenshot hid the caret. For such a line the browser's caret is now hidden (`caret-color: transparent`, set by the attribute `data-ddt-own-caret` on the editor only while it is needed) and the library draws its own: a thin line of the same height, cut at the paper edge of the sheet that holds the middle of the caret (`src/core/tall-caret.ts`). It follows the caret (clicks, arrow keys, typing), blinks, takes the colour of the text and its width from the CSS variable `--ddt-caret-width` (1px), is not drawn without focus, for a selected range, while a word is being composed (the browser's caret is used then) or in print, and is not used with `tallLineOverflow: 'visible'`.
+- A click at the end of the last line of a page (0.18.2 keeps that side in the selection) still showed the caret at the start of the next line, because that is where the browser draws a caret at the end of text that is followed by a page-break spacer on a line of its own. The own caret is drawn at the end of the clicked line in that case, also for ordinary text.
+
+### Changed
+
+- Tests: `tests/browser/qa/own-caret.spec.mjs` (new) clicks, uses the arrow keys and types in a 400 pt line on a 210 x 110 mm page, reads the caret that is really drawn (the screenshot keeps the caret and the pixels at the start of the text lines of the other sheets are read back; it finds the browser's caret there, 73 and 18 dark pixels, and none with the own caret) and checks that the browser's caret is used for ordinary text, for a selected range, without focus and with `tallLineOverflow: 'visible'`. `tests/unit/tall-caret.test.ts` covers the cut at the paper edge.
+- Docs: README and ARCHITECTURE say how the caret of a tall line is drawn.
+
+## 0.18.3 - 2026-12-17
+
+Ordinary text is laid out exactly as in 0.17.11 again, and a paragraph that mixes small text with a very large letter flows onto the right pages (patch, bug fixes of 0.18.0 and 0.18.2; found by an independent check of 0.18.2).
+
+### Fixed
+
+- 0.18.0 set a computed line height on every span that has a font size. In Chrome a length gives a line box about 1 px higher than the plain number the document uses, so text of 16 pt at line spacing 1.5 or 3 (the usual Thai document) grew by 1 px per line, and 40 paragraphs went from 19 to 20 pages. The limit of the line height now applies only to spans of more than 36 pt (they carry the new attribute `data-ddt-big`), so every size of the toolbar list is laid out exactly as before 0.18.0. Sizes above 36 pt can still differ from 0.17.11 by a fraction of a pixel per line.
+- A paragraph with a very large letter and small text (for example `abc def` + a 400 pt `Hy` + `ghi jkl mno ...`): the small lines below the large letter were counted as part of its line, because the letter's glyph box (taller than the page) covers them. They were not moved to the next page and ran over the bottom margin and over the letter. A glyph box taller than the limit now stands for the line box (as high as the limit) when lines are told apart, and the line below a limited line starts where its box ends.
+- 0.18.2: a mouse press between an edit and the next layout (the layout waits during Thai composition and in print preview) made the page-break spacers jump back to the positions they had before the edit, so the click landed on the wrong place. The positions of the spacers now follow every edit. A press is also ignored while a word is being composed and for Ctrl+click (the context menu on a Mac).
+- 0.18.2: the remembered side of a click is dropped when a new layout has no page break at that position any more (the margins changed, a line was added above), so it can no longer come back later.
+
+### Changed
+
+- Tests: `tall-line.spec.mjs` checks the mixed paragraph on A5 landscape and A5 portrait and that 16 pt text at line spacing 1.5 and 3 is as high with and without the limit (fails when the old rule is put back); `click-side.spec.mjs` checks a click made while the layout is held back after an edit.
+- Known and left as it was (pre-existing, to be decided): End, Home and ArrowDown on the last line of a page still put the caret at the start of the next page; Shift+Arrow does not cross a paragraph boundary that has a page-break spacer; with a tall letter the ink beyond the page box is not cut in the printed PDF and shows on the neighbouring PDF page.
+
+## 0.18.2 - 2026-12-17
+
+A click at the end of the last line of a page keeps the caret on that line (patch, bug fix).
+
+### Fixed
+
+- One document position is both the end of the last line of a page and the start of the first line of the next page (there is no space between the two). The page break is drawn between them, and the caret was always drawn on the next page, so a click just right of the last letter of a page (for example on the right half of a tall letter) showed the caret at the top of the next page. Now the side of the click is remembered: a click above the page break puts the caret at the end of that line, a click below it at the start of the next. The remembered side is dropped as soon as the caret moves (arrow keys, another click, a selection) and follows typing. The keyboard is unchanged: Home, End and the arrow keys behave as before. This also happened with ordinary text, not only with tall lines.
+
+### Changed
+
+- Tests: `tests/browser/qa/click-side.spec.mjs` (new) clicks at the end of a page, on the first line of the next page and on the halves of a tall letter, then moves with the arrow keys and types; the first, third and fifth checks fail without the fix.
+
+## 0.18.1 - 2026-12-17
+
+The caret of a very tall line no longer shows on the page before or after the line (patch, bug fix of 0.18.0).
+
+### Fixed
+
+- With `tallLineOverflow: 'clip'` the part of a tall line that is let through at the paper edge was made too wide: it covered the sheets before and after the one the line stands on. The caret of a 400 pt font is as tall as the font (not as tall as the capped line) and can be taller than a small page, so it showed as a thin line on the page before and the page after, while the letters stayed inside their page. Now only the sheet (or sheets) the paragraph really stands on lets things through, so the caret is cut at the edge of its own sheet. The caret is still as tall as that sheet: the browser draws a caret as tall as the font and a page cannot change that.
+
+### Changed
+
+- Tests: `tests/browser/qa/tall-line.spec.mjs` checks, on A5 landscape and on a 100 mm square, that a tall line lets one sheet through and that its caret is taller than the line box. A headless browser does not draw the caret, so the look of the caret itself was checked by its measured size and by the shape of the cut, not by pixels.
+
+## 0.18.0 - 2026-12-17
+
+A line of text taller than the content area of a page (a very large font size on a small page, such as 400 pt on A5) no longer runs over the page margin, the gap between two pages and the next page (minor: a bug fix with a new option, `tallLineOverflow`).
+
+### Added
+
+- Option `tallLineOverflow: 'clip' | 'visible'` (default `'clip'`) of `createDocumentEditor`, also the attribute `tall-line-overflow` and property `tallLineOverflow` of the element and the prop `tallLineOverflow` of the React and Vue components. `'clip'` is the new behaviour; `'visible'` keeps the full height of the line, as before. It is read when the editor is created (the element and the components rebuild the editor from its content when it changes). An unknown value is reported (`unknown-option-value`, path `options.tallLineOverflow`) and `'clip'` is used.
+
+### Fixed
+
+- With `tallLineOverflow: 'clip'` a line taller than the content area is limited to it (a CSS `line-height` of `min(1.3em, content height)` on the spans that carry a font size, so a line never takes more than one page). The text after it now starts at the top of the next page: on A5 landscape the paragraph after a 400 pt line used to start 97 px below the page top, and the paragraph after it in a document of several such lines was off in the same way. Lines of one paragraph that are all taller than a page (a long word at 400 pt that wraps) each take a page of their own. On A5 portrait the line no longer runs 50 px into the bottom margin.
+- What the glyphs of such a line draw beyond the paper (the tail of a "y" below the sheet, the top of a tall letter above it) is cut off at the edge of the sheet instead of drawing over the gap and the next page: after the layout is final the paragraph gets a `clip-path` made of the sheets it is on (`data-ddt-clip`; not used in print, where the printer cuts at the page).
+- Finding where a line starts inside such a paragraph (for the break before it) now compares the middle of the caret instead of its top, because the caret of a capped line sticks out of the line box.
+
+### Changed
+
+- The text of a line that is capped sits a little higher or lower inside its line box than before (the glyph box is centred in the capped box). It only concerns lines whose height would be more than the content area of the page; every other line is laid out exactly as before.
+- Known limit: on a very small page (for example a 100 mm square) a 400 pt line can still be about 50 px taller than the space between the margins, because the paragraph's own small text sits below the large text and widens the line box; the paragraph after it still starts on a page top.
+- Tests: new `tests/browser/qa/tall-line.spec.mjs` (A5 portrait and landscape and a 100 mm square; a tall line at the top and three in a row; a word at 400 pt that wraps into several lines; only the tall paragraph is clipped; `'visible'`; the default and an unknown value; no dark pixels in the gap between two pages with `'clip'` and some with `'visible'`; typing, undo and layout stay stable) and `tests/unit/tall-line-option.test.ts`, plus the option in the element, React and Vue unit tests. The known-defect check "a single line taller than the page stays inside the margins" in `tests/browser/qa/clipboard-print.spec.mjs` passed and is now a normal check. Run in Chromium; the new checks also run in Firefox 162 on Linux. WebKit and a real print to PDF of such a line were not run.
+- Docs: README (Known limits), `docs/FEATURES.md` (capability table), `docs/ARCHITECTURE.md` (pagination steps), `docs/USAGE.md` (attribute, props, options) and the limits table in `docs/journal/M5-review-and-hardening.md` describe the option and the limit.
+
 ## 0.17.11 - 2026-12-16
 
 A table inside a table cell is now cut between its own rows where a page ends, as Word does (patch, bug fix). Until now such a table was one box: when it was taller than the rest of the page it moved to the top of the next page, and when it was taller than a whole page its last rows ran through the bottom margin, the gap between the pages and the top margin of the next page.

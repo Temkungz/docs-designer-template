@@ -37,6 +37,11 @@ export const BASE_CSS = `
 .ddt-host .ProseMirror .selectedCell::after{content:'';position:absolute;inset:0;background:var(--ddt-cell-selection,color-mix(in srgb,Highlight 30%,transparent));pointer-events:none}
 .ddt-host .ProseMirror blockquote{margin:0;padding-left:12px;border-left:3px solid #bbb}
 .ddt-host .ProseMirror [data-unknown-type]{display:inline-block;padding:0 4px;border:1px dashed #999;border-radius:3px;color:#666;font-size:.7em}
+.ddt-root[data-ddt-tall-line="clip"] .ddt-host .ProseMirror span[data-ddt-big]{line-height:min(calc(var(--ddt-lh,1.3)*1em),var(--ddt-line-max,100000px))}
+.ddt-host .ProseMirror[data-ddt-own-caret]{caret-color:transparent}
+.ddt-own-caret{position:absolute;width:var(--ddt-caret-width,1px);pointer-events:none;animation:ddt-caret-blink 1.06s step-end infinite}
+@keyframes ddt-caret-blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.ddt-own-caret{animation:none}}
 .ddt-pagebreak{display:block;margin:0;padding:0;border:0;pointer-events:none;user-select:none;-webkit-user-select:none}
 .ddt-pb-line{white-space:normal}
 .ddt-pb-fill{display:inline-block;width:100%;vertical-align:top}
@@ -49,8 +54,9 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 .ddt-pagebreak,.ddt-pb-fill{display:block!important;width:auto!important;height:0!important;break-after:page;page-break-after:always}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror .selectedCell::after{display:none}
-.ddt-cards,.ddt-pagenum,.ddt-rowcuts{display:none}
+.ddt-cards,.ddt-pagenum,.ddt-rowcuts,.ddt-own-caret{display:none}
 .ddt-host .ProseMirror table{-webkit-mask-image:none!important;mask-image:none!important}
+.ddt-host .ProseMirror [data-ddt-clip]{clip-path:none!important}
 /* A table with a row split over pages: collapsed borders are not closed where the row is cut, separate ones repeated on each part are.
    Every cell draws its right and bottom line, so the lines stay single; the split row also draws its top. The 1px off the width and
    off the first cell's padding give every cell the same text width as with collapsed borders on screen, so the lines wrap alike.

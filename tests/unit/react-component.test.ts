@@ -175,6 +175,20 @@ describe('DocsDesigner printOnly prop', () => {
   })
 })
 
+describe('DocsDesigner tallLineOverflow prop', () => {
+  it("is 'clip' by default and rebuilds the editor (keeping the content) when changed", async () => {
+    const ref = createRef<DocsDesignerHandle>()
+    await render(createElement(DocsDesigner, { ref }))
+    expect(container.querySelector('.ddt-root')?.getAttribute('data-ddt-tall-line')).toBe('clip')
+    await act(async () => {
+      ref.current?.tiptap?.commands.insertContent('kept')
+    })
+    await render(createElement(DocsDesigner, { ref, tallLineOverflow: 'visible' }))
+    expect(container.querySelector('.ddt-root')?.getAttribute('data-ddt-tall-line')).toBe('visible')
+    expect(JSON.stringify(ref.current?.getValue())).toContain('kept')
+  })
+})
+
 describe('DocsDesigner toolbar prop', () => {
   it('shows the toolbar above the page, keeps one editor, and follows the editable prop', async () => {
     await render(createElement(StrictMode, null, createElement(DocsDesigner, { value: doc('hi'), toolbar: true, className: 'c' })))

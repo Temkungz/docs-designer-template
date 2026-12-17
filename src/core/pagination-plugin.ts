@@ -4,6 +4,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { computePageBreaks, type LayoutUnit, type PageMetricsPx } from '../spec/index.js'
 import { handleDeleteKey, handleHorizontalKey, handleVerticalKey } from './caret-nav.js'
 import { measureDocument, type SplitRow } from './measure.js'
+import { createTallCaret } from './tall-caret.js'
 
 interface ResolvedBreak {
   pos: number
@@ -38,8 +39,16 @@ export interface RowCut {
 
 interface PaginationState {
   breaks: ResolvedBreak[]
+  /** The marks (clips, pins, split-row attributes) the decorations were built with, to build them again when only `upstream` changes. */
+  marks: SplitMark[]
   deco: DecorationSet
   version: number
+  /**
+   * The position of an in-paragraph page break where the caret is drawn at the END of the line before it (after a click on that line),
+   * instead of at the start of the next line. One position stands for both places and the browser keeps no record of which one was
+   * meant once ProseMirror has written the selection back, so it is remembered here until the selection moves.
+   */
+  upstream: number | null
 }
 
 export const paginationKey = new PluginKey<PaginationState>('ddtPagination')
@@ -51,6 +60,11 @@ export interface PaginationOptions {
   widowControl: () => boolean
   /** Where split table rows are cut by a page boundary, so the borders can be drawn there. */
   onRowCuts: (cuts: RowCut[]) => void
+  /**
+   * Read on every layout. On (`tallLineOverflow: 'clip'`, the default of the editor): a line is never taller than the content area of a
+   * page, and what its glyphs draw beyond the sheet is cut off. Off: a line taller than a page runs over the page edge.
+   */
+  tallLines: () => boolean
 }
 
 /**
@@ -59,9 +73,11 @@ export interface PaginationOptions {
  */
 const quarterPx = (px: number): number => Math.max(0, Math.round(px * 4) / 4)
 
-function widgetFor(b: ResolvedBreak): Decoration {
+function widgetFor(b: ResolvedBreak, upstream: number | null): Decoration {
   // The height is part of the key: ProseMirror keeps the old element for a key it has already drawn.
-  const key = `ddt-${b.kind}-${b.page}-${b.flow}-${b.spacer * 4}`
+  // Side 1 puts the caret before the widget (end of the line above it), -1 after it (start of the line below).
+  const side = b.kind === 'line' && upstream === b.pos ? 1 : -1
+  const key = `ddt-${b.kind}-${b.page}-${b.flow}-${b.spacer * 4}-${side}`
   return Decoration.widget(
     b.pos,
     (view) => {
@@ -107,13 +123,47 @@ function widgetFor(b: ResolvedBreak): Decoration {
     },
     // No marks around the widget: inside a large font-size span, the span's own line height would make the spacer's line taller than
     // the spacer and push the rest of the paragraph down.
-    { side: -1, key, ignoreSelection: true, marks: [] },
+    { side, key, ignoreSelection: true, marks: [] },
   )
 }
 
-function buildDeco(doc: Parameters<typeof DecorationSet.create>[0], breaks: ResolvedBreak[], marks: SplitMark[] = []): DecorationSet {
+function buildDeco(
+  doc: Parameters<typeof DecorationSet.create>[0],
+  breaks: ResolvedBreak[],
+  marks: SplitMark[] = [],
+  upstream: number | null = null,
+): DecorationSet {
   if (!breaks.length && !marks.length) return DecorationSet.empty
-  return DecorationSet.create(doc, [...breaks.map(widgetFor), ...marks.map((m) => Decoration.node(m.from, m.to, m.attrs))])
+  return DecorationSet.create(doc, [...breaks.map((b) => widgetFor(b, upstream)), ...marks.map((m) => Decoration.node(m.from, m.to, m.attrs))])
+}
+
+/**
+ * A click on the line above an in-paragraph page break, at the position where that line ends and the next one starts, must leave the
+ * caret at the end of the line that was clicked, not jump to the start of the next one (which can be a page further down). The browser
+ * puts it there, but ProseMirror writes the selection back after the break's widget. Remember the side for as long as the selection
+ * stays. It is worked out on mouse down, before the selection moves and the page scrolls to the new caret.
+ */
+function rememberClickSide(view: EditorView, event: MouseEvent): void {
+  const st = paginationKey.getState(view.state)
+  // not while a Thai/IME word is being composed (the widget must not be made again under it); not a context menu click (Ctrl+click on a Mac)
+  if (!st || event.button !== 0 || event.ctrlKey || view.composing) return
+  let upstream: number | null = null
+  const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
+  if (at && !event.shiftKey) {
+    for (const wrap of Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pb-line'))) {
+      const parent = wrap.parentNode
+      if (!parent) continue
+      try {
+        if (view.posAtDOM(parent, Array.prototype.indexOf.call(parent.childNodes, wrap)) !== at.pos) continue
+      } catch {
+        continue
+      }
+      if (event.clientY < wrap.getBoundingClientRect().top) upstream = at.pos
+      break
+    }
+  }
+  if (upstream === st.upstream) return
+  view.dispatch(view.state.tr.setMeta(paginationKey, { upstream }).setMeta('addToHistory', false))
 }
 
 /**
@@ -240,6 +290,44 @@ function cutSplitRows(
   return { marks, cuts }
 }
 
+/**
+ * A line that is taller than the content area of a page is drawn with its glyphs beyond its box (the box is limited to the content
+ * area). What they draw outside the paper (the gap between two sheets, or the next sheet) is cut off: the text block gets a clip
+ * path made of the sheets it is on. Coordinates are in the block's own pixels, from its top edge; the clip is wide enough on both
+ * sides not to touch the sides of the text. The paper is the range from the top margin of a page to its bottom edge.
+ */
+function clipToPaper(view: EditorView, blocks: readonly number[], metrics: PageMetricsPx, originY: number, scale: number): SplitMark[] {
+  const marks: SplitMark[] = []
+  const wide = 10000
+  for (const pos of blocks) {
+    const el = view.nodeDOM(pos)
+    const node = view.state.doc.nodeAt(pos)
+    if (!(el instanceof HTMLElement) || !node) continue
+    const rect = el.getBoundingClientRect()
+    const top = (rect.top - originY) / scale
+    const bottom = (rect.bottom - originY) / scale
+    // only the sheets the block itself stands on: what the glyphs or the caret draw beyond them (the caret of a 400pt font is taller
+    // than a small page) is cut at the paper edge, it never shows on the sheet before or after
+    const sheetOf = (y: number): number => Math.max(0, Math.floor((y + metrics.marginTop) / metrics.pitch))
+    const first = sheetOf(top + 0.5)
+    const last = Math.max(first, sheetOf(bottom - 0.5))
+    const bands: [number, number][] = []
+    for (let page = first; page <= last; page++) {
+      const sheetTop = page * metrics.pitch - metrics.marginTop
+      bands.push([sheetTop - top, sheetTop + metrics.pageHeight - top])
+    }
+    const round = (n: number): number => Math.round(n * 100) / 100
+    const points = bands.flatMap(([a, b]) => [
+      `-${wide}px ${round(a)}px`,
+      `calc(100% + ${wide}px) ${round(a)}px`,
+      `calc(100% + ${wide}px) ${round(b)}px`,
+      `-${wide}px ${round(b)}px`,
+    ])
+    marks.push({ from: pos, to: pos + node.nodeSize, attrs: { 'data-ddt-clip': '', style: `clip-path:polygon(${points.join(',')})` } })
+  }
+  return marks
+}
+
 export interface PaginationController {
   /** Re-measure and re-paginate synchronously. */
   flush(): void
@@ -268,6 +356,7 @@ export const Pagination = Extension.create<PaginationOptions>({
       onPages: () => {},
       widowControl: () => true,
       onRowCuts: () => {},
+      tallLines: () => true,
     }
   },
 
@@ -277,23 +366,55 @@ export const Pagination = Extension.create<PaginationOptions>({
       new Plugin<PaginationState>({
         key: paginationKey,
         state: {
-          init: () => ({ breaks: [], deco: DecorationSet.empty, version: 0 }),
+          init: () => ({ breaks: [], marks: [], deco: DecorationSet.empty, version: 0, upstream: null }),
           apply(tr, value) {
             const meta = tr.getMeta(paginationKey) as
-              | { breaks?: ResolvedBreak[]; marks?: SplitMark[]; relayout?: boolean }
+              | { breaks?: ResolvedBreak[]; marks?: SplitMark[]; relayout?: boolean; upstream?: number | null }
               | undefined
+            const sel = tr.selection
+            // the remembered side only holds while the caret stays exactly there
+            const still = (up: number | null): number | null => (up !== null && sel.empty && sel.head === up ? up : null)
+            // The mouse press remembers the side before the browser has moved the caret (that happens on release), so a
+            // transaction that does not set the selection (a new layout, a scroll) must not forget it yet.
+            const kept = (up: number | null): number | null => (up !== null && !tr.selectionSet && !tr.docChanged ? up : still(up))
             if (meta?.breaks) {
-              return { breaks: meta.breaks, deco: buildDeco(tr.doc, meta.breaks, meta.marks), version: value.version }
+              const marks = meta.marks ?? []
+              let upstream = kept(value.upstream)
+              // a new layout that has no line break there any more (the margins changed, a line was added above) ends it too
+              if (upstream !== null && meta.breaks.length && !meta.breaks.some((b) => b.kind === 'line' && b.pos === upstream)) upstream = null
+              return { breaks: meta.breaks, marks, deco: buildDeco(tr.doc, meta.breaks, marks, upstream), version: value.version, upstream }
+            }
+            if (meta && meta.upstream !== undefined && !tr.docChanged) {
+              const upstream = meta.upstream
+              return { ...value, upstream, deco: buildDeco(tr.doc, value.breaks, value.marks, upstream) }
             }
             const version = meta?.relayout ? value.version + 1 : value.version
             if (tr.docChanged) {
-              return { breaks: value.breaks, deco: value.deco.map(tr.mapping, tr.doc), version }
+              // The positions follow the edit until the next layout puts the breaks where they belong. They are kept as the widgets
+              // keep theirs (a widget before its position stays before what is typed there; the one the caret stands at the end of, after it),
+              // because a mouse press can rebuild the decorations from them before that layout has run.
+              const mapped = {
+                breaks: value.breaks.map((b) => ({ ...b, pos: tr.mapping.map(b.pos, b.kind === 'line' && value.upstream === b.pos ? 1 : -1) })),
+                marks: value.marks.map((m) => ({ ...m, from: tr.mapping.map(m.from, 1), to: tr.mapping.map(m.to, -1) })),
+                version,
+              }
+              if (value.upstream === null) return { ...value, ...mapped, deco: value.deco.map(tr.mapping, tr.doc) }
+              return { ...value, ...mapped, deco: value.deco.map(tr.mapping, tr.doc), upstream: still(tr.mapping.map(value.upstream)) }
+            }
+            if (value.upstream !== null && kept(value.upstream) === null) {
+              return { ...value, version, upstream: null, deco: buildDeco(tr.doc, value.breaks, value.marks, null) }
             }
             return version === value.version ? value : { ...value, version }
           },
         },
         props: {
           decorations: (state) => paginationKey.getState(state)?.deco ?? DecorationSet.empty,
+          handleDOMEvents: {
+            mousedown: (view, event) => {
+              rememberClickSide(view, event)
+              return false
+            },
+          },
           handleKeyDown: (view, event) => handleDeleteKey(view, event) || handleHorizontalKey(view, event) || handleVerticalKey(view, event),
         },
         view(view) {
@@ -343,7 +464,8 @@ export const Pagination = Extension.create<PaginationOptions>({
             const rawScale = exactScale > 0 && Math.abs(exactScale / roughScale - 1) < 0.005 ? exactScale : roughScale
             // values within 0.3 % of 1 are rounding noise, not a zoom
             const scale = Math.abs(rawScale - 1) < 0.003 ? 1 : rawScale
-            const measured = measureDocument(view, rect.top + padTop * scale, scale, metrics.contentHeight)
+            const capLines = options.tallLines()
+            const measured = measureDocument(view, rect.top + padTop * scale, scale, metrics.contentHeight, capLines)
             // A spacer can take the end of the line above it onto a line of its own (Firefox on Windows does with a Thai word), and
             // that line then runs past the page. Such a line is marked as one that does not fit, and the breaks are computed again.
             const originY = (): number => view.dom.getBoundingClientRect().top + padTop * scale
@@ -498,6 +620,11 @@ export const Pagination = Extension.create<PaginationOptions>({
               correct('verify ' + attempt)
               ;({ marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale))
             }
+            // What the glyphs of a tall line draw outside the paper is cut off. The clip does not move anything: it is made last.
+            if (capLines && measured.tallBlocks.length) {
+              const clips = clipToPaper(view, measured.tallBlocks, metrics, originY(), scale)
+              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: [...marks, ...clips, ...pins] }).setMeta('addToHistory', false))
+            }
             if (traceOn) view.dom.setAttribute('data-ddt-trace', JSON.stringify(trace).slice(0, 4000))
             options.onRowCuts(cuts)
             if (pageCount !== lastPages) {
@@ -550,8 +677,14 @@ export const Pagination = Extension.create<PaginationOptions>({
           printQuery?.addEventListener?.('change', onPrintChange)
           schedule()
 
+          const tallCaret = createTallCaret(view, {
+            getMetrics: options.getMetrics,
+            enabled: options.tallLines,
+            upstream: () => paginationKey.getState(view.state)?.upstream ?? null,
+          })
           return {
             update(v) {
+              tallCaret.update()
               const st = paginationKey.getState(v.state)
               if (v.state.doc !== lastDoc || (st && st.version !== lastVersion)) {
                 lastDoc = v.state.doc
@@ -560,6 +693,7 @@ export const Pagination = Extension.create<PaginationOptions>({
               }
             },
             destroy() {
+              tallCaret.destroy()
               destroyed = true
               const win = view.dom.ownerDocument.defaultView
               if (raf && win) win.cancelAnimationFrame(raf)

@@ -48,6 +48,7 @@ const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().t
  * `print-only` (on by default; `print-only="false"` prints the whole host page instead of only the pages of the editor), `ruler` (boolean), `ruler-unit` (`cm` (default) | `mm` | `in` | `pt`), `ruler-parts` (`both` (default) | `top` | `side`: which rulers `ruler` shows), `ruler-indent` (on by default; `ruler-indent="false"` hides the paragraph indent markers of the top ruler), `toolbar` (boolean),
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
  * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
+ * `tall-line-overflow` (`clip` (default, like Word) | `visible`: what happens to a line taller than the content area of a page, such as 400 pt on A5),
  * `editor-label` (the accessible name of the page for screen readers, default `Document editor`).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
  */
@@ -71,7 +72,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -95,6 +96,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
   private _extensions: AnyExtension[] | null = null
   private _tabKey: TabKeyMode = 'tab'
+  private _tallLineOverflow: 'clip' | 'visible' = 'clip'
   private _editorLabel: string | null = null
   private _wantRuler = false
   private _rulerUnit: RulerUnit = 'cm'
@@ -188,6 +190,21 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const mode: TabKeyMode = next === 'focus' ? 'focus' : 'tab'
     if (mode === this._tabKey) return
     this._tabKey = mode
+    this._rebuildEditor()
+  }
+
+  /**
+   * What happens to a line taller than the content area of a page (attribute `tall-line-overflow`): `'clip'` (default) limits it to the
+   * content area, so the text after it starts on the next page, and cuts off what its glyphs draw beyond the paper; `'visible'` keeps
+   * the full height of the line. Changing it rebuilds the editor from its content.
+   */
+  get tallLineOverflow(): 'clip' | 'visible' {
+    return this._tallLineOverflow
+  }
+  set tallLineOverflow(next: 'clip' | 'visible' | null | undefined) {
+    const mode = next === 'visible' ? 'visible' : 'clip'
+    if (mode === this._tallLineOverflow) return
+    this._tallLineOverflow = mode
     this._rebuildEditor()
   }
 
@@ -415,6 +432,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('thaiInputCheck')
     this._upgradeProperty('extensions')
     this._upgradeProperty('tabKey')
+    this._upgradeProperty('tallLineOverflow')
     this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
@@ -473,6 +491,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'thai-input-check':
         this.thaiInputCheck = next === null ? 'strict' : isFalse(next) || next === 'off' ? false : next === 'basic' ? 'basic' : 'strict'
+        break
+      case 'tall-line-overflow':
+        this.tallLineOverflow = next === 'visible' ? 'visible' : 'clip'
         break
       case 'tab-key':
         this.tabKey = next === 'focus' ? 'focus' : 'tab'
@@ -627,6 +648,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       thaiInputCheck: this._thaiInputCheck,
       extensions: this._extensions ?? undefined,
       tabKey: this._tabKey,
+      tallLineOverflow: this._tallLineOverflow,
       editorLabel: this._editorLabel ?? undefined,
       onInvalidData: (report) => this._invalidData(report),
       onChange: (value) => this._emit('change', value),

@@ -25,6 +25,8 @@ export interface SplitRow {
 export interface Measured {
   units: LayoutUnit[]
   splitRows: SplitRow[]
+  /** The text blocks (document positions) with a line taller than the content area of a page: the glyphs of such a line are drawn beyond its box. */
+  tallBlocks: number[]
   /** After this, rows that were not measured cell by cell yet stay as they are (the document has changed since it was measured). */
   seal(): void
   /** Resolve the document position (and spacer kind) for the break before unit `index`, or before `cellUnit` of its cell `cell`. */
@@ -39,6 +41,8 @@ interface UnitInfo {
   lineTops: number[]
   lineBottoms: number[]
   columns?: number
+  /** A line of the block is taller than the content area: its glyph boxes stick out of the line box, so its lines are told apart by the middle of the caret. */
+  tall?: boolean
 }
 
 const CONTAINERS = new Set(['bulletList', 'orderedList', 'listItem', 'blockquote'])
@@ -52,17 +56,29 @@ function countColumns(row: PMNode): number {
   return Math.max(1, n)
 }
 
-function textLines(el: HTMLElement): { tops: number[]; bottoms: number[] } {
+/**
+ * `cap` (client pixels; Infinity = no limit) is the tallest a line may be. A line whose glyph boxes are taller is one the browser
+ * limits to `cap` (see the `line-height` rule for `data-ddt-tall-line`), with the glyphs centred in that box: its text rectangles
+ * are taller than the line box, so its box is worked out from their middle instead.
+ */
+function textLines(el: HTMLElement, cap = Infinity): { tops: number[]; bottoms: number[]; tall: boolean } {
   const box = el.getBoundingClientRect()
   const range = el.ownerDocument.createRange()
   range.selectNodeContents(el)
+  // The glyph box of a font taller than `cap` is taller than the line box the browser makes for it and covers the lines below it
+  // (and the small text beside it). Such a rect stands for the line box instead: `cap` high around its middle.
   const rects = Array.from(range.getClientRects())
     .filter((r) => r.height > 0)
+    .map((r) => {
+      if (!(r.height > cap)) return { top: r.top, bottom: r.bottom, left: r.left, height: r.height, tall: false }
+      const mid = (r.top + r.bottom) / 2
+      return { top: mid - cap / 2, bottom: mid + cap / 2, left: r.left, height: cap, tall: true }
+    })
     .sort((a, b) => a.top - b.top || a.left - b.left)
-  if (rects.length === 0) return { tops: [box.top], bottoms: [box.bottom] }
+  if (rects.length === 0) return { tops: [box.top], bottoms: [box.bottom], tall: false }
 
   // Cluster rects into visual lines: a rect joins the current line when it overlaps it vertically by > 50%.
-  const lines: { top: number; bottom: number }[] = []
+  const lines: { top: number; bottom: number; tall: boolean }[] = []
   for (const r of rects) {
     const cur = lines[lines.length - 1]
     if (cur) {
@@ -70,21 +86,38 @@ function textLines(el: HTMLElement): { tops: number[]; bottoms: number[] } {
       if (overlap > Math.min(r.height, cur.bottom - cur.top) * 0.5) {
         cur.top = Math.min(cur.top, r.top)
         cur.bottom = Math.max(cur.bottom, r.bottom)
+        cur.tall ||= r.tall
         continue
       }
     }
-    lines.push({ top: r.top, bottom: r.bottom })
+    lines.push({ top: r.top, bottom: r.bottom, tall: r.tall })
   }
-  // A line box starts above its text rect by a constant offset (half-leading). The first line's
-  // offset is known exactly (paragraph top vs first rect), so use it for every line of the block.
-  const first = lines[0] as { top: number; bottom: number }
-  const offset = Math.max(0, first.top - box.top)
-  const tops: number[] = lines.map((ln, idx) => (idx === 0 ? box.top : ln.top - offset))
+  // A line box starts above its text rect by a constant offset (half-leading). The first line's offset is known exactly (paragraph
+  // top vs first rect), so it is used for every line of the block, as long as no tall line comes before.
+  const first = lines[0] as { top: number; bottom: number; tall: boolean }
+  const offset = first.tall ? 0 : Math.max(0, first.top - box.top)
+  const tall = lines.map((ln) => ln.tall)
+  const tops: number[] = []
+  let afterTall = false
+  lines.forEach((ln, idx) => {
+    const before = lines[idx - 1]
+    const topBefore = tops[idx - 1]
+    if (idx === 0 || before === undefined || topBefore === undefined) tops.push(box.top)
+    // a tall line: its box is `cap` high and the glyphs stick out of it evenly
+    else if (tall[idx]) tops.push(ln.top)
+    // the line below a tall one starts where its box ends
+    else if (tall[idx - 1]) tops.push(topBefore + cap)
+    // further below a tall line: as far below the line above as its text is (both have the same half-leading)
+    else if (afterTall) tops.push(topBefore + (ln.top - before.top))
+    else tops.push(ln.top - offset)
+    if (tall[idx]) afterTall = true
+  })
   const bottoms: number[] = lines.map((ln, idx) => {
     const next = tops[idx + 1]
-    return next !== undefined ? next : Math.max(box.bottom, ln.bottom)
+    if (next !== undefined) return next
+    return tall[idx] ? (tops[idx] as number) + cap : Math.max(box.bottom, ln.bottom)
   })
-  return { tops, bottoms }
+  return { tops, bottoms, tall: tall.some(Boolean) }
 }
 
 /** One flow of units (the document, or one cell of a split row) and what each unit stands for. */
@@ -110,11 +143,14 @@ function cellInset(el: HTMLElement): number {
  * `scale` = how much the browser magnifies the editor (CSS `zoom` / `transform: scale`): client rects are in
  * magnified pixels, the page metrics are not, so every measured distance is divided by it.
  */
-export function measureDocument(view: EditorView, originY: number, scale: number, contentHeight: number): Measured {
+export function measureDocument(view: EditorView, originY: number, scale: number, contentHeight: number, capLines = false): Measured {
   const infos: UnitInfo[] = []
   const main: Flow = { units: [], refs: [] }
   const cellFlows = new Map<number, Flow[]>()
   const splitRows: SplitRow[] = []
+  const tallBlocks: number[] = []
+  // a line is never taller than the content area of a page (the `tallLineOverflow` option)
+  const lineCap = capLines ? contentHeight * scale : Infinity
   let sealed = false
 
   interface Anc {
@@ -158,10 +194,11 @@ export function measureDocument(view: EditorView, originY: number, scale: number
     if (node.isTextblock) {
       const el = view.nodeDOM(pos) as HTMLElement | null
       if (!el || !(el instanceof HTMLElement)) return
-      const { tops, bottoms } = textLines(el)
+      const { tops, bottoms, tall } = textLines(el, lineCap)
+      if (tall) tallBlocks.push(pos)
       addBlock(
         flow,
-        { blockPos: climb(pos, anc), node, el, kind: 'text', lineTops: tops, lineBottoms: bottoms },
+        { blockPos: climb(pos, anc), node, el, kind: 'text', lineTops: tops, lineBottoms: bottoms, tall },
         KEEP_WITH_NEXT.has(name),
       )
       return
@@ -309,6 +346,7 @@ export function measureDocument(view: EditorView, originY: number, scale: number
   return {
     units: main.units,
     splitRows,
+    tallBlocks,
     seal: () => {
       sealed = true
     },
@@ -336,7 +374,8 @@ function findLineStart(view: EditorView, info: UnitInfo, threshold: number): num
   let hi = endPos
   const below = (p: number): boolean => {
     try {
-      return view.coordsAtPos(p, 1).top >= threshold
+      const caret = view.coordsAtPos(p, 1)
+      return (info.tall ? (caret.top + caret.bottom) / 2 : caret.top) >= threshold
     } catch {
       return false
     }

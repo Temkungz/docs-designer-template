@@ -479,6 +479,34 @@ describe('tab-key of the element', () => {
   })
 })
 
+describe('tall-line-overflow of the element', () => {
+  it('is "clip" by default; the attribute and the property switch to "visible" and back', () => {
+    const el = create() as unknown as HTMLElement & { tallLineOverflow: unknown }
+    document.body.append(el)
+    expect(el.tallLineOverflow).toBe('clip')
+    expect(el.querySelector('.ddt-root')?.getAttribute('data-ddt-tall-line')).toBe('clip')
+    el.setAttribute('tall-line-overflow', 'visible')
+    expect(el.tallLineOverflow).toBe('visible')
+    expect(el.querySelector('.ddt-root')?.getAttribute('data-ddt-tall-line')).toBe('visible')
+    el.removeAttribute('tall-line-overflow')
+    expect(el.tallLineOverflow).toBe('clip')
+    el.tallLineOverflow = 'visible'
+    expect(el.tallLineOverflow).toBe('visible')
+    el.tallLineOverflow = 'nonsense'
+    expect(el.tallLineOverflow).toBe('clip')
+    el.remove()
+  })
+
+  it('rebuilds the editor from its content when the mode changes', () => {
+    const el = create() as unknown as HTMLElement & { getValue(): DocumentJson }
+    document.body.append(el)
+    const before = JSON.stringify(el.getValue().content)
+    el.setAttribute('tall-line-overflow', 'visible')
+    expect(JSON.stringify(el.getValue().content)).toBe(before)
+    el.remove()
+  })
+})
+
 describe('settings the framework adapters need', () => {
   const connected = (set: (el: DocsDesignerTemplateElement) => void): DocsDesignerTemplateElement => {
     const el = create()

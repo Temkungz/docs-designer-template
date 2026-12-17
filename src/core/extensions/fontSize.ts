@@ -3,6 +3,11 @@ import { clamp, parseCssFontSizePt, round2 } from './css.js'
 
 export const FONT_SIZE_MIN_PT = 1
 export const FONT_SIZE_MAX_PT = 400
+/**
+ * Sizes above this get the attribute `data-ddt-big`, which is what the limit of the line height of a very large font hangs on
+ * (`tallLineOverflow`). Smaller sizes keep the line height of the document as a plain number, so they are laid out exactly as before.
+ */
+export const FONT_SIZE_BIG_PT = 36
 /** Sizes offered by a typical Word-like font size drop-down. */
 export const FONT_SIZE_PRESETS_PT = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36, 48, 72] as const
 
@@ -39,7 +44,7 @@ export const FontSize = Extension.create({
             parseHTML: (element: HTMLElement) => normalizeFontSizePt(element.style.fontSize),
             renderHTML: (attributes: Record<string, unknown>) => {
               const size = normalizeFontSizePt(attributes.fontSize)
-              return size === null ? {} : { style: `font-size: ${size}pt` }
+              return size === null ? {} : size > FONT_SIZE_BIG_PT ? { style: `font-size: ${size}pt`, 'data-ddt-big': '' } : { style: `font-size: ${size}pt` }
             },
           },
         },

@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-15 12:36 (Asia/Bangkok) - matches version 0.17.4_
+_Last edited: 2026-12-17 (Asia/Bangkok) - matches version 0.18.4_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -39,6 +39,7 @@ How to read the tables:
 | Inline code | Tiptap | yes (`<>`) | Ctrl/Cmd+E, typing `` `text` ``, `toggleCode()` | yes | unit + browser |
 | Font family | ours | yes (font menu) | `setFontFamily()` | yes | commands |
 | Font size (1-400 pt) | ours | yes | `setFontSize()` | yes | unit + browser (fixtures) |
+| A line taller than the page content (a very large font on a small page, such as 400 pt on A5): limited to the content area, the text after it starts on the next page, what lies beyond the paper is cut off | ours | - | `tallLineOverflow` option (`'clip'` default, `'visible'`) / `tall-line-overflow` attribute / React and Vue prop | yes (it is the default: set a large size on A5 landscape) | unit + browser |
 | Text colour | ours | yes (A with a colour bar; menu of colours, `colors` option) | `setColor('#ff0000')`, `unsetColor()` | yes | commands + unit + browser |
 | Clear formatting | ours | yes | `unsetAllMarks()` through the editor | yes | unit |
 

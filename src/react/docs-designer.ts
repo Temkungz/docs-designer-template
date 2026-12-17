@@ -43,6 +43,11 @@ export interface DocsDesignerProps {
    * always leaves it. Changing it rebuilds the editor from its current content.
    */
   tabKey?: TabKeyMode
+  /**
+   * A line taller than the content area of a page (400 pt on A5): `'clip'` (default, like Word) limits it to the content area and cuts off
+   * what its glyphs draw beyond the paper, `'visible'` keeps its full height. Changing it rebuilds the editor from its current content.
+   */
+  tallLineOverflow?: 'clip' | 'visible'
   /** Accessible name of the page for screen readers. Default `'Document editor'`. Changing it rebuilds the editor from its current content. */
   editorLabel?: string
   /** Extra Tiptap extensions. Read when the editor is created only. */
@@ -104,7 +109,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', editorLabel } = props
+  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', editorLabel } = props
   // By content: an object written inline is new on every render and must not rebuild the editor (that would lose the caret).
   const thaiKey = JSON.stringify(thaiInputCheck)
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -214,6 +219,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       printOnly,
       thaiInputCheck: thaiInputCheck === true ? 'strict' : thaiInputCheck,
       tabKey,
+      tallLineOverflow,
       editorLabel,
       extensions: initial.extensions,
       onInvalidData: (report) => {
@@ -247,7 +253,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, printOnly, thaiKey, tabKey, editorLabel])
+  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, editorLabel])
 
   const { value, layout, editable } = props
 
@@ -318,7 +324,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       toolbarApiRef.current = null
       toolbar.destroy()
     }
-  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, editorLabel])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, editorLabel])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
   const wantRuler = Boolean(props.ruler) && editableNow
@@ -363,7 +369,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, editorLabel])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, editorLabel])
 
   return createElement(
     Fragment,

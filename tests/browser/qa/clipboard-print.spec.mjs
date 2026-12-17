@@ -348,7 +348,7 @@ await check('the pages after a block taller than a page (table row, very large l
   assert.deepEqual((await invariantTol()).bad, [], 'after a 400pt line on A5')
 })
 
-await knownDefect('a single line taller than the page stays inside the margins', async () => {
+await check('a single line taller than the page stays inside the margins', async () => {
   const doc = makeDoc([])
   doc.content.content = [{ type: 'paragraph', content: [{ type: 'text', text: 'a', marks: [{ type: 'textStyle', attrs: { fontSize: 400 } }] }] }]
   await mount({ ...doc, layout: { ...doc.layout, size: 'A5', lineHeight: 2 } })

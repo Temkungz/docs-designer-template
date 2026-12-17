@@ -37,6 +37,8 @@ export interface DocsDesignerProps {
   thaiInputCheck?: boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>
   /** `'tab'` (default, like Word) or `'focus'`. Changing it rebuilds the editor. */
   tabKey?: TabKeyMode
+  /** A line taller than the content area of a page: `'clip'` (default) limits it and cuts off what lies beyond the paper, `'visible'` keeps its full height. Changing it rebuilds the editor. */
+  tallLineOverflow?: 'clip' | 'visible'
   /** Accessible name of the page for screen readers. Changing it rebuilds the editor. */
   editorLabel?: string
   /** Extra Tiptap extensions. Read when the component is mounted only. */
@@ -75,6 +77,7 @@ const component = defineComponent({
     printOnly: { type: Boolean, default: true },
     thaiInputCheck: { type: [Boolean, String, Object] as PropType<boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>>, default: 'strict' },
     tabKey: { type: String as PropType<TabKeyMode>, default: 'tab' },
+    tallLineOverflow: { type: String as PropType<'clip' | 'visible'>, default: 'clip' },
     editorLabel: { type: String, default: undefined },
     extensions: { type: Array as PropType<AnyExtension[]>, default: undefined },
     toolbar: {
@@ -153,6 +156,7 @@ const component = defineComponent({
       el.printOnly = props.printOnly
       el.thaiInputCheck = raw(props.thaiInputCheck)
       el.tabKey = props.tabKey
+      el.tallLineOverflow = props.tallLineOverflow
       el.editorLabel = props.editorLabel
       el.extensions = raw(props.extensions)
       el.rulerUnit = props.rulerUnit
@@ -210,6 +214,7 @@ const component = defineComponent({
     watch(() => props.spellcheck, (value) => element && value !== undefined && (element.spellCheck = value))
     watch(() => props.printOnly, (value) => element && (element.printOnly = value))
     watch(() => props.tabKey, (value) => element && (element.tabKey = value))
+    watch(() => props.tallLineOverflow, (value) => element && (element.tallLineOverflow = value))
     watch(() => props.editorLabel, (value) => element && (element.editorLabel = value))
     watch(() => props.ruler, (value) => element && (element.ruler = value))
     watch(() => props.rulerUnit, (value) => element && (element.rulerUnit = value))

@@ -56,8 +56,12 @@ function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?
 }
 
 /** Options with a fixed set of values; plain JavaScript can pass anything. */
-function checkedOptions(options: DocumentEditorOptions, report: ReportProblem): Pick<DocumentEditorOptions, 'tabKey' | 'thaiInputCheck'> {
-  let { tabKey, thaiInputCheck } = options
+function checkedOptions(options: DocumentEditorOptions, report: ReportProblem): Pick<DocumentEditorOptions, 'tabKey' | 'thaiInputCheck' | 'tallLineOverflow'> {
+  let { tabKey, thaiInputCheck, tallLineOverflow } = options
+  if (tallLineOverflow !== undefined && tallLineOverflow !== 'clip' && tallLineOverflow !== 'visible') {
+    tell(report, 'unknown-option-value', 'options.tallLineOverflow', { allowed: "'clip' or 'visible'", used: "'clip'" })
+    tallLineOverflow = 'clip'
+  }
   if (tabKey !== undefined && tabKey !== 'tab' && tabKey !== 'focus') {
     tell(report, 'unknown-option-value', 'options.tabKey', { allowed: "'tab' or 'focus'", used: "'tab'" })
     tabKey = 'tab'
@@ -66,7 +70,7 @@ function checkedOptions(options: DocumentEditorOptions, report: ReportProblem): 
     tell(report, 'unknown-option-value', 'options.thaiInputCheck', { allowed: "'strict', 'basic' or false", used: "'strict'" })
     thaiInputCheck = 'strict'
   }
-  return { tabKey, thaiInputCheck }
+  return { tabKey, thaiInputCheck, tallLineOverflow }
 }
 
 export function createDocumentEditor(options: DocumentEditorOptions): DocumentEditor {
@@ -83,6 +87,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   let showPageNumbers = options.showPageNumbers ?? false
   let spellcheck = options.spellcheck ?? false
   const printOnly = options.printOnly ?? true
+  const clipTallLines = (checked.tallLineOverflow ?? 'clip') === 'clip'
   const editorLabel = options.editorLabel?.trim() || DEFAULT_EDITOR_LABEL
   const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
@@ -92,6 +97,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   root.className = 'ddt-root'
   root.setAttribute('data-ddt-id', id)
   if (printOnly) root.setAttribute('data-ddt-print-only', '')
+  root.setAttribute('data-ddt-tall-line', clipTallLines ? 'clip' : 'visible')
   const paper = doc.createElement('div')
   paper.className = 'ddt-paper'
   const host = doc.createElement('div')
@@ -139,6 +145,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       pm.style.padding = `${m.marginTop}px ${m.marginRight}px ${m.marginBottom}px ${m.marginLeft}px`
       pm.style.minHeight = `${paperHeight}px`
       pm.style.lineHeight = String(layout.lineHeight)
+      // for the `line-height` limit of a large font size (`tallLineOverflow: 'clip'`): the line height of the document and the tallest a line may be
+      pm.style.setProperty('--ddt-lh', String(layout.lineHeight))
+      pm.style.setProperty('--ddt-line-max', `${m.contentHeight}px`)
     }
     applyPrintRules()
     renderCards()
@@ -187,6 +196,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
         options.onPagesChange?.(count)
       },
       widowControl: () => layout.widowControl !== false,
+      tallLines: () => clipTallLines,
       onRowCuts: (cuts) => {
         rowCuts.textContent = ''
         for (const cut of cuts) {

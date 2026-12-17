@@ -25,6 +25,13 @@ export interface DocumentEditorOptions {
    * yourself with `@media print`. Needs `:has()` support (Chrome 105+, Safari 15.4+, Firefox 121+); older browsers print the whole page.
    */
   printOnly?: boolean
+  /**
+   * What happens to a line that is taller than the content area of a page (a very large font size on a small page, such as 400 pt on A5).
+   * `'clip'` (default, like Word): such a line is limited to the content area, so the text after it starts at the top of the next page,
+   * and what its glyphs draw beyond the edge of the paper is cut off. `'visible'`: the line keeps its full height and may run over the
+   * margin, the gap between two pages and the next page. Read when the editor is created.
+   */
+  tallLineOverflow?: 'clip' | 'visible'
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
   /** Called when `setSpellcheck` really changes the setting, not for the initial value. */

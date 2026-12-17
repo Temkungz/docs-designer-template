@@ -86,6 +86,15 @@ describe('DocsDesigner (Vue)', () => {
     expect(document.querySelector('.ProseMirror')!.textContent).toBe('hi')
   })
 
+  it("tallLineOverflow is 'clip' by default and follows the prop", async () => {
+    const { state } = await mount({ value: doc('hi') })
+    expect(document.querySelector('.ddt-root')!.getAttribute('data-ddt-tall-line')).toBe('clip')
+    state.tallLineOverflow = 'visible'
+    await settle()
+    expect(document.querySelector('.ddt-root')!.getAttribute('data-ddt-tall-line')).toBe('visible')
+    expect(document.querySelector('.ProseMirror')!.textContent).toBe('hi')
+  })
+
   it('applies layout, editable, toolbar, ruler and page numbers while running', async () => {
     const onLayoutChange = vi.fn()
     const { state, handle } = await mount({ value: doc('hi'), onLayoutChange })
