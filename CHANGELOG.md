@@ -11,6 +11,25 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.22.2 - 2026-12-18
+
+The paper size, orientation, margins and line spacing can now be undone and redone with Ctrl/Cmd+Z, like in Word (patch).
+
+### Fixed
+
+- Changing the paper size (and the orientation, the margins, the line spacing or the widow rule) from the toolbar, or dragging a margin handle on the ruler, could not be undone: the page layout is not part of the ProseMirror document, so the undo history never saw it. Ctrl+Z now puts the old layout back, in order with the typing around it (type, change the paper, type: three undo steps), and Ctrl+Shift+Z brings it again. A drag of a margin handle is one undo step, however many pixels it moved, and a drag that ends where it started records nothing. `onLayoutChange` and the `layoutchange` event follow undo and redo as they follow any change. `setValue()` still ends the history (a layout of the old document is never put on a new one).
+
+### Added
+
+- `setLayout(patch, { undoable?, preview? })` (also on the element, the React ref and the Vue ref): `undoable: true` records the change as one undo step; `preview: true` shows it without recording (a drag that is still going on: the next `undoable` call is recorded from the layout before the preview). A plain `setLayout(patch)` is as before: it is not recorded, so existing code keeps its behaviour. The toolbar and the rulers use `undoable`. The type `SetLayoutOptions` is exported from `docs-designer-template` and its core entry.
+- Developer switch: the editor option `layoutHistory` (default `true`), the element attribute / property `layout-history` / `layoutHistory`, the React prop `layoutHistory` and the Vue prop `layoutHistory`. `false` keeps the layout out of the history, as before 0.22.2 (`undoable` is then ignored). Changing it rebuilds the editor from its content, like `repeatTableHeaders`.
+
+### Changed
+
+- How it is built: a no-op ProseMirror step (`LayoutStep`, `src/core/layout-step.ts`, registered with `Step.jsonID('ddtLayout', ...)`) carries the layout before and after; it changes no node and maps to itself. `prosemirror-history` records it like any step and inverts it on undo; the editor sets the layout from the steps of every transaction (typing, undo, redo), so undo and redo need no code of their own. The step carries an epoch that `setValue()` raises, so a step of an older document does nothing. It is dispatched with `closeHistory`, so it never joins the typing just before it. `onChange` is not fired for a transaction that holds only layout steps (setLayout never fired it).
+- Docs: README, USAGE ("Paper size", the attribute table, React and Vue props), FEATURES, ARCHITECTURE; the demo page has a tip for it.
+- Tests: `tests/unit/layout-undo.test.ts`, `tests/browser/qa/layout-undo.spec.mjs` (undo / redo of paper and margins, order with typing, drag as one step, the toolbar menus, `setValue`), a ruler drag followed by Ctrl+Z in `tests/browser/element-demo.spec.mjs`, `layout-history` of the element in `tests/unit/element.test.ts`.
+
 ## 0.22.1 - 2026-12-18
 
 The header row that a table repeats is now also drawn over the next part of a row that is itself cut by a page break (patch).

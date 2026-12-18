@@ -34,6 +34,8 @@ export interface DocsDesignerProps {
   printOnly?: boolean
   /** Whether tables that ask for it draw their header row again on every page they continue on. Default true. Changing it rebuilds the editor. */
   repeatTableHeaders?: boolean
+  /** Whether the page setup (paper size, margins, line spacing) from the toolbar and the ruler can be undone with Ctrl+Z. Default true. Changing it rebuilds the editor. */
+  layoutHistory?: boolean
   /**
    * Thai input sequence check (WTT 2.0): refuses repeated or stacked tone marks and vowels. Default `'strict'`; `'basic'` is milder,
    * `false` turns it off. An object (`{ mode, typing, paste }`) sets every option. Changing its content rebuilds the editor from its
@@ -111,7 +113,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', repeatTableHeaders = true, editorLabel } = props
+  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', repeatTableHeaders = true, layoutHistory = true, editorLabel } = props
   // By content: an object written inline is new on every render and must not rebuild the editor (that would lose the caret).
   const thaiKey = JSON.stringify(thaiInputCheck)
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -164,7 +166,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
         syncRulers()
       },
       getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout(mergeLayoutPatch(propsRef.current.value?.layout ?? {}, propsRef.current.layout ?? {})),
-      setLayout: (patch) => editorRef.current?.setLayout(patch),
+      setLayout: (patch, options) => editorRef.current?.setLayout(patch, options),
       getPageCount: () => editorRef.current?.getPageCount() ?? 1,
       getParagraphIndent: () => editorRef.current?.getParagraphIndent() ?? null,
       setParagraphIndent: (indent) => editorRef.current?.setParagraphIndent(indent),
@@ -223,6 +225,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       tabKey,
       tallLineOverflow,
       repeatTableHeaders,
+      layoutHistory,
       editorLabel,
       extensions: initial.extensions,
       onInvalidData: (report) => {
@@ -256,7 +259,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, editorLabel])
+  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, editorLabel])
 
   const { value, layout, editable } = props
 
@@ -327,7 +330,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       toolbarApiRef.current = null
       toolbar.destroy()
     }
-  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, editorLabel])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, editorLabel])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
   const wantRuler = Boolean(props.ruler) && editableNow
@@ -341,7 +344,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     const host = rulerHostRef.current
     const body = containerRef.current
     if (!wantRuler || !editor || !host || !body) return undefined
-    const onMarginsChange = (marginsMm: PageLayout['marginsMm']): void => editor.setLayout({ marginsMm })
+    const onMarginsChange = (marginsMm: PageLayout['marginsMm'], final: boolean): void => editor.setLayout({ marginsMm }, final ? { undoable: true } : { preview: true })
     const { labels, indentLabels, indentGuide, indentValueInput } = JSON.parse(rulerTexts) as RulerTextOptions
     if (parts !== 'side') {
       rulerRef.current = createIndentRuler(editor, createRuler, {
@@ -372,7 +375,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, editorLabel])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, editorLabel])
 
   return createElement(
     Fragment,

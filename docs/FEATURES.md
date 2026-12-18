@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-18 15:32 (Asia/Bangkok) - matches version 0.22.1_
+_Last edited: 2026-12-18 17:51 (Asia/Bangkok) - matches version 0.22.2_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -57,6 +57,7 @@ How to read the tables:
 | Line break inside a paragraph | Tiptap | no | Shift+Enter | no | document loading + browser (key press) |
 | Table (rows, columns, header row, merge cells; a table can be put in a cell of a table) | Tiptap, the insert command is ours | yes (table menu), see "Tables" below | `tablePicker` (the size grid of the menu: first and largest size, 8 x 8 and fixed by default), `tableSize` (rows, columns, header row; the first size of the fields of "Insert table..."), `tableMaxSize` (the most that form makes, 20 x 20 by default), `tableMaxDepth` (default 2), `insertTable()`, Tab / Shift+Tab between cells, the Tiptap table commands; CSS `--ddt-cell-selection` (colour of selected cells), `--ddt-table-min-width` (floor of a table's width, default none), `--ddt-tb-picker-cell`, `--ddt-tb-picker-line`, `--ddt-tb-picker-fill` (the size grid) | yes | fixtures + commands + unit + browser |
 | Undo and redo | Tiptap | yes | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y | yes | unit + browser |
+| Undo and redo of the page setup (paper size, orientation, margins, line spacing, widow rule; since 0.22.2): one undo step each, in order with the typing; a margin drag on the ruler is one step | ours (`LayoutStep` in `src/core/layout-step.ts`, recorded by the Tiptap history) | yes (switch it off with the option `layoutHistory: false`, attribute `layout-history="false"`, prop `layoutHistory`; code calls `setLayout(patch, { undoable: true })`) | same keys as undo and redo | yes | unit + browser (Chromium and WebKit) |
 
 ## Rulers
 

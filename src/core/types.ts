@@ -38,6 +38,13 @@ export interface DocumentEditorOptions {
    * one run without copies, whatever its setting says (the setting stays in the document). Read when the editor is created.
    */
   repeatTableHeaders?: boolean
+  /**
+   * Whether a change of the page layout made with `setLayout(patch, { undoable: true })` (the page setup menus of the toolbar and the
+   * margin handles of the rulers do that) is one step of the undo history, so that Ctrl+Z puts the old paper size, margins or line
+   * spacing back, in order with the typing, as in Word. Default true. `false` keeps the layout out of the history: such a change can
+   * not be undone and Ctrl+Z only reaches the text. Read when the editor is created.
+   */
+  layoutHistory?: boolean
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
   /** Called when `setSpellcheck` really changes the setting, not for the initial value. */
@@ -66,6 +73,14 @@ export interface DocumentEditorOptions {
   onReady?: () => void
 }
 
+/** How `setLayout` treats the undo history. */
+export interface SetLayoutOptions {
+  /** Record the change as one undo step (Ctrl+Z puts the old layout back, in order with the typing). Default false: the layout is just set. */
+  undoable?: boolean
+  /** A drag that is still going on: the layout is shown, not recorded. The next `undoable` call is recorded from the layout before the preview. */
+  preview?: boolean
+}
+
 export interface DocumentEditor {
   getValue(): DocumentJson
   /**
@@ -74,8 +89,13 @@ export interface DocumentEditor {
    */
   setValue(value: DocumentJson): void
   getLayout(): PageLayout
-  /** Merges into the layout and re-paginates; fires onLayoutChange when the layout is different afterwards. */
-  setLayout(patch: Partial<PageLayout>): void
+  /**
+   * Merges into the layout and re-paginates; fires onLayoutChange when the layout is different afterwards. The change is not part of
+   * the undo history unless `options.undoable` is true (the toolbar and the rulers ask for it, as Word's page setup does: Ctrl+Z puts
+   * the old paper size back, in order with the typing). `options.preview` is for a drag that is still going on: the layout is shown
+   * but not recorded, and the next undoable call is recorded from the layout before the preview, so a whole drag is one undo step.
+   */
+  setLayout(patch: Partial<PageLayout>, options?: SetLayoutOptions): void
   getPageCount(): number
   /** Whether the page numbers are drawn (on screen and in print). */
   getShowPageNumbers(): boolean

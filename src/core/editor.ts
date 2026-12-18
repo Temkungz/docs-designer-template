@@ -1,4 +1,5 @@
 import { Editor, getSchema } from '@tiptap/core'
+import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import {
   PAGE_GAP_PX,
@@ -18,6 +19,7 @@ import {
 } from '../spec/index.js'
 import { invalidDataIssue, invalidDataReport, prefixIssue, tell } from '../spec/invalid-data.js'
 import { createExtensions } from './extensions/index.js'
+import { LayoutStep } from './layout-step.js'
 import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
@@ -82,6 +84,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const optionIssues: InvalidDataIssue[] = []
   const checked = checkedOptions(options, (_message, issue) => optionIssues.push(issue))
   let layout: PageLayout
+  // Bumped by setValue(): layout steps of the document that was there before are not applied.
+  let layoutEpoch = 0
+  // The layout before a drag that is still going on (setLayout with `preview`); the step that ends the drag starts from it.
+  let previewBase: PageLayout | null = null
   let pageCount = 1
   let destroyed = false
   let showPageNumbers = options.showPageNumbers ?? false
@@ -89,6 +95,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const printOnly = options.printOnly ?? true
   const clipTallLines = (checked.tallLineOverflow ?? 'clip') === 'clip'
   const repeatTableHeaders = options.repeatTableHeaders !== false
+  const layoutHistory = options.layoutHistory !== false
   const editorLabel = options.editorLabel?.trim() || DEFAULT_EDITOR_LABEL
   const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
@@ -133,6 +140,16 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     const rules = printPageRules(layout, showPageNumbers, id, printOnly && peers.size > 1 ? pageCount : undefined)
     fallbackStyle.textContent = rules.fallback
     printStyle.textContent = rules.named
+  }
+
+  /** Makes this the page layout: draws it, lays the pages out again, and tells `onLayoutChange` if it is another layout than before. */
+  function changeLayout(next: PageLayout): void {
+    // Both sides come from normalizeLayout(), so equal layouts serialise equally.
+    const changed = JSON.stringify(next) !== JSON.stringify(layout)
+    layout = { ...next, marginsMm: { ...next.marginsMm } }
+    applyLayout()
+    requestRelayout(tiptap.view)
+    if (changed) options.onLayoutChange?.({ ...layout, marginsMm: { ...layout.marginsMm } })
   }
 
   const applyLayout = (): void => {
@@ -220,8 +237,16 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     editorProps: {
       attributes: editorAttributes(editorLabel, spellcheck),
     },
-    onUpdate: () => {
-      if (!destroyed) options.onChange?.(getValue())
+    onUpdate: ({ transaction }) => {
+      // A layout step changes no text (it is told by onLayoutChange, as setLayout always was), so it is not a change of the content.
+      if (!destroyed && !transaction.steps.every((step) => step instanceof LayoutStep)) options.onChange?.(getValue())
+    },
+    onTransaction: ({ transaction }) => {
+      if (destroyed) return
+      // Undo and redo (and setLayout itself) bring the page layout in as steps; the last one of the transaction is the layout now.
+      let next: PageLayout | null = null
+      for (const step of transaction.steps) if (step instanceof LayoutStep && step.epoch === layoutEpoch) next = step.to
+      if (next) changeLayout(next)
     },
   })
 
@@ -257,32 +282,52 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       }
       const previousLayout = layout
       layout = next.document.layout
+      const previousEpoch = layoutEpoch++
+      previewBase = null
       // Loading a document is not an edit: it must not be undoable (Ctrl+Z would blank the page).
       let ok: boolean
       try {
         ok = tiptap.chain().setMeta('addToHistory', false).setContent(next.content, false, undefined, { errorOnInvalidContent: true }).run()
       } catch (error) {
         layout = previousLayout
+        layoutEpoch = previousEpoch
         reportInvalid(invalidDataReport('rejected', [invalidDataIssue('load-failed', 'content')]))
         throw rejected(error)
       }
-      if (!ok) layout = previousLayout
+      if (!ok) {
+        layout = previousLayout
+        layoutEpoch = previousEpoch
+      }
       applyLayout()
       requestRelayout(tiptap.view)
       getPaginationController(tiptap.view)?.flush()
       if (next.report) reportInvalid(next.report)
     },
     getLayout: () => ({ ...layout, marginsMm: { ...layout.marginsMm } }),
-    setLayout(patch) {
-      // Both sides come from normalizeLayout(), so equal layouts serialise equally.
-      const before = JSON.stringify(layout)
+    setLayout(patch, layoutOptions) {
       const issues: InvalidDataIssue[] = []
-      layout = mergeLayout(layout, patch, (_message, issue) => issues.push(issue))
-      applyLayout()
-      requestRelayout(tiptap.view)
+      const next = mergeLayout(layout, patch, (_message, issue) => issues.push(issue))
+      if (layoutOptions?.preview) {
+        // A drag that is still going on: shown, not recorded. What it started from is kept for the step that ends it.
+        previewBase ??= { ...layout, marginsMm: { ...layout.marginsMm } }
+        changeLayout(next)
+      } else if (layoutOptions?.undoable && layoutHistory) {
+        const from = previewBase ?? layout
+        previewBase = null
+        if (JSON.stringify(from) === JSON.stringify(next)) {
+          // Nothing changed against where it started (a drag that was put back): show it and record nothing.
+          changeLayout(next)
+        } else {
+          // The step carries the layout; the transaction handler of the editor sets it, and undo and redo do the same.
+          // closeHistory: a page setup never joins the typing just before it, however quick.
+          tiptap.view.dispatch(closeHistory(tiptap.state.tr.step(new LayoutStep(from, next, layoutEpoch))))
+        }
+      } else {
+        previewBase = null
+        changeLayout(next)
+      }
       getPaginationController(tiptap.view)?.flush()
       if (issues.length > 0) reportInvalid(invalidDataReport('repaired', issues))
-      if (JSON.stringify(layout) !== before) options.onLayoutChange?.({ ...layout, marginsMm: { ...layout.marginsMm } })
     },
     getPageCount: () => pageCount,
     getShowPageNumbers: () => showPageNumbers,

@@ -507,6 +507,34 @@ describe('tall-line-overflow of the element', () => {
   })
 })
 
+describe('layout-history of the element', () => {
+  type El = HTMLElement & { layoutHistory: boolean; setLayout(patch: object, options?: object): void; editor: { tiptap: { can(): { undo(): boolean }; commands: { undo(): boolean } } } | null }
+
+  it('is on by default; the attribute and the property switch it off and on', () => {
+    const el = create() as unknown as El
+    document.body.append(el)
+    expect(el.layoutHistory).toBe(true)
+    el.setAttribute('layout-history', 'false')
+    expect(el.layoutHistory).toBe(false)
+    el.removeAttribute('layout-history')
+    expect(el.layoutHistory).toBe(true)
+    el.layoutHistory = false
+    expect(el.layoutHistory).toBe(false)
+    el.remove()
+  })
+
+  it('setLayout with undoable is undone by Ctrl+Z only while it is on', () => {
+    const el = create() as unknown as El & { getLayout(): { size: string } }
+    document.body.append(el)
+    el.setLayout({ size: 'A5' }, { undoable: true })
+    expect(el.getLayout().size).toBe('A5')
+    el.layoutHistory = false
+    el.setLayout({ size: 'Letter' }, { undoable: true })
+    expect(el.getLayout().size).toBe('Letter')
+    el.remove()
+  })
+})
+
 describe('settings the framework adapters need', () => {
   const connected = (set: (el: DocsDesignerTemplateElement) => void): DocsDesignerTemplateElement => {
     const el = create()

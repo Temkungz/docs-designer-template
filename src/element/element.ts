@@ -1,5 +1,5 @@
 import type { AnyExtension } from '@tiptap/core'
-import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
+import { createDocumentEditor, warnInvalidData, type DocumentEditor, type SetLayoutOptions, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
 import { invalidDataIssue, invalidDataReport } from '../spec/invalid-data.js'
 import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
@@ -49,6 +49,7 @@ const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().t
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
  * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
  * `tall-line-overflow` (`clip` (default, like Word) | `visible`: what happens to a line taller than the content area of a page, such as 400 pt on A5),
+ * `layout-history` (on by default; `layout-history="false"` keeps page setup out of the undo history),
  * `repeat-table-headers` (on by default; `repeat-table-headers="false"` never draws a table's header row again on the next page, whatever the table says),
  * `editor-label` (the accessible name of the page for screen readers, default `Document editor`).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
@@ -73,7 +74,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -95,6 +96,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _spellcheck = false
   private _printOnly = true
   private _repeatTableHeaders = true
+  private _layoutHistory = true
   private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
   private _extensions: AnyExtension[] | null = null
   private _tabKey: TabKeyMode = 'tab'
@@ -195,6 +197,21 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const flag = Boolean(next)
     if (flag === this._repeatTableHeaders) return
     this._repeatTableHeaders = flag
+    this._rebuildEditor()
+  }
+
+  /**
+   * Whether the page setup (paper size, margins, line spacing) made from the toolbar or the ruler is one step of the undo history, so that
+   * Ctrl+Z puts it back (attribute `layout-history`, default on; `layout-history="false"` keeps the layout out of the history).
+   * Changing it rebuilds the editor from its content.
+   */
+  get layoutHistory(): boolean {
+    return this._layoutHistory
+  }
+  set layoutHistory(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._layoutHistory) return
+    this._layoutHistory = flag
     this._rebuildEditor()
   }
 
@@ -390,9 +407,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
     return normalizeLayout(mergeLayoutPatch(this._pendingValue?.layout ?? {}, this._pendingLayout ?? {}))
   }
 
-  setLayout(patch: Partial<PageLayout>): void {
+  setLayout(patch: Partial<PageLayout>, options?: SetLayoutOptions): void {
     if (this._editor) {
-      this._editor.setLayout(patch)
+      this._editor.setLayout(patch, options)
       this._syncRuler()
       return
     }
@@ -450,6 +467,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('tabKey')
     this._upgradeProperty('tallLineOverflow')
     this._upgradeProperty('repeatTableHeaders')
+    this._upgradeProperty('layoutHistory')
     this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
@@ -514,6 +532,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'repeat-table-headers':
         this.repeatTableHeaders = next === null || !isFalse(next)
+        break
+      case 'layout-history':
+        this.layoutHistory = next === null || !isFalse(next)
         break
       case 'tab-key':
         this.tabKey = next === 'focus' ? 'focus' : 'tab'
@@ -670,6 +691,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       tabKey: this._tabKey,
       tallLineOverflow: this._tallLineOverflow,
       repeatTableHeaders: this._repeatTableHeaders,
+      layoutHistory: this._layoutHistory,
       editorLabel: this._editorLabel ?? undefined,
       onInvalidData: (report) => this._invalidData(report),
       onChange: (value) => this._emit('change', value),
@@ -779,8 +801,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
         formatIndentValue: this._rulerOptions?.formatIndentValue,
         guideArea: this,
         layout: editor.getLayout(),
-        onMarginsChange: (marginsMm) => {
-          this._editor?.setLayout({ marginsMm })
+        onMarginsChange: (marginsMm, final) => {
+          this._editor?.setLayout({ marginsMm }, final ? { undoable: true } : { preview: true })
         },
       })
     }
@@ -801,8 +823,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
         onPageChange: (page) => {
           this._sidePage = page
         },
-        onMarginsChange: (marginsMm) => {
-          this._editor?.setLayout({ marginsMm })
+        onMarginsChange: (marginsMm, final) => {
+          this._editor?.setLayout({ marginsMm }, final ? { undoable: true } : { preview: true })
         },
       })
     }

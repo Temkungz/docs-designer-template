@@ -377,7 +377,7 @@ editor.setLayout({ size: 'custom', widthMm: 176, heightMm: 250 }) // your own pa
 - `size: 'custom'` without them starts from the paper in use.
 - `orientation`, `widthMm` and `heightMm` are only in the saved JSON when they were used, so documents from before 0.15.0 do not change.
 - A change of size keeps the margins. Only when two opposite margins leave less than 20 mm for text (possible on a custom paper narrower or shorter than 140 mm) are both made smaller, and you get a report (`margin-too-large`). Going back to a larger paper does not bring the old values back.
-- The paper is a setting of the document like the margins: undo (Ctrl/Cmd+Z) does not change it back.
+- The paper is a setting of the document like the margins. Changed from the toolbar (or the margins from the ruler), it is one undo step: Ctrl/Cmd+Z puts the old paper back and Ctrl/Cmd+Shift+Z brings the new one (since 0.22.2), in order with the typing. Your own code decides: `editor.setLayout({ size: 'Letter' })` is not recorded (as before), `editor.setLayout({ size: 'Letter' }, { undoable: true })` is one undo step, and `{ preview: true }` shows a change that is still going on (a drag) without recording it. The editor option `layoutHistory: false` (attribute `layout-history="false"`, React and Vue prop `layoutHistory`) keeps the layout out of the history altogether, so Ctrl+Z only reaches the text.
 - A paragraph indent keeps its distance in mm. After a change to a much narrower paper, check paragraphs that have a large indent.
 - Printing asks the browser for a sheet of the same size. The paper in the printer and the print dialog are still the person's choice.
 - `pageSizeMm(layout)` from `docs-designer-template` gives the width and height in mm as the page is shown; `PAGE_SIZES_MM` lists the named sizes in portrait.
@@ -537,12 +537,13 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `ruler-indent="false"` | `rulerIndent` (default `true`) | The two paragraph indent markers (first line, whole paragraph) on the ruler above the page. On by default; `ruler-indent="false"` leaves them out. |
 | `tab-key="tab\|focus"` | `tabKey` (`'tab' \| 'focus'`) | What the Tab key does in the page. `tab` (default, like Word): Tab inserts a tab stop (in a list it indents the item, in a table it moves to the next cell). `focus`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, **Escape then Tab** (or Shift+Tab) leaves the editor, so a keyboard user is never trapped (WCAG 2.1.2). Changing it rebuilds the editor from its content. |
 | `repeat-table-headers="false"` | `repeatTableHeaders` (default `true`) | `false` never draws the copy of a table's header row at the top of the next pages, whatever the tables say (section 10, "Repeating the header row"). Changing it rebuilds the editor from its content. |
+| `layout-history="false"` | `layoutHistory` (default `true`) | `false` keeps the page layout (paper size, margins, line spacing) out of the undo history, so Ctrl+Z reaches only the text. On by default: a change from the toolbar or the ruler is one undo step. Changing it rebuilds the editor from its content. |
 | `tall-line-overflow="clip\|visible"` | `tallLineOverflow` (`'clip' \| 'visible'`) | A line taller than the content area of a page (a very large font on a small page, such as 400 pt on A5). `clip` (default): the line is limited to the content area, the text after it starts on the next page, and what its glyphs draw beyond the edge of the paper is cut off. `visible`: the line keeps its full height and may run over the margin, the gap between two pages and the next page. Changing it rebuilds the editor from its content. |
 | `editor-label="..."` | `editorLabel` | The accessible name of the page, announced by screen readers. Default `Document editor`. Changing it rebuilds the editor from its content. |
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`; also takes `true` or `{ mode, typing, paste }`, reading gives the mode) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 | (none) | `extensions` | Your own Tiptap extensions. Set it before the tag is in the page; setting it later rebuilds the editor. |
 
-Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
+Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch, options?)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
 Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `pageschange` (`detail` = the page count), `modechange` (`detail` = `'view'` or `'edit'`; the view / edit switch of the toolbar), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
 The `change` of the element is only its own: the browser's `change` of a form control inside it (a toolbar number field, a control drawn by one of your extensions) stops inside the element and reaches listeners on that control, not on the element or above it.
@@ -561,7 +562,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
@@ -578,7 +579,7 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 // ed.getValue() / ed.setValue() / ed.setLayout() / ed.destroy() ...
 ```
 
-Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
+Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
 
 ---
 

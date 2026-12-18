@@ -1,6 +1,6 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import { canInsertTable, FONT_SIZE_MAX_PT, FONT_SIZE_MIN_PT, insertTable, normalizeTableMaxDepth, normalizeTableSize, normalizeTextAlign, repeatHeaderState, TABLE_SIZE_LIMITS, type TextAlignment } from '../core/index.js'
-import { CUSTOM_PAGE_MAX_MM, CUSTOM_PAGE_MIN_MM, PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, pageSizeMm, shortcutLabel, type PageMarginsMm } from '../spec/index.js'
+import { CUSTOM_PAGE_MAX_MM, CUSTOM_PAGE_MIN_MM, PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, pageSizeMm, shortcutLabel, type PageLayout, type PageMarginsMm } from '../spec/index.js'
 import { DEFAULT_FONTS, findFontByFamily, loadGoogleFonts, type FontOption } from './fonts.js'
 import { fitIconMarkup, iconSvg, type IconName } from './icons.js'
 import { toolbarCss } from './css.js'
@@ -601,6 +601,8 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   const colors = options.colors ?? DEFAULT_TEXT_COLORS
   const items: readonly ToolbarEntry[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
   const tiptap = (): Editor => editor.tiptap
+  /** Page setup from the bar is one undo step, as in Word. */
+  const pageSetup = (patch: Partial<PageLayout>): void => editor.setLayout(patch, { undoable: true })
   /** The built-in drawing of an icon, or the host's own markup from the `icons` option. */
   const iconHtml = (name: IconName, size = 22): string => {
     const custom = options.icons?.[name]
@@ -1111,15 +1113,15 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
               checked: !isPreset,
               fill: (panel) =>
                 panel.appendChild(
-                  numberField(doc, labels.customLineSpacing, () => editor.getLayout().lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, 0.05, (value) => editor.setLayout({ lineHeight: value })),
+                  numberField(doc, labels.customLineSpacing, () => editor.getLayout().lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, 0.05, (value) => pageSetup({ lineHeight: value })),
                 ),
             })
             out.push({ kind: 'item', value: 'widowControl', label: labels.widowControl, checked: editor.getLayout().widowControl !== false, toggle: true })
             return out
           },
           (value) => {
-            if (value === 'widowControl') editor.setLayout({ widowControl: editor.getLayout().widowControl === false })
-            else editor.setLayout({ lineHeight: Number(value) })
+            if (value === 'widowControl') pageSetup({ widowControl: editor.getLayout().widowControl === false })
+            else pageSetup({ lineHeight: Number(value) })
             editor.focus()
           },
         )
@@ -1153,7 +1155,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
               fill: (panel) => {
                 // The fields show the paper as it is seen; a wider than tall one is stored as that paper turned to landscape.
                 const setPaper = (width: number, height: number): void =>
-                  editor.setLayout(
+                  pageSetup(
                     width > height
                       ? { size: 'custom', widthMm: height, heightMm: width, orientation: 'landscape' }
                       : { size: 'custom', widthMm: width, heightMm: height, orientation: 'portrait' },
@@ -1175,10 +1177,10 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
               const shown = pageSizeMm(layout)
               // A custom paper may be wide without being turned, so the choice is compared with what is seen.
               if ((value === 'landscape') !== shown.width > shown.height && shown.width !== shown.height) {
-                editor.setLayout({ orientation: layout.orientation === 'landscape' ? 'portrait' : 'landscape' })
+                pageSetup({ orientation: layout.orientation === 'landscape' ? 'portrait' : 'landscape' })
               }
             } else if (option) {
-              editor.setLayout(option.size === 'custom' ? { size: 'custom', widthMm: option.widthMm, heightMm: option.heightMm } : { size: option.size })
+              pageSetup(option.size === 'custom' ? { size: 'custom', widthMm: option.widthMm, heightMm: option.heightMm } : { size: option.size })
             }
             editor.focus()
           },
@@ -1215,7 +1217,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
                 ]
                 for (const [side, label] of sides) {
                   panel.appendChild(
-                    numberField(doc, label, () => editor.getLayout().marginsMm[side], PAGE_MARGIN_MIN_MM, PAGE_MARGIN_MAX_MM, 0.5, (value) => editor.setLayout({ marginsMm: { ...editor.getLayout().marginsMm, [side]: value } })),
+                    numberField(doc, label, () => editor.getLayout().marginsMm[side], PAGE_MARGIN_MIN_MM, PAGE_MARGIN_MAX_MM, 0.5, (value) => pageSetup({ marginsMm: { ...editor.getLayout().marginsMm, [side]: value } })),
                   )
                 }
               },
@@ -1224,7 +1226,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
           },
           (value) => {
             const preset = marginPresets[Number(value)]
-            if (preset) editor.setLayout({ marginsMm: presetMargins(preset) })
+            if (preset) pageSetup({ marginsMm: presetMargins(preset) })
             editor.focus()
           },
         )

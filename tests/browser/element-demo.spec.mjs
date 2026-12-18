@@ -395,6 +395,17 @@ await check('the side ruler stands left of the paper, stays on the page being ed
   await page.mouse.up()
   await settle()
   assert.ok((await value()).layout.marginsMm.top > before, 'top margin grew')
+  // The whole drag is one undo step: Ctrl+Z puts the margin back, Ctrl+Shift+Z drags it again.
+  const after = (await value()).layout.marginsMm.top
+  await page.click('.ProseMirror p:nth-child(1)')
+  await page.keyboard.press('ControlOrMeta+z')
+  await settle()
+  assert.equal((await value()).layout.marginsMm.top, before, 'one undo returns the margin to where the drag started')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await settle()
+  assert.equal((await value()).layout.marginsMm.top, after)
+  await page.keyboard.press('ControlOrMeta+z')
+  await settle()
 })
 
 await check('Load JSON: editing the textarea and pressing the button replaces the document; invalid JSON is reported', async () => {
