@@ -5,7 +5,7 @@ import { TextSelection, type EditorState } from '@tiptap/pm/state'
 import { CellSelection } from '@tiptap/pm/tables'
 
 /** The size of the table that the table menu inserts when the host app does not choose one: 3 rows, 3 columns, a header row. */
-export const TABLE_DEFAULT_SIZE = { rows: 3, cols: 3, headerRow: true } as const
+export const TABLE_DEFAULT_SIZE = { rows: 3, cols: 3, headerRow: true, repeatHeader: false } as const
 /** The most rows and columns that `insertTable` makes (a bigger number is cut to this). */
 export const TABLE_SIZE_LIMITS = { rows: 100, cols: 20 } as const
 /** How many tables may stand inside each other by default: a table, and one table inside a cell of it. */
@@ -16,12 +16,15 @@ export interface TableSize {
   cols?: number
   /** Make the first row a header row. Default true. */
   headerRow?: boolean
+  /** Repeat the header row at the top of every page the new table continues on (needs `headerRow`). Default false. */
+  repeatHeader?: boolean
 }
 
 export interface ResolvedTableSize {
   rows: number
   cols: number
   headerRow: boolean
+  repeatHeader: boolean
 }
 
 const whole = (value: unknown, fallback: number, max: number): number =>
@@ -33,6 +36,7 @@ export function normalizeTableSize(size?: TableSize | null): ResolvedTableSize {
     rows: whole(size?.rows, TABLE_DEFAULT_SIZE.rows, TABLE_SIZE_LIMITS.rows),
     cols: whole(size?.cols, TABLE_DEFAULT_SIZE.cols, TABLE_SIZE_LIMITS.cols),
     headerRow: typeof size?.headerRow === 'boolean' ? size.headerRow : TABLE_DEFAULT_SIZE.headerRow,
+    repeatHeader: typeof size?.repeatHeader === 'boolean' ? size.repeatHeader : TABLE_DEFAULT_SIZE.repeatHeader,
   }
 }
 
@@ -101,14 +105,15 @@ function planInsert(state: EditorState, table: ProseNode): Plan | null {
  * Returns false (and changes nothing) when a group of cells is selected or the place does not take a table.
  */
 export function insertTable(editor: Editor, size?: TableSize | null): boolean {
-  const { rows, cols, headerRow } = normalizeTableSize(size)
+  const { rows, cols, headerRow, repeatHeader } = normalizeTableSize(size)
   return editor
     .chain()
     .focus()
     .command(({ tr, state, dispatch }) => {
       const paragraph = state.schema.nodes.paragraph
       if (!paragraph) return false
-      const table = createTable(state.schema, rows, cols, headerRow)
+      const plain = createTable(state.schema, rows, cols, headerRow)
+      const table = headerRow && repeatHeader ? plain.type.create({ ...plain.attrs, repeatHeader: true }, plain.content) : plain
       const plan = planInsert(editor.state, table)
       if (!plan) return false
       if (!dispatch) return true

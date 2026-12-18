@@ -39,12 +39,12 @@ function caretIn(e: Editor, text: string, at?: number): void {
 
 describe('normalizeTableSize and normalizeTableMaxDepth', () => {
   it('keeps the default for what is missing or not a number, rounds, and cuts to the limits', () => {
-    expect(normalizeTableSize()).toEqual({ rows: 3, cols: 3, headerRow: true })
-    expect(normalizeTableSize({ rows: 5, cols: 2, headerRow: false })).toEqual({ rows: 5, cols: 2, headerRow: false })
-    expect(normalizeTableSize({ rows: '8' as never, cols: NaN, headerRow: 'no' as never })).toEqual({ rows: 3, cols: 3, headerRow: true })
-    expect(normalizeTableSize({ rows: 2.6, cols: 0 })).toEqual({ rows: 3, cols: 1, headerRow: true })
-    expect(normalizeTableSize({ rows: -4, cols: Infinity })).toEqual({ rows: 1, cols: 3, headerRow: true })
-    expect(normalizeTableSize({ rows: 100000, cols: 100000 })).toEqual({ rows: TABLE_SIZE_LIMITS.rows, cols: TABLE_SIZE_LIMITS.cols, headerRow: true })
+    expect(normalizeTableSize()).toEqual({ rows: 3, cols: 3, headerRow: true, repeatHeader: false })
+    expect(normalizeTableSize({ rows: 5, cols: 2, headerRow: false })).toEqual({ rows: 5, cols: 2, headerRow: false, repeatHeader: false })
+    expect(normalizeTableSize({ rows: '8' as never, cols: NaN, headerRow: 'no' as never })).toEqual({ rows: 3, cols: 3, headerRow: true, repeatHeader: false })
+    expect(normalizeTableSize({ rows: 2.6, cols: 0 })).toEqual({ rows: 3, cols: 1, headerRow: true, repeatHeader: false })
+    expect(normalizeTableSize({ rows: -4, cols: Infinity })).toEqual({ rows: 1, cols: 3, headerRow: true, repeatHeader: false })
+    expect(normalizeTableSize({ rows: 100000, cols: 100000 })).toEqual({ rows: TABLE_SIZE_LIMITS.rows, cols: TABLE_SIZE_LIMITS.cols, headerRow: true, repeatHeader: false })
   })
 
   it('takes a whole number from 1 or Infinity for the depth, anything else gives 2', () => {
@@ -133,7 +133,7 @@ describe('insertTable', () => {
     editor.commands.undo()
     expect(JSON.stringify(doc(editor))).toBe(before)
     editor.commands.redo()
-    expect(JSON.stringify(doc(editor))).toContain('"type":"table","content":[{"type":"tableRow","content":[{"type":"tableHeader"')
+    expect(JSON.stringify(doc(editor))).toContain('"type":"table","attrs":{"repeatHeader":false},"content":[{"type":"tableRow","content":[{"type":"tableHeader"')
   })
 
   it('does nothing while a group of cells is selected, and the entry check says so', () => {

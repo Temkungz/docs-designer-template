@@ -18,6 +18,11 @@ function atLineEnd(view: EditorView, head: number): boolean {
   return true
 }
 
+/** Where a page break inside a paragraph ends: its spacer, and below it the strip for the header rows when the paragraph is in a row cut over pages. */
+function breakBottom(fill: HTMLElement): number {
+  return (fill.parentElement?.querySelector('.ddt-rh-gap') ?? fill).getBoundingClientRect().bottom
+}
+
 /** The widget of the in-paragraph page break that stands exactly at this document position, if there is one. */
 function breakAt(view: EditorView, pos: number): HTMLElement | null {
   for (const wrap of Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pb-line'))) {
@@ -103,10 +108,11 @@ export function handleVerticalKey(view: EditorView, event: KeyboardEvent, markSi
     const probe = caret.bottom + step * (page ? 1 : 0.5)
     for (const fill of inPath) {
       const r = fill.getBoundingClientRect()
+      const bottom = breakBottom(fill)
       const adjacent = !page && r.top - caret.bottom <= Math.max(8, lineHeight * 0.6) && r.top - caret.bottom >= -lineHeight
-      const inside = page && probe >= r.top - 1 && probe <= r.bottom + 1 && r.top >= caret.top
+      const inside = page && probe >= r.top - 1 && probe <= bottom + 1 && r.top >= caret.top
       if (adjacent || inside) {
-        targetY = r.bottom + lineHeight * 0.5
+        targetY = bottom + lineHeight * 0.5
         past = fill
         break
       }
@@ -116,8 +122,9 @@ export function handleVerticalKey(view: EditorView, event: KeyboardEvent, markSi
     const probe = caret.top - step * (page ? 1 : 0.5)
     for (const fill of inPath) {
       const r = fill.getBoundingClientRect()
-      const adjacent = !page && caret.top - r.bottom <= Math.max(8, lineHeight * 0.6) && caret.top - r.bottom >= -lineHeight
-      const inside = page && probe >= r.top - 1 && probe <= r.bottom + 1 && r.bottom <= caret.bottom
+      const bottom = breakBottom(fill)
+      const adjacent = !page && caret.top - bottom <= Math.max(8, lineHeight * 0.6) && caret.top - bottom >= -lineHeight
+      const inside = page && probe >= r.top - 1 && probe <= bottom + 1 && bottom <= caret.bottom
       if (adjacent || inside) {
         targetY = r.top - lineHeight * 0.5
         past = fill
@@ -132,7 +139,7 @@ export function handleVerticalKey(view: EditorView, event: KeyboardEvent, markSi
   if (past && !view.dom.contains(view.root.elementFromPoint(caret.left, targetY))) {
     past.scrollIntoView({ block: 'center' })
     const r = past.getBoundingClientRect()
-    targetY = down ? r.bottom + lineHeight * 0.5 : r.top - lineHeight * 0.5
+    targetY = down ? breakBottom(past) + lineHeight * 0.5 : r.top - lineHeight * 0.5
     caret = view.coordsAtPos(head)
   }
   const hit = view.posAtCoords({ left: caret.left, top: targetY })

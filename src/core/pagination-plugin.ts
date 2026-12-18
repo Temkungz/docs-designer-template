@@ -1,5 +1,6 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { computePageBreaks, type LayoutUnit, type PageMetricsPx } from '../spec/index.js'
 import { handleDeleteKey, handleHorizontalKey, handleLineBoundaryKey, handleVerticalKey } from './caret-nav.js'
@@ -20,6 +21,17 @@ interface ResolvedBreak {
   inset: number
   /** In a group of rows tied by merged cells: the row the cell starts in. Breaks of a lower row depend on the rows above it. */
   row?: number
+  /** Height of the header rows of a table that repeats them, drawn below the spacer at the top of the new page (0: none). */
+  repeat: number
+  /** Document positions of those header rows. */
+  header?: number[]
+  /**
+   * For a break inside a cell of a split row of such a table: the height of the strip left under the spacer, at the top of the page, for the
+   * header rows (the part of the cell on that page starts below it). 0: none. The strip is empty, except in `host`.
+   */
+  gap: number
+  /** The one break of a page in a split row that draws the copy of the header rows, over the strip (all of them have the strip). */
+  host: boolean
 }
 
 /** Attributes for a table with a split row (hides its borders between the pages, marks it for printing) and for that row. */
@@ -65,6 +77,8 @@ export interface PaginationOptions {
    * page, and what its glyphs draw beyond the sheet is cut off. Off: a line taller than a page runs over the page edge.
    */
   tallLines: () => boolean
+  /** Read on every layout. Off: a table never draws its header rows again on the next page, whatever the table says (`repeatTableHeaders: false`). */
+  repeatHeaders: () => boolean
 }
 
 /**
@@ -73,11 +87,11 @@ export interface PaginationOptions {
  */
 const quarterPx = (px: number): number => Math.max(0, Math.round(px * 4) / 4)
 
-function widgetFor(b: ResolvedBreak, upstream: number | null): Decoration {
+function widgetFor(b: ResolvedBreak, upstream: number | null, sideOverride?: number, rows: PMNode[] = []): Decoration {
   // The height is part of the key: ProseMirror keeps the old element for a key it has already drawn.
   // Side 1 puts the caret before the widget (end of the line above it), -1 after it (start of the line below).
-  const side = b.kind === 'line' && upstream === b.pos ? 1 : -1
-  const key = `ddt-${b.kind}-${b.page}-${b.flow}-${b.spacer * 4}-${side}`
+  const side = sideOverride ?? (b.kind === 'line' && upstream === b.pos ? 1 : -1)
+  const key = `ddt-${b.kind}-${b.page}-${b.flow}-${b.spacer * 4}-${side}${b.kind === 'line' && b.gap > 0 ? `-${gapKey(b, rows)}` : ''}`
   return Decoration.widget(
     b.pos,
     (view) => {
@@ -107,11 +121,14 @@ function widgetFor(b: ResolvedBreak, upstream: number | null): Decoration {
         const wrap = doc.createElement('span')
         wrap.className = 'ddt-pb-line'
         wrap.setAttribute('contenteditable', 'false')
+        // with a strip for the header rows under it: one box that holds both, so the strip is not made taller by the font of the paragraph
+        if (b.gap > 0) wrap.setAttribute('data-ddt-gap', '')
         const fill = doc.createElement('span')
         fill.className = 'ddt-pagebreak ddt-pb-fill'
         mark(fill)
         fill.style.height = `${b.spacer}px`
         wrap.appendChild(fill)
+        if (b.gap > 0) wrap.appendChild(gapElement(view, b, rows, true))
         return wrap
       }
       const el = doc.createElement('div')
@@ -127,6 +144,101 @@ function widgetFor(b: ResolvedBreak, upstream: number | null): Decoration {
   )
 }
 
+/** The key part of a strip for header rows: its height and what the copy in it looks like (a change of the rows' text or format draws it again). */
+function gapKey(b: ResolvedBreak, rows: PMNode[]): string {
+  if (!b.host) return `g${b.gap * 4}`
+  const sig = JSON.stringify(rows.map((r) => r.toJSON()))
+  let hash = 5381
+  for (let i = 0; i < sig.length; i++) hash = ((hash << 5) + hash + sig.charCodeAt(i)) | 0
+  return `g${b.gap * 4}-${b.inset}-${hash}`
+}
+
+/**
+ * The strip that a split row leaves under a page break for the header rows of its table, in one cell. Where `host` is set it holds the
+ * copy of the header rows: a table of its own, as wide as the real one, that stands over the strip from the page top (the cells of the
+ * row run under it side by side, and the copy does not depend on how the columns of the row and of the header match). `placeCopies`
+ * gives it its place once it is in the page. It is not part of the document: nothing in it can be reached.
+ */
+function gapElement(view: EditorView, b: ResolvedBreak, rows: PMNode[], inline: boolean): HTMLElement {
+  const doc = view.dom.ownerDocument
+  const gap = doc.createElement(inline ? 'span' : 'div')
+  gap.className = 'ddt-rh-gap'
+  gap.setAttribute('contenteditable', 'false')
+  gap.setAttribute('data-ddt-gap-page', String(b.page))
+  gap.style.height = `${b.gap}px`
+  if (!b.host || !rows.length) return gap
+  const float = doc.createElement('div')
+  float.className = 'ddt-rh-float'
+  float.setAttribute('aria-hidden', 'true')
+  // the strip starts below the cell's padding and border, the copy starts at the page top
+  float.style.top = `${-b.inset}px`
+  const table = doc.createElement('table')
+  const body = doc.createElement('tbody')
+  for (const row of rows) {
+    let tr: HTMLElement
+    try {
+      tr = DOMSerializer.fromSchema(view.state.schema).serializeNode(row, { document: doc }) as HTMLElement
+    } catch {
+      tr = doc.createElement('tr')
+    }
+    tr.className = 'ddt-repeat-head'
+    body.appendChild(tr)
+  }
+  table.appendChild(body)
+  float.appendChild(table)
+  gap.appendChild(float)
+  return gap
+}
+
+/** Puts the copies of the header rows over the strips of split rows: as wide as the table, starting at its left edge, with its column widths. */
+function placeCopies(view: EditorView, scale: number, onlyNew = false): void {
+  for (const float of Array.from(view.dom.querySelectorAll<HTMLElement>(onlyNew ? '.ddt-rh-float:not([data-ddt-placed])' : '.ddt-rh-float'))) {
+    float.setAttribute('data-ddt-placed', '')
+    const gap = float.parentElement
+    const real = gap?.closest('td,th')?.closest('table')
+    const copy = float.querySelector('table')
+    if (!gap || !real || !copy) continue
+    const g = gap.getBoundingClientRect()
+    const t = real.getBoundingClientRect()
+    float.style.left = `${(t.left - g.left) / scale}px`
+    float.style.width = `${t.width / scale}px`
+    copy.querySelector(':scope > colgroup')?.remove()
+    const cols = real.querySelector(':scope > colgroup')
+    if (cols) copy.insertBefore(cols.cloneNode(true), copy.firstChild)
+  }
+}
+
+/**
+ * A copy of one header row of a table, drawn under the page break that continues the table on a new page. It is a row of the table
+ * (so it has the width of the columns and prints on the new sheet), but it is not part of the document: nothing in it can be reached.
+ * The key holds what the row looks like, so a change of its text or formatting draws it again.
+ */
+function headerCopyFor(b: ResolvedBreak, row: PMNode, index: number, count: number): Decoration {
+  const sig = JSON.stringify(row.toJSON())
+  let hash = 5381
+  for (let i = 0; i < sig.length; i++) hash = ((hash << 5) + hash + sig.charCodeAt(i)) | 0
+  const key = `ddt-head-${b.page}-${index}-${b.repeat * 4}-${hash}`
+  return Decoration.widget(
+    b.pos,
+    (view) => {
+      const doc = view.dom.ownerDocument
+      let tr: HTMLElement
+      try {
+        tr = DOMSerializer.fromSchema(view.state.schema).serializeNode(row, { document: doc }) as HTMLElement
+      } catch {
+        tr = doc.createElement('tr')
+      }
+      tr.className = 'ddt-repeat-head'
+      tr.setAttribute('contenteditable', 'false')
+      tr.setAttribute('aria-hidden', 'true')
+      tr.setAttribute('data-ddt-repeat-page', String(b.page))
+      if (index === count - 1) tr.setAttribute('data-ddt-repeat-last', '')
+      return tr
+    },
+    { side: index - count, key, ignoreSelection: true, marks: [], stopEvent: () => true },
+  )
+}
+
 function buildDeco(
   doc: Parameters<typeof DecorationSet.create>[0],
   breaks: ResolvedBreak[],
@@ -134,7 +246,22 @@ function buildDeco(
   upstream: number | null = null,
 ): DecorationSet {
   if (!breaks.length && !marks.length) return DecorationSet.empty
-  return DecorationSet.create(doc, [...breaks.map((b) => widgetFor(b, upstream)), ...marks.map((m) => Decoration.node(m.from, m.to, m.attrs))])
+  const widgets: Decoration[] = []
+  for (const b of breaks) {
+    const rows = b.repeat > 0 || b.gap > 0 ? (b.header ?? []).flatMap((pos) => { const row = doc.nodeAt(pos); return row ? [row] : [] }) : []
+    if (b.gap > 0) {
+      // inside a cell of a split row: the strip for the header rows follows the spacer (a block break: a widget of its own)
+      if (b.kind === 'block') {
+        widgets.push(widgetFor(b, upstream, -2))
+        widgets.push(Decoration.widget(b.pos, (view) => gapElement(view, b, rows, false), { side: -1, key: `ddt-gap-${b.page}-${b.flow}-${gapKey(b, rows)}`, ignoreSelection: true, marks: [], stopEvent: () => true }))
+      } else widgets.push(widgetFor(b, upstream, undefined, rows))
+      continue
+    }
+    // the spacer goes before its copies of the header rows (a widget with the lower `side` at one position comes first)
+    widgets.push(widgetFor(b, upstream, rows.length ? -rows.length - 1 : undefined))
+    rows.forEach((row, i) => widgets.push(headerCopyFor(b, row, i, rows.length)))
+  }
+  return DecorationSet.create(doc, [...widgets, ...marks.map((m) => Decoration.node(m.from, m.to, m.attrs))])
 }
 
 /**
@@ -388,6 +515,7 @@ export const Pagination = Extension.create<PaginationOptions>({
       widowControl: () => true,
       onRowCuts: () => {},
       tallLines: () => true,
+      repeatHeaders: () => true,
     }
   },
 
@@ -427,7 +555,7 @@ export const Pagination = Extension.create<PaginationOptions>({
               // keep theirs (a widget before its position stays before what is typed there; the one the caret stands at the end of, after it),
               // because a mouse press can rebuild the decorations from them before that layout has run.
               const mapped = {
-                breaks: value.breaks.map((b) => ({ ...b, pos: tr.mapping.map(b.pos, b.kind === 'line' && value.upstream === b.pos ? 1 : -1) })),
+                breaks: value.breaks.map((b) => ({ ...b, pos: tr.mapping.map(b.pos, b.kind === 'line' && value.upstream === b.pos ? 1 : -1), ...(b.header ? { header: b.header.map((p) => tr.mapping.map(p, 1)) } : {}) })),
                 marks: value.marks.map((m) => ({ ...m, from: tr.mapping.map(m.from, 1), to: tr.mapping.map(m.to, -1) })),
                 version,
               }
@@ -468,6 +596,7 @@ export const Pagination = Extension.create<PaginationOptions>({
           let raf = 0
           let destroyed = false
           let lastPages = -1
+          let lastScale = 1
           let lastVersion = -1
           let lastDoc = view.state.doc
           let deferredForPrint = false
@@ -512,7 +641,7 @@ export const Pagination = Extension.create<PaginationOptions>({
             // values within 0.3 % of 1 are rounding noise, not a zoom
             const scale = Math.abs(rawScale - 1) < 0.003 ? 1 : rawScale
             const capLines = options.tallLines()
-            const measured = measureDocument(view, rect.top + padTop * scale, scale, metrics.contentHeight, capLines)
+            const measured = measureDocument(view, rect.top + padTop * scale, scale, metrics.contentHeight, capLines, options.repeatHeaders())
             // A spacer can take the end of the line above it onto a line of its own (Firefox on Windows does with a Thai word), and
             // that line then runs past the page. Such a line is marked as one that does not fit, and the breaks are computed again.
             const originY = (): number => view.dom.getBoundingClientRect().top + padTop * scale
@@ -524,15 +653,23 @@ export const Pagination = Extension.create<PaginationOptions>({
             const traceOn = view.dom.hasAttribute('data-ddt-trace-on')
             const trace: unknown[] = []
             // How far the spacers stand from where their pages start now, in the editor's own pixels: the largest value and where it is.
+            // Where a break ends: the spacer, or the last copy of the header rows under it. The row that the page starts with follows that.
+            const endsAt = (els: HTMLElement[]): HTMLElement[] => {
+              if (!resolved.some((b) => b.repeat > 0)) return els
+              const copies = new Map<string, HTMLElement>()
+              for (const copy of Array.from(view.dom.querySelectorAll<HTMLElement>('[data-ddt-repeat-last]'))) copies.set(copy.getAttribute('data-ddt-repeat-page') ?? '', copy)
+              return els.map((el, i) => ((resolved[i] as ResolvedBreak).repeat > 0 ? (copies.get(String((resolved[i] as ResolvedBreak).page)) ?? el) : el))
+            }
             const worstOff = (): { worst: number; at: number } | null => {
               const originNow = originY()
               const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
               if (els.length !== resolved.length) return null
+              const ends = endsAt(els)
               let worst = 0
               let at = -1
-              els.forEach((el, i) => {
+              ends.forEach((el, i) => {
                 const b = resolved[i] as ResolvedBreak
-                const off = Math.abs(b.page * metrics.pitch + b.inset - (el.getBoundingClientRect().bottom - originNow) / scale)
+                const off = Math.abs(b.page * metrics.pitch + b.inset + b.repeat - (el.getBoundingClientRect().bottom - originNow) / scale)
                 if (off > worst) {
                   worst = off
                   at = i
@@ -560,6 +697,7 @@ export const Pagination = Extension.create<PaginationOptions>({
                   exit = 'count ' + els.length + '/' + resolved.length
                   break
                 }
+                const ends = endsAt(els)
                 // `carry` of a flow: what its spacers above are about to gain; a cell starts with what the document gains above its row
                 const cum = new Map<string, number>()
                 let movedRow: number | undefined
@@ -573,10 +711,10 @@ export const Pagination = Extension.create<PaginationOptions>({
                     again = true
                     return b
                   }
-                  const el = els[i] as HTMLElement
-                  // how far this page starts from its page top now
+                  const el = ends[i] as HTMLElement
+                  // how far this page starts from its page top now (a table's header rows copied under the break come first: they end `repeat` below it)
                   // by its page number, not its place in the list: a block taller than a page leaves pages without a break
-                  const off = b.page * metrics.pitch + b.inset - (el.getBoundingClientRect().bottom - originNow) / scale
+                  const off = b.page * metrics.pitch + b.inset + b.repeat - (el.getBoundingClientRect().bottom - originNow) / scale
                   worst = Math.max(worst, Math.abs(off))
                   const carried = cum.get(b.flow) ?? cum.get('') ?? 0
                   const spacer = quarterPx(b.spacer + off - carried)
@@ -618,6 +756,8 @@ export const Pagination = Extension.create<PaginationOptions>({
               const above: (LayoutUnit | undefined)[] = []
               // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next one of its flow
               const carry = new Map<string, { wanted: number; written: number }>()
+              // the pages of a split row whose copy of the header rows is already drawn by an earlier cell
+              const hosted = new Set<string>()
               for (const b of result.breaks) {
                 const t = measured.target(b.unitIndex, b.cell, b.cellUnit)
                 if (!t) continue
@@ -628,7 +768,13 @@ export const Pagination = Extension.create<PaginationOptions>({
                 c.written += spacer
                 carry.set(flow, c)
                 const inset = b.cell === undefined ? 0 : (measured.units[b.unitIndex]?.cellInset ?? 0)
-                resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset, row: b.row })
+                // inside a cell of a split row, the strip for the header rows (the header rows are those of the row's table)
+                const head = b.cell === undefined ? t.header : (b.repeat ?? 0) > 0 ? measured.target(b.unitIndex)?.header : undefined
+                const gap = b.cell !== undefined && head ? (b.repeat ?? 0) : 0
+                const hostKey = `${b.unitIndex}:${b.page}`
+                const host = gap > 0 && !hosted.has(hostKey)
+                if (host) hosted.add(hostKey)
+                resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset, row: b.row, repeat: b.cell === undefined && t.header ? (b.repeat ?? 0) : 0, header: head, gap, host })
                 const units = b.cell === undefined ? measured.units : measured.units[b.unitIndex]?.cells?.[b.cell]
                 above.push(t.kind === 'line' ? units?.[(b.cellUnit ?? b.unitIndex) - 1] : undefined)
               }
@@ -673,6 +819,8 @@ export const Pagination = Extension.create<PaginationOptions>({
               view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: [...marks, ...clips, ...pins] }).setMeta('addToHistory', false))
             }
             if (traceOn) view.dom.setAttribute('data-ddt-trace', JSON.stringify(trace).slice(0, 4000))
+            lastScale = scale
+            placeCopies(view, scale)
             options.onRowCuts(cuts)
             if (pageCount !== lastPages) {
               lastPages = pageCount
@@ -732,6 +880,8 @@ export const Pagination = Extension.create<PaginationOptions>({
           return {
             update(v) {
               tallCaret.update()
+              // a strip for the header rows that was drawn anew (the layout did not, e.g. the caret moved to a page break) needs its place again
+              placeCopies(v, lastScale, true)
               const st = paginationKey.getState(v.state)
               if (v.state.doc !== lastDoc || (st && st.version !== lastVersion)) {
                 lastDoc = v.state.doc

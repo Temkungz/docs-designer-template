@@ -11,6 +11,42 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.22.1 - 2026-12-18
+
+The header row that a table repeats is now also drawn over the next part of a row that is itself cut by a page break (patch).
+
+### Fixed
+
+- A table with "Repeat header row on every page" drew its header again only at a page break between two rows. A row that does not fit on the page and runs on over the next one (a long contract clause is a typical one: one row, one long cell) was cut cell by cell and had no header above its second and later parts, so such a table showed no repeated header at all. Now every part of a cut row on a later page has the header rows of its table above it, on screen and in print, and the row (and everything under it) is that much taller. It also works when only the cell far to the right goes on to the next page, when the break falls between the paragraphs of a cell or inside one paragraph, and with a header cell over several columns.
+- Not copied (the row is cut as before): rows tied by a merged cell that spans rows, and a row with a table in one of its cells (the rows of that table can be cut by a page of their own, and a copy cannot be drawn between them).
+
+### Changed
+
+- How it is built: every unit of every cell of a cut row carries `repeat` (the height of the header rows) and `computePageBreaks` adds it to the shift of that cell after each cell break and returns it on the break. Each such break leaves a strip of that height under its spacer (`.ddt-rh-gap`, an empty box in every cell that goes on), and the first break of each page draws the copy in it: a table of its own (`div.ddt-rh-float`, made from the real header rows, with the column widths of the real table) as wide as the table and standing from the page top, so it does not depend on which cell has the break or on how the columns of the row and of the header match. In print the strip is the first thing in the cell on the new sheet, so the PDF repeats the header too. The arrow keys that jump over a page break inside a paragraph jump over the strip as well, both ArrowDown and ArrowUp (ArrowUp from the first line under the copy did not cross it in Safari until the last check of this version).
+- Demo: the "A row longer than a page" table has the setting on, with one sentence above it.
+- Tests: 4 more unit tests (612 in all: the page break algorithm with the units of a cut row) and 11 more checks in `tests/browser/qa/repeat-header.spec.mjs` (28 in all: a cut row with paragraphs in the cell and with one long paragraph, a font larger than the header, the row under a cut row, a header cell over two columns, only the cell on the right going on, no strip without the setting or with the option off, editing the header and typing in the cut row, a table in the cell and rows tied by a merged cell, and the page count of the PDF). The PDF of a cut row was also read page by page by hand: the header is the first line of every sheet.
+- Docs: README, `docs/FEATURES.md`, `docs/USAGE.md`, `docs/ARCHITECTURE.md`, `demo/README.md` (the limit "no copy above a cut row" is gone; the new limits are written down).
+
+## 0.22.0 - 2026-12-18
+
+A table can draw its header row again at the top of every page it continues on, as in Word (minor, new setting and new options).
+
+### Added
+
+- A table setting `repeatHeader` (default false), kept in the saved document as the attribute `repeatHeader` of the table (a table that does not repeat is saved without it, exactly as before). With it on, the header rows of the table (the leading rows made only of header cells) are drawn again under the page break at the top of every page the table runs on, on screen and in print; a page break never comes between the header and the first row after it. The copy is not part of the document: it cannot be clicked or selected, it is not saved, and it follows every change of the real header (text and formatting). The pagination counts the room it takes, so the rows below start under it and no row runs over the page edge.
+- Table menu entry "Repeat header row on every page" (`labels.toggleRepeatHeader`, 65 labels now) with a tick while it is on. It acts on the table at the caret, one undo step, and is greyed out outside a table, in a table without a header row and in a table inside a cell (Word does not repeat a header of a nested table either).
+- Commands `toggleRepeatHeader()` and `setRepeatHeader(repeat)`; `repeatHeaderState(state)` and `hasHeaderRow(table)` for your own buttons (the core exports them); `RepeatHeaderTable` is the Tiptap table with the new attribute (`createExtensions()` uses it).
+- For the developer: toolbar option `tableRepeatHeader: false` leaves the entry out of the menu; `tableSize.repeatHeader` / `insertTable(editor, { repeatHeader: true })` make new tables with the setting on; editor option `repeatTableHeaders: false` (attribute `repeat-table-headers="false"` of the web component, prop `repeatTableHeaders` of the React and Vue adapters; read when the editor is created) never draws a copy, whatever the tables say (their setting stays in the document); CSS `--ddt-repeat-header-tint` (a colour laid over the cells of the copy) and `--ddt-repeat-header-opacity`, and the class `ddt-repeat-head` on the copied rows for any other styling.
+- Demo: a 44 row table with the setting on, and a "Try it" line for the entry and the options.
+- Tests: 11 more unit tests (608 in all: the setting, the commands, where they do not apply, saving and loading, `insertTable`, the page break algorithm with a repeated header) and `tests/browser/qa/repeat-header.spec.mjs` (16 checks: the copy under every page break at the page top and followed at once by a row, two header rows, a table at the foot of a page, editing the header, a row taller than a page and merged cells in the table, nested table, a header that takes half a page, the editor option, the menu entry (tick, greyed out, hidden, label, undo), the look by CSS, and the PDF of the print has as many pages as the screen).
+- Docs: README, `docs/FEATURES.md`, `docs/USAGE.md`, `docs/ARCHITECTURE.md`, `demo/README.md`.
+
+### Changed
+
+- Tests: the demo check of the size grid looks at the first real row of the new table (a page break can now stand at the top of a table, since the demo has a longer table).
+- The README and `docs/FEATURES.md` no longer say that the header row is not repeated: it is repeated for a table that asks for it. Without the setting a table runs on as before.
+- Limits (written in the README): the header is repeated at the page break between rows. A row that is itself cut by a page break (taller than the room that is left, so its cells run on over the next page) has no copy above its second part; the copy comes again under the next break between rows. Only a table at the top level of the document repeats (not one inside a cell, as in Word). A header that takes half a page or more is not repeated. A row that does not fit under the copy on a page of its own is cut like a row taller than a page.
+
 ## 0.21.0 - 2026-12-18
 
 The table menu has a fixed 8 x 8 grid and an "Insert table..." form for bigger tables, and the font size is a box you can type in (minor, new options and changed defaults).

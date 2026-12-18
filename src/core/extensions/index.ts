@@ -2,7 +2,7 @@ import type { AnyExtension } from '@tiptap/core'
 import { createDocumentStarterKit } from './selectAllToggle.js'
 import Underline from '@tiptap/extension-underline'
 import TextStyle from '@tiptap/extension-text-style'
-import Table from '@tiptap/extension-table'
+import { RepeatHeaderTable } from './repeatHeaderTable.js'
 import TableRow from '@tiptap/extension-table-row'
 import TableCell from '@tiptap/extension-table-cell'
 import TableHeader from '@tiptap/extension-table-header'
@@ -21,6 +21,7 @@ export { TextStyleExtras, normalizeColor, normalizeFontFamily } from './textStyl
 export { TabStop, ParagraphIndent, INDENT_STEP_MM, INDENT_MAX_MM, TAB_WIDTH_EM, type TabKeyMode, type TabStopOptions, type ParagraphIndentOptions } from './tabStops.js'
 export { ParaId, assignParaIds, planParaIds, deriveParaId, type ParaIdBlock } from './paraId.js'
 export { UnknownBlock, UnknownInline } from './unknown.js'
+export { RepeatHeaderTable, hasHeaderRow, repeatHeaderState } from './repeatHeaderTable.js'
 export { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
 
 export interface CreateExtensionsOptions {
@@ -43,7 +44,7 @@ export function createExtensions(options: CreateExtensionsOptions = {}): AnyExte
     createDocumentStarterKit({ codeBlock: false }),
     Underline,
     TextStyle,
-    Table.configure({ resizable: false }),
+    RepeatHeaderTable.configure({ resizable: false }),
     TableRow,
     TableCell,
     TableHeader,

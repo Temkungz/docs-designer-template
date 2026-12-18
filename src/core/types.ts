@@ -32,6 +32,12 @@ export interface DocumentEditorOptions {
    * margin, the gap between two pages and the next page. Read when the editor is created.
    */
   tallLineOverflow?: 'clip' | 'visible'
+  /**
+   * Whether a table that asks for it (`repeatHeader` on the table, set with the table menu or `setRepeatHeader`) draws its header row
+   * again at the top of every page it continues on, on screen and in print, as in Word. Default true. `false` lays every table out as
+   * one run without copies, whatever its setting says (the setting stays in the document). Read when the editor is created.
+   */
+  repeatTableHeaders?: boolean
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
   /** Called when `setSpellcheck` really changes the setting, not for the initial value. */

@@ -186,6 +186,13 @@ function restore(node: JsonNode, depth: number): JsonNode | null {
   }
   if (depth > MAX_DEPTH) return cloneJson(node)
   const out = cloneShallowWithoutChildren(node)
+  // A table that does not repeat its header row is stored as it always was, without the attribute.
+  if (node.type === 'table' && isPlainObject(out.attrs) && out.attrs.repeatHeader !== true && 'repeatHeader' in out.attrs) {
+    const rest = { ...out.attrs }
+    delete rest.repeatHeader
+    if (Object.keys(rest).length) out.attrs = rest
+    else delete out.attrs
+  }
   if (Array.isArray(node.content)) {
     const children: JsonNode[] = []
     for (const child of node.content) {

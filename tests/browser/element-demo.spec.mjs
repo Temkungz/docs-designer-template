@@ -219,7 +219,7 @@ await check('the table menu has a size grid: the mouse lights the cells, a click
   await page.mouse.up()
   assert.equal(await tables(), before + 1)
   assert.equal(await rows(), rowsBefore + 2)
-  assert.equal(await page.locator('.ProseMirror table').last().locator('tr').first().locator('th, td').count(), 4)
+  assert.equal(await page.locator('.ProseMirror table').last().locator('tr:not(.ddt-pagebreak)').first().locator('th, td').count(), 4)
   await pick('Table', 'Delete table')
   assert.equal(await tables(), before)
 })

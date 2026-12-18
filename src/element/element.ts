@@ -49,6 +49,7 @@ const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().t
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
  * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
  * `tall-line-overflow` (`clip` (default, like Word) | `visible`: what happens to a line taller than the content area of a page, such as 400 pt on A5),
+ * `repeat-table-headers` (on by default; `repeat-table-headers="false"` never draws a table's header row again on the next page, whatever the table says),
  * `editor-label` (the accessible name of the page for screen readers, default `Document editor`).
  * `ruler` and `toolbar` need their implementation to be registered (`registerRuler`, `registerToolbar`); the standalone file does it.
  */
@@ -72,7 +73,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -93,6 +94,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _showPageNumbers = false
   private _spellcheck = false
   private _printOnly = true
+  private _repeatTableHeaders = true
   private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
   private _extensions: AnyExtension[] | null = null
   private _tabKey: TabKeyMode = 'tab'
@@ -179,6 +181,20 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const flag = Boolean(next)
     if (flag === this._printOnly) return
     this._printOnly = flag
+    this._rebuildEditor()
+  }
+
+  /**
+   * Whether a table that has "repeat header row" on draws its header row again on every page it continues on (attribute
+   * `repeat-table-headers`, default on; `repeat-table-headers="false"` lays every table out as one run). Changing it rebuilds the editor from its content.
+   */
+  get repeatTableHeaders(): boolean {
+    return this._repeatTableHeaders
+  }
+  set repeatTableHeaders(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._repeatTableHeaders) return
+    this._repeatTableHeaders = flag
     this._rebuildEditor()
   }
 
@@ -433,6 +449,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('extensions')
     this._upgradeProperty('tabKey')
     this._upgradeProperty('tallLineOverflow')
+    this._upgradeProperty('repeatTableHeaders')
     this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
@@ -494,6 +511,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'tall-line-overflow':
         this.tallLineOverflow = next === 'visible' ? 'visible' : 'clip'
+        break
+      case 'repeat-table-headers':
+        this.repeatTableHeaders = next === null || !isFalse(next)
         break
       case 'tab-key':
         this.tabKey = next === 'focus' ? 'focus' : 'tab'
@@ -649,6 +669,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       extensions: this._extensions ?? undefined,
       tabKey: this._tabKey,
       tallLineOverflow: this._tallLineOverflow,
+      repeatTableHeaders: this._repeatTableHeaders,
       editorLabel: this._editorLabel ?? undefined,
       onInvalidData: (report) => this._invalidData(report),
       onChange: (value) => this._emit('change', value),

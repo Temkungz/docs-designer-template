@@ -88,6 +88,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   let spellcheck = options.spellcheck ?? false
   const printOnly = options.printOnly ?? true
   const clipTallLines = (checked.tallLineOverflow ?? 'clip') === 'clip'
+  const repeatTableHeaders = options.repeatTableHeaders !== false
   const editorLabel = options.editorLabel?.trim() || DEFAULT_EDITOR_LABEL
   const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
@@ -197,6 +198,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       },
       widowControl: () => layout.widowControl !== false,
       tallLines: () => clipTallLines,
+      repeatHeaders: () => repeatTableHeaders,
       onRowCuts: (cuts) => {
         rowCuts.textContent = ''
         for (const cut of cuts) {

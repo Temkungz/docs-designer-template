@@ -33,6 +33,8 @@ export interface DocsDesignerProps {
   spellcheck?: boolean
   /** Printing outputs only the pages of the editor. Default true. Changing it rebuilds the editor from its content. */
   printOnly?: boolean
+  /** Whether tables that ask for it draw their header row again on every page they continue on. Default true. Changing it rebuilds the editor. */
+  repeatTableHeaders?: boolean
   /** Thai input sequence check: `'strict'` (default), `'basic'`, `false`, or `{ mode, typing, paste }`. Changing it rebuilds the editor. */
   thaiInputCheck?: boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>
   /** `'tab'` (default, like Word) or `'focus'`. Changing it rebuilds the editor. */
@@ -75,6 +77,7 @@ const component = defineComponent({
     showPageNumbers: { type: Boolean, default: false },
     spellcheck: { type: Boolean, default: undefined },
     printOnly: { type: Boolean, default: true },
+    repeatTableHeaders: { type: Boolean, default: true },
     thaiInputCheck: { type: [Boolean, String, Object] as PropType<boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>>, default: 'strict' },
     tabKey: { type: String as PropType<TabKeyMode>, default: 'tab' },
     tallLineOverflow: { type: String as PropType<'clip' | 'visible'>, default: 'clip' },
@@ -154,6 +157,7 @@ const component = defineComponent({
       el.showPageNumbers = props.showPageNumbers
       el.spellCheck = props.spellcheck ?? false
       el.printOnly = props.printOnly
+      el.repeatTableHeaders = props.repeatTableHeaders
       el.thaiInputCheck = raw(props.thaiInputCheck)
       el.tabKey = props.tabKey
       el.tallLineOverflow = props.tallLineOverflow
@@ -213,6 +217,7 @@ const component = defineComponent({
     watch(() => props.showPageNumbers, (value) => element && (element.showPageNumbers = value))
     watch(() => props.spellcheck, (value) => element && value !== undefined && (element.spellCheck = value))
     watch(() => props.printOnly, (value) => element && (element.printOnly = value))
+    watch(() => props.repeatTableHeaders, (value) => element && (element.repeatTableHeaders = value))
     watch(() => props.tabKey, (value) => element && (element.tabKey = value))
     watch(() => props.tallLineOverflow, (value) => element && (element.tallLineOverflow = value))
     watch(() => props.editorLabel, (value) => element && (element.editorLabel = value))

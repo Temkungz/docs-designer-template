@@ -9,6 +9,8 @@ export interface BreakTarget {
   kind: 'block' | 'line' | 'row'
   /** For 'row': number of columns to span. */
   columns?: number
+  /** For 'row' of a table that repeats its header row: the document positions of the header rows, to draw again at the top of the new page. */
+  header?: number[]
 }
 
 /** A table row that is taller than a page and is split cell by cell. */
@@ -41,6 +43,8 @@ interface UnitInfo {
   lineTops: number[]
   lineBottoms: number[]
   columns?: number
+  /** For a row of a table that repeats its header row: where the header rows are. */
+  header?: number[]
   /** A line of the block is taller than the content area: its glyph boxes stick out of the line box, so its lines are told apart by the middle of the caret. */
   tall?: boolean
 }
@@ -143,7 +147,7 @@ function cellInset(el: HTMLElement): number {
  * `scale` = how much the browser magnifies the editor (CSS `zoom` / `transform: scale`): client rects are in
  * magnified pixels, the page metrics are not, so every measured distance is divided by it.
  */
-export function measureDocument(view: EditorView, originY: number, scale: number, contentHeight: number, capLines = false): Measured {
+export function measureDocument(view: EditorView, originY: number, scale: number, contentHeight: number, capLines = false, repeatHeaders = true): Measured {
   const infos: UnitInfo[] = []
   const main: Flow = { units: [], refs: [] }
   const cellFlows = new Map<number, Flow[]>()
@@ -252,25 +256,36 @@ export function measureDocument(view: EditorView, originY: number, scale: number
       let headerRows = 0
       while (headerRows < groups.length && isHeaderRow((groups[headerRows] as (typeof groups)[number]).node)) headerRows++
       if (headerRows === groups.length) headerRows = 0
+      // A table at the top level of the document that asks for it draws its header rows again at the top of every page it continues
+      // on (Word does not do it for a table inside a cell, and neither does this). Header rows that take up half a page or more are
+      // not repeated: the copy would leave too little room for anything else.
+      const headerBlock = headerRows > 0 ? ((groups[headerRows - 1] as (typeof groups)[number]).bottom - (groups[0] as (typeof groups)[number]).top) / scale : 0
+      const repeat = repeatHeaders && flow === main && node.attrs.repeatHeader === true && headerBlock > 0 && headerBlock <= contentHeight / 2 ? headerBlock : 0
+      const headerPositions = repeat ? groups.slice(0, headerRows).flatMap((g) => g.members.map((m) => m.pos)) : undefined
       groups.forEach((g, index) => {
-        const tall = (g.bottom - g.top) / scale > contentHeight
+        const body = repeat > 0 && index >= headerRows
+        // a row that cannot fit under the copy of the header on a page of its own is cut like a row taller than a page
+        const tall = (g.bottom - g.top) / scale > contentHeight - (body ? repeat : 0)
         addBlock(
           flow,
-          { blockPos: g.pos, node: g.node, el: g.el, kind: 'row', lineTops: [g.top], lineBottoms: [g.bottom], columns: countColumns(g.node) },
+          { blockPos: g.pos, node: g.node, el: g.el, kind: 'row', lineTops: [g.top], lineBottoms: [g.bottom], columns: countColumns(g.node), header: body ? headerPositions : undefined },
           index < headerRows && !tall,
         )
+        if (body) (flow.units[flow.units.length - 1] as LayoutUnit).repeat = repeat
         // Every row, or group of rows tied by a merged cell, can be cut where a page ends: its cells run over the pages on their own.
         // (The pagination moves the whole row to the next page when no cell can get a line onto this one.) The cells are measured only
         // when the row reaches the end of a page, which is where it matters.
         if (flow !== main) return
         const unitIndex = flow.units.length - 1
         const unit = flow.units[unitIndex] as LayoutUnit
-        if (tall) splitRow(unitIndex, pos, g.members)
+        // a row cut over pages shows the copy of the header rows above each part (not a group of rows tied by merged cells)
+        const again = body && g.rows === 1 ? repeat : 0
+        if (tall) splitRow(unitIndex, pos, g.members, again)
         else {
           unit.load = () => {
             if (sealed) return
             unit.load = undefined
-            splitRow(unitIndex, pos, g.members)
+            splitRow(unitIndex, pos, g.members, again)
           }
         }
       })
@@ -291,7 +306,7 @@ export function measureDocument(view: EditorView, originY: number, scale: number
     return header
   }
 
-  function splitRow(unitIndex: number, tablePos: number, members: { pos: number; node: PMNode; top: number; bottom: number }[]): void {
+  function splitRow(unitIndex: number, tablePos: number, members: { pos: number; node: PMNode; top: number; bottom: number }[], repeat: number): void {
     const flows: Flow[] = []
     const spans: { from: number; to: number }[] = []
     let inset = 0
@@ -310,6 +325,10 @@ export function measureDocument(view: EditorView, originY: number, scale: number
         cell.forEach((child, offset) => visit(flow, child, cellPos + 1 + offset, []))
       })
     })
+    // Each part of a cell on a later page starts below the copy of the header rows. Not in a row with a table in one of its cells: the
+    // rows of that table can be cut by a page, and a copy cannot be drawn between them, so the part of the cell there would run under it.
+    const nested = flows.some((f) => f.refs.some((ref) => (infos[ref.info] as UnitInfo).kind === 'row'))
+    if (repeat > 0 && !nested) for (const f of flows) f.units.forEach((u) => { u.repeat = repeat })
     const unit = main.units[unitIndex] as LayoutUnit
     unit.cells = flows.map((f) => f.units)
     unit.cellInset = inset
@@ -354,7 +373,7 @@ export function measureDocument(view: EditorView, originY: number, scale: number
       const ui = cell === undefined ? main.refs[index] : cellFlows.get(index)?.[cell]?.refs[cellUnit as number]
       if (!ui) return null
       const info = infos[ui.info] as UnitInfo
-      if (info.kind === 'row') return { pos: info.blockPos, kind: 'row', columns: info.columns ?? 1 }
+      if (info.kind === 'row') return { pos: info.blockPos, kind: 'row', columns: info.columns ?? 1, ...(info.header ? { header: info.header } : {}) }
       if (ui.line === 0 || info.kind !== 'text') return { pos: info.blockPos, kind: 'block' }
       const pos = linePos(info, ui.line)
       return pos == null ? null : { pos, kind: 'line' }

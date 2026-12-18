@@ -50,14 +50,26 @@ export const BASE_CSS = `
 @media (prefers-reduced-motion:reduce){.ddt-own-caret{animation:none}}
 .ddt-pagebreak{display:block;margin:0;padding:0;border:0;pointer-events:none;user-select:none;-webkit-user-select:none}
 .ddt-pb-line{white-space:normal}
+.ddt-pb-line[data-ddt-gap]{display:inline-block;width:100%;vertical-align:top}
+.ddt-pb-line[data-ddt-gap]>*{display:block;width:auto}
 .ddt-pb-fill{display:inline-block;width:100%;vertical-align:top}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;background:transparent}
+/* The header rows of a table that repeats them, drawn again at the top of a page (a copy: nothing in it can be clicked or selected).
+   Look: --ddt-repeat-header-tint (a colour laid over the cells) and --ddt-repeat-header-opacity (1 = the same as the real header). */
+.ddt-host .ProseMirror tr.ddt-repeat-head{pointer-events:none;user-select:none;-webkit-user-select:none;opacity:var(--ddt-repeat-header-opacity,1)}
+.ddt-host .ProseMirror tr.ddt-repeat-head>:is(td,th){background-image:linear-gradient(var(--ddt-repeat-header-tint,transparent),var(--ddt-repeat-header-tint,transparent))}
+/* The strip under a page break inside a row cut over pages, where the header rows of its table are drawn again (a copy: it stands over the
+   strip from the page top). Block in a cell between its paragraphs, inline-block (a whole line) inside a paragraph. */
+.ddt-rh-gap{display:block;position:relative;margin:0;padding:0;border:0;pointer-events:none;user-select:none;-webkit-user-select:none}
+.ddt-rh-float{position:absolute;z-index:1;margin:0;padding:0;background:var(--ddt-page-bg,#fff);pointer-events:none;user-select:none;-webkit-user-select:none}
+.ddt-host .ProseMirror .ddt-rh-float table{margin:0;width:100%;border-collapse:collapse;table-layout:fixed}
 .ddt-pagenum{position:absolute;left:0;text-align:right;color:#333;font:10pt/16px system-ui,sans-serif;pointer-events:none;user-select:none}
 @media print{
 .ddt-root{background:none;padding:0;overflow:visible;display:block}
 .ddt-paper{width:auto!important;height:auto!important;background:none!important;margin:0}
 .ddt-host .ProseMirror{padding:0!important;min-height:0!important}
 .ddt-pagebreak,.ddt-pb-fill{display:block!important;width:auto!important;height:0!important;break-after:page;page-break-after:always}
+.ddt-pb-line[data-ddt-gap]{display:inline!important;width:auto!important}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror .selectedCell{background-image:none}
 .ddt-cards,.ddt-pagenum,.ddt-rowcuts,.ddt-own-caret{display:none}

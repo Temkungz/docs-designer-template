@@ -1,5 +1,5 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
-import { canInsertTable, FONT_SIZE_MAX_PT, FONT_SIZE_MIN_PT, insertTable, normalizeTableMaxDepth, normalizeTableSize, normalizeTextAlign, TABLE_SIZE_LIMITS, type TextAlignment } from '../core/index.js'
+import { canInsertTable, FONT_SIZE_MAX_PT, FONT_SIZE_MIN_PT, insertTable, normalizeTableMaxDepth, normalizeTableSize, normalizeTextAlign, repeatHeaderState, TABLE_SIZE_LIMITS, type TextAlignment } from '../core/index.js'
 import { CUSTOM_PAGE_MAX_MM, CUSTOM_PAGE_MIN_MM, PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, pageSizeMm, shortcutLabel, type PageMarginsMm } from '../spec/index.js'
 import { DEFAULT_FONTS, findFontByFamily, loadGoogleFonts, type FontOption } from './fonts.js'
 import { fitIconMarkup, iconSvg, type IconName } from './icons.js'
@@ -485,6 +485,7 @@ const TABLE_ACTIONS = [
   { value: 'mergeCells', run: (c: ChainedCommands) => c.mergeCells() },
   { value: 'splitCell', run: (c: ChainedCommands) => c.splitCell() },
   { value: 'toggleHeaderRow', run: (c: ChainedCommands) => c.toggleHeaderRow() },
+  { value: 'toggleRepeatHeader', run: (c: ChainedCommands) => c.toggleRepeatHeader() },
   { value: 'deleteTable', run: (c: ChainedCommands) => c.deleteTable() },
 ] as const
 
@@ -897,7 +898,10 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
                 }),
             })
             for (const action of TABLE_ACTIONS) {
-              out.push({ kind: 'item', value: action.value, label: labels[action.value], checked: false, disabled: !action.run(t.can().chain().focus()).run() })
+              // the option `tableRepeatHeader: false` leaves "Repeat header row" out of the menu
+              if (action.value === 'toggleRepeatHeader' && options.tableRepeatHeader === false) continue
+              const checked = action.value === 'toggleRepeatHeader' && repeatHeaderState(t.state) === true
+              out.push({ kind: 'item', value: action.value, label: labels[action.value], checked, disabled: !action.run(t.can().chain().focus()).run() })
             }
             return out
           },

@@ -18,6 +18,12 @@ export interface LayoutUnit {
   /** On the LAST unit of a block that must stay on the same page as the block after it (headings, table header rows). */
   keepWithNext?: boolean
   /**
+   * On a row of a table that repeats its header row: the height of the header rows. A page break before this unit puts a copy of the
+   * header rows at the top of the new page, so the unit starts that much lower (the break then adds this height to everything below).
+   * The same on a unit inside the cells of a split row (`cells`): the part of the row on the next page starts that much lower.
+   */
+  repeat?: number
+  /**
    * The content of a unit that is split across pages although it is one box: a table row taller than a page. One entry per cell, with
    * that cell's lines and blocks in the same coordinates as this unit. Every cell is paginated on its own, next to the others.
    */
@@ -54,6 +60,8 @@ export interface PageBreakResult {
   spacer: number
   /** Index of the page that starts after this break (1 = second page). */
   page: number
+  /** The height of the header rows that are drawn again at the top of the new page, below the spacer (see `LayoutUnit.repeat`). */
+  repeat?: number
   /** A break inside a cell of `units[unitIndex]`: which cell, and the first unit of that cell that starts the next page. */
   cell?: number
   cellUnit?: number
@@ -141,7 +149,7 @@ function paginate(
       // a line's text box can start a fraction above the cell's content box: it never starts above the row, or a row moved to a page top would begin 0.5 px before it
       const moved = cellUnits.map((c) => ({ ...c, top: Math.max(c.top - inset, u.top), bottom: c.bottom - inset }))
       const flow = paginate(moved, room, pitch, widowControl, shift)
-      for (const b of flow.breaks) breaks.push({ unitIndex, cell, cellUnit: b.unitIndex, spacer: b.spacer, page: b.page })
+      for (const b of flow.breaks) breaks.push({ unitIndex, cell, cellUnit: b.unitIndex, spacer: b.spacer, page: b.page, ...(b.repeat ? { repeat: b.repeat } : {}) })
       bottom = Math.max(bottom, (cellUnits[cellUnits.length - 1] as LayoutUnit).bottom + flow.shift + (u.cellTails?.[0] ?? inset))
     })
     shift = bottom - u.bottom
@@ -258,8 +266,10 @@ function paginate(
 
       const spacer = (p + 1) * pitch - vtop
       if (spacer > EPS) {
-        shift += spacer
-        breaks.push({ unitIndex: i, spacer, page: p + 1 })
+        // the copy of the header rows is drawn below the spacer, on the new page, and pushes this row and everything under it down
+        const repeat = u.repeat !== undefined && u.repeat > 0 ? u.repeat : 0
+        shift += spacer + repeat
+        breaks.push(repeat ? { unitIndex: i, spacer, page: p + 1, repeat } : { unitIndex: i, spacer, page: p + 1 })
       }
     }
 

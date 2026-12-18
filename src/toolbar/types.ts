@@ -148,6 +148,7 @@ export interface ToolbarLabels {
   mergeCells: string
   splitCell: string
   toggleHeaderRow: string
+  toggleRepeatHeader: string
   deleteTable: string
   undo: string
   redo: string
@@ -221,6 +222,7 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   mergeCells: 'Merge cells',
   splitCell: 'Split cell',
   toggleHeaderRow: 'Header row on / off',
+  toggleRepeatHeader: 'Repeat header row on every page',
   deleteTable: 'Delete table',
   undo: 'Undo',
   redo: 'Redo',
@@ -351,8 +353,8 @@ export interface ToolbarOptions {
   /** Colours of the text colour menu. Default: `DEFAULT_TEXT_COLORS`. */
   colors?: readonly TextColorOption[]
   /**
-   * The size that the fields of "Insert table..." show first, and whether the new table has a header row: `{ rows, cols, headerRow }`.
-   * Default 3 rows, 3 columns and a header row (`TABLE_DEFAULT_SIZE`). A missing or invalid part keeps its default; rows are cut to 1..100
+   * The size that the fields of "Insert table..." show first, whether the new table has a header row, and whether it repeats that row
+   * on every page: `{ rows, cols, headerRow, repeatHeader }`. Default 3 rows, 3 columns, a header row that does not repeat (`TABLE_DEFAULT_SIZE`). A missing or invalid part keeps its default; rows are cut to 1..100
    * and columns to 1..20. `{rows}` and `{cols}` in `labels.insertTable` (if you use them) are replaced by the numbers.
    */
   tableSize?: TableSize
@@ -378,6 +380,14 @@ export interface ToolbarOptions {
    * one level deeper, so a third level can run over the margins of a page where the outer rows are cut.
    */
   tableMaxDepth?: number
+  /**
+   * Whether the table menu has the entry "Repeat header row on every page" (`labels.toggleRepeatHeader`): it switches the setting for the
+   * table the caret is in (a table at the top level that has a header row), and shows a tick while it is on. Default true; `false`
+   * leaves the entry out (the setting can still be made by code with `setRepeatHeader`, and by `tableSize.repeatHeader` for new tables).
+   * Tables never repeat their header unless this setting is on for them; the editor option `repeatTableHeaders: false` switches the
+   * copies off for every table.
+   */
+  tableRepeatHeader?: boolean
   lineSpacings?: readonly number[]
   marginPresets?: readonly MarginPreset[]
   /** The papers of the page size menu (its "Custom" entry is always there). Default: `DEFAULT_PAGE_SIZES`. */

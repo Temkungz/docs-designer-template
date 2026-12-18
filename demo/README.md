@@ -1,6 +1,6 @@
 # Demos
 
-_Last edited: 2026-12-18 12:05 (Asia/Bangkok)_
+_Last edited: 2026-12-18 15:32 (Asia/Bangkok)_
 
 There are 4 demo folders (5 pages) and one hosted copy of the main page. Each one has a different job, so you do not need to read all of them:
 
@@ -34,7 +34,7 @@ npm run demo:html
 ```
 
 - Open **http://localhost:5173** (main demo) and **http://localhost:5173/bare.html** (bare page).
-- You should see: a few A4 pages with a toolbar (the page size button changes the paper) and rulers, a sample with a heading, coloured text, lists, a quote, a line, an indented paragraph and two tables (one with a row longer than a page, which carries on over the next one), a "Try it" panel, a "Keyboard shortcuts" table for your system, two indent markers on the top ruler when the caret is in a paragraph, a page counter and a JSON box that changes while you type. `bare.html` shows only the paper and a ruler.
+- You should see: a few A4 pages with a toolbar (the page size button changes the paper) and rulers, a sample with a heading, coloured text, lists, a quote, a line, an indented paragraph and three tables (one with a row longer than a page, which carries on over the next one with the header row above it, and one of 44 rows whose header row is drawn again at the top of each page), a "Try it" panel, a "Keyboard shortcuts" table for your system, two indent markers on the top ruler when the caret is in a paragraph, a page counter and a JSON box that changes while you type. `bare.html` shows only the paper and a ruler.
 - Stop with **Ctrl+C** in the terminal.
 - Checked by `tests/browser/element-demo.spec.mjs` (main demo). `bare.html` has no test of its own: it is the element with the `ruler` switch only.
 
