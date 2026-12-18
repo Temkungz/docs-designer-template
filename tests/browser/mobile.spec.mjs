@@ -171,6 +171,85 @@ await check(
   },
 );
 
+await check(
+  "the table menu's size grid fits the screen and a tap on a cell inserts a table of that size (touch)",
+  async () => {
+    await page.tap('.ddt-toolbar [aria-label="Table"]');
+    await page.waitForSelector(".ddt-tb-panel:not([hidden]) .ddt-tb-picker-grid");
+    const out = await page.evaluate(() => {
+      const panel = document.querySelector(".ddt-tb-panel:not([hidden])");
+      const grid = panel.querySelector(".ddt-tb-picker-grid");
+      const cols = Number(grid.style.getPropertyValue("--ddt-tb-picker-cols"));
+      const cell = grid.children[2 * cols + 3].getBoundingClientRect();
+      const box = panel.getBoundingClientRect();
+      return {
+        left: box.left,
+        right: box.right,
+        vw: window.innerWidth,
+        cell: Math.round(cell.width),
+        x: cell.left + cell.width / 2,
+        y: cell.top + cell.height / 2,
+      };
+    });
+    assert.ok(out.left >= 0 && out.right <= out.vw, JSON.stringify(out));
+    assert.ok(out.cell >= 20, `a cell is ${out.cell}px wide: too small for a finger`);
+    await page.touchscreen.tap(out.x, out.y);
+    await settle();
+    const t = await page.evaluate(() => {
+      const found = [];
+      const walk = (n) =>
+        n.type === "table" ? found.push(n) : (n.content ?? []).forEach(walk);
+      walk(document.getElementById("ed").getValue().content);
+      return found.map((n) => [n.content.length, n.content[0].content.length]);
+    });
+    assert.deepEqual(t, [[3, 4]]);
+    assert.equal(await page.isVisible(".ddt-tb-panel:not([hidden])"), false);
+  },
+);
+
+await check(
+  "a finger that presses on the size grid and drags over it chooses the cell it lets go on, also past the edge where the grid grows (Chromium)",
+  async () => {
+    if (browserName !== "chromium") return console.log("  (WebKit cannot send a touch drag: checked with the mouse in qa/table-create)");
+    await page.tap('.ddt-toolbar [aria-label="Table"]');
+    await page.waitForSelector(".ddt-tb-panel:not([hidden]) .ddt-tb-picker-grid");
+    const cdp = await page.context().newCDPSession(page);
+    const at = (r, c) =>
+      page.evaluate(
+        ({ r, c }) => {
+          const grid = document.querySelector(".ddt-tb-picker-grid");
+          const cols = Number(grid.style.getPropertyValue("--ddt-tb-picker-cols"));
+          const b = grid.children[(r - 1) * cols + (c - 1)].getBoundingClientRect();
+          return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+        },
+        { r, c },
+      );
+    const touch = (type, p) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: p.x, y: p.y }] });
+    let p = await at(1, 1);
+    await touch("touchStart", p);
+    for (const [r, c] of [[2, 3], [4, 5], [6, 4]]) {
+      p = await at(r, c);
+      await touch("touchMove", p);
+    }
+    await settle();
+    const label = await page.evaluate(() => document.querySelector(".ddt-tb-picker-label").textContent);
+    assert.equal(label, "6 \u00d7 4");
+    await touch("touchEnd", p);
+    await settle();
+    const t = await page.evaluate(() => {
+      const found = [];
+      const walk = (n) => {
+        if (n.type === "table") found.push(n);
+        (n.content ?? []).forEach(walk);
+      };
+      walk(document.getElementById("ed").getValue().content);
+      return found.map((n) => [n.content.length, n.content[0].content.length]);
+    });
+    assert.deepEqual(t.map((x) => x.join("x")).sort(), ["3x4", "6x4"]); // the one of the tap before, and this one (in a cell of it: the caret was there)
+  },
+);
+
 await check("no console / page errors", async () => {
   assert.deepEqual(errors, []);
 });

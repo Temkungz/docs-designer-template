@@ -58,6 +58,18 @@ const openMenu = (label: string): HTMLElement => {
 }
 const menuItem = (panel: HTMLElement, text: string): HTMLButtonElement =>
   [...panel.querySelectorAll<HTMLButtonElement>('.ddt-tb-item')].find((b) => b.textContent?.trim() === text)!
+/** The box of the font size control (a text field next to the button that opens the list of sizes). */
+const sizeBox = (): HTMLInputElement => host.querySelector<HTMLInputElement>('input.ddt-tb-size')!
+/** Opens "Insert table..." in the table menu, types the size when given, and presses its button. */
+const insertFromForm = (rows?: number, cols?: number, max?: boolean): HTMLElement => {
+  const panel = openMenu('Table')
+  click(menuItem(panel, 'Insert table\u2026'))
+  const [r, c] = [...panel.querySelectorAll<HTMLInputElement>('.ddt-tb-field input')]
+  if (rows !== undefined) r!.value = String(rows)
+  if (cols !== undefined) c!.value = String(cols)
+  if (max !== false) click(panel.querySelector('.ddt-tb-submit')!)
+  return panel
+}
 
 describe('createToolbar: structure', () => {
   it('renders a labelled toolbar with the default controls', () => {
@@ -191,15 +203,15 @@ describe('createToolbar: extending it', () => {
 
   it('writes the font size at the caret as a number, without a size icon', async () => {
     toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
-    const size = button('Font size').querySelector('.ddt-tb-size')!
-    // The pt number is the whole button (plus the drop-down arrow): there is no "Aa" picture.
+    const size = sizeBox()
+    // The pt number is in a box of its own; the button only has the drop-down arrow: there is no "Aa" picture.
     expect(button('Font size').querySelectorAll('svg.ddt-icon').length).toBe(1)
     // Text without a size shows the default size.
-    expect(size.textContent).toBe('16')
+    expect(size.value).toBe('16')
     selectAll()
     click(menuItem(openMenu('Font size'), '24 pt'))
     await tick()
-    expect(size.textContent).toBe('24')
+    expect(size.value).toBe('24')
   })
 })
 
@@ -653,12 +665,109 @@ describe('createToolbar: word-processor behaviour', () => {
     editor.tiptap.commands.setTextSelection({ from: 1, to: 9 })
     toolbar.update()
     expect(button('Bold').getAttribute('aria-pressed')).toBe('mixed')
-    expect(button('Font size').querySelector('.ddt-tb-size')!.textContent).toBe('Mixed sizes')
+    expect(sizeBox().value).toBe('')
+    expect(sizeBox().title).toBe('Font size (Mixed sizes)')
     const panel = openMenu('Font size')
     expect(menuItem(panel, 'Mixed sizes').disabled).toBe(true)
     click(menuItem(panel, '20 pt'))
     await tick()
-    expect(button('Font size').querySelector('.ddt-tb-size')!.textContent).toBe('20')
+    expect(sizeBox().value).toBe('20')
+  })
+
+  describe('the font size box', () => {
+    const type = (value: string, key: string | null = 'Enter'): void => {
+      const box = sizeBox()
+      box.focus()
+      box.value = value
+      if (key) box.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+    }
+    const sizeAtCaret = (): unknown => editor.tiptap.getAttributes('textStyle').fontSize
+
+    it('applies a typed size on Enter (a comma or "pt" is fine), cut to 1..72, and typing the default size removes the size', async () => {
+      toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
+      selectAll()
+      type('30')
+      await tick()
+      expect(sizeAtCaret()).toBe(30)
+      expect(sizeBox().value).toBe('30')
+      type('10,5 pt')
+      await tick()
+      expect(sizeAtCaret()).toBe(10.5)
+      type('500')
+      await tick()
+      expect(sizeAtCaret()).toBe(72)
+      expect(sizeBox().value).toBe('72')
+      type('0.4')
+      await tick()
+      expect(sizeAtCaret()).toBe(1)
+      type('16')
+      await tick()
+      expect(sizeAtCaret() ?? null).toBeNull()
+    })
+
+    it('ignores what is not a size and puts the real size back; Escape does the same', async () => {
+      toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
+      selectAll()
+      type('24')
+      await tick()
+      for (const bad of ['abc', '-5', '', '1e3', '12.5.5']) {
+        type(bad)
+        await tick()
+        expect(sizeAtCaret(), bad).toBe(24)
+        expect(sizeBox().value, bad).toBe('24')
+      }
+      type('40', 'Escape')
+      expect(sizeBox().value).toBe('24')
+      expect(sizeAtCaret()).toBe(24)
+    })
+
+    it('applies a typed size when the box is left too, but not when it was not changed', async () => {
+      toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
+      selectAll()
+      type('18', null)
+      sizeBox().blur()
+      await tick()
+      expect(sizeAtCaret()).toBe(18)
+      const before = JSON.stringify(editor.getValue())
+      sizeBox().focus()
+      sizeBox().blur()
+      await tick()
+      expect(JSON.stringify(editor.getValue())).toBe(before)
+    })
+
+    it('is empty with a dash for several sizes, does not overwrite a size that is being typed, and fontSizeRange changes the limits (kept inside 1..400)', async () => {
+      editor.setValue(twoSizes as never)
+      toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
+      editor.tiptap.commands.setTextSelection({ from: 1, to: 9 })
+      toolbar.update()
+      expect(sizeBox().value).toBe('')
+      expect(sizeBox().placeholder).toBe('\u2013')
+      sizeBox().focus()
+      sizeBox().value = '3'
+      toolbar.update()
+      expect(sizeBox().value).toBe('3')
+      toolbar.destroy()
+      editor.tiptap.commands.setTextSelection({ from: 1, to: 9 })
+      toolbar = createToolbar({ element: host, editor, items: ['fontSize'], fontSizeRange: { min: 6, max: 1000 } })
+      type('2')
+      await tick()
+      expect(sizeAtCaret()).toBe(6)
+      type('999')
+      await tick()
+      expect(sizeAtCaret()).toBe(400)
+    })
+
+    it('is disabled when the editor is, and the arrow button still opens the list', () => {
+      toolbar = createToolbar({ element: host, editor, items: ['fontSize'] })
+      expect(sizeBox().disabled).toBe(false)
+      editor.tiptap.setEditable(false)
+      toolbar.update()
+      expect(sizeBox().disabled).toBe(true)
+      editor.tiptap.setEditable(true)
+      toolbar.update()
+      selectAll()
+      expect(openMenu('Font size')).toBeTruthy()
+    })
   })
 
   it('treats 16 pt as the default: choosing it removes the size instead of storing it', async () => {
@@ -671,7 +780,7 @@ describe('createToolbar: word-processor behaviour', () => {
     await tick()
     expect(editor.tiptap.getAttributes('textStyle').fontSize ?? null).toBeNull()
     expect(menuItem(openMenu('Font size'), '16 pt').getAttribute('aria-checked')).toBe('true')
-    expect([...host.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent!.trim())).toEqual(['10 pt', '11 pt', '12 pt', '14 pt', '16 pt', '18 pt', '20 pt', '22 pt', '24 pt', '28 pt', '36 pt'])
+    expect([...host.querySelectorAll('.ddt-tb-item')].map((b) => b.textContent!.trim())).toEqual(['5 pt', '6 pt', '7 pt', '8 pt', '9 pt', '10 pt', '11 pt', '12 pt', '14 pt', '16 pt', '18 pt', '20 pt', '22 pt', '24 pt', '26 pt', '28 pt', '36 pt', '48 pt', '72 pt'])
   })
 
   it('presses no alignment button when the selection has different alignments', async () => {
@@ -881,7 +990,8 @@ describe('createToolbar: blocks, lists, colour, indent and tables', () => {
     let panel = openMenu('Table')
     expect(menuItem(panel, 'Add row below').disabled).toBe(true)
     expect(menuItem(panel, 'Delete table').disabled).toBe(true)
-    click(menuItem(panel, 'Insert table (3 × 3)'))
+    click(button('Table')) // close it: insertFromForm opens the menu itself
+    insertFromForm()
     await tick()
     const table = (): { content: { content: unknown[] }[] } => editor.tiptap.getJSON().content!.find((n) => n.type === 'table') as never
     expect(table().content.length).toBe(3)
@@ -890,7 +1000,7 @@ describe('createToolbar: blocks, lists, colour, indent and tables', () => {
     expect(button('Table').getAttribute('aria-pressed')).toBe('true')
     panel = openMenu('Table')
     // a table may stand in a cell of this one (depth 2), so the entry stays on
-    expect(menuItem(panel, 'Insert table (3 × 3)').disabled).toBe(false)
+    expect(menuItem(panel, 'Insert table\u2026').disabled).toBe(false)
     click(menuItem(panel, 'Add row below'))
     await tick()
     expect(table().content.length).toBe(4)
@@ -905,9 +1015,9 @@ describe('createToolbar: blocks, lists, colour, indent and tables', () => {
   it('puts a table in a cell (a table in a table, a paragraph under it) and stops at the depth limit', async () => {
     toolbar = createToolbar({ element: host, editor })
     editor.tiptap.commands.setTextSelection(2)
-    click(menuItem(openMenu('Table'), 'Insert table (3 × 3)'))
+    insertFromForm()
     await tick()
-    click(menuItem(openMenu('Table'), 'Insert table (3 × 3)'))
+    insertFromForm()
     await tick()
     const json = JSON.stringify(editor.tiptap.getJSON())
     expect((json.match(/"type":"table"/g) ?? []).length).toBe(2)
@@ -916,39 +1026,275 @@ describe('createToolbar: blocks, lists, colour, indent and tables', () => {
     expect(outer.content![0]!.content![0]!.content!.map((n) => n.type)).toEqual(['table', 'paragraph'])
     // the caret is in a table inside a table: the default depth of 2 is used up
     const panel = openMenu('Table')
-    expect(menuItem(panel, 'Insert table (3 × 3)').disabled).toBe(true)
+    expect(menuItem(panel, 'Insert table\u2026').disabled).toBe(true)
     click(menuItem(panel, 'Add row below'))
     await tick()
     expect((JSON.stringify(editor.tiptap.getJSON()).match(/"type":"tableRow"/g) ?? []).length).toBe(7)
     toolbar.destroy()
     toolbar = createToolbar({ element: host, editor, tableMaxDepth: 3 })
-    expect(menuItem(openMenu('Table'), 'Insert table (3 × 3)').disabled).toBe(false)
+    expect(menuItem(openMenu('Table'), 'Insert table\u2026').disabled).toBe(false)
     toolbar.destroy()
     toolbar = createToolbar({ element: host, editor, tableMaxDepth: 1 })
-    expect(menuItem(openMenu('Table'), 'Insert table (3 × 3)').disabled).toBe(true)
+    expect(menuItem(openMenu('Table'), 'Insert table\u2026').disabled).toBe(true)
   })
 
-  it('inserts the table size of the tableSize option and shows it in the entry (labels may use {rows} and {cols})', async () => {
+  it('"Insert table..." opens fields for the rows and columns (the tableSize option is what they show first) and inserts what is typed', async () => {
     toolbar = createToolbar({ element: host, editor, tableSize: { rows: 5, cols: 4, headerRow: false } })
     editor.tiptap.commands.setTextSelection(2)
-    click(menuItem(openMenu('Table'), 'Insert table (5 × 4)'))
+    const panel = openMenu('Table')
+    click(menuItem(panel, 'Insert table\u2026'))
+    // the panel now holds the form (the entries of the menu are gone), with the default size filled in
+    expect(panel.querySelector('.ddt-tb-item')).toBeNull()
+    const [rows, cols] = [...panel.querySelectorAll<HTMLInputElement>('.ddt-tb-field input')]
+    expect([rows!.value, cols!.value]).toEqual(['5', '4'])
+    expect(panel.textContent).toContain('Rows (1 \u2013 20)')
+    expect(panel.textContent).toContain('Columns (1 \u2013 20)')
+    rows!.value = '2'
+    cols!.value = '7'
+    cols!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     await tick()
     const t = editor.tiptap.getJSON().content!.find((n) => n.type === 'table')!
-    expect(t.content!.length).toBe(5)
-    expect(t.content![0]!.content!.length).toBe(4)
-    expect(t.content![0]!.content![0]!.type).toBe('tableCell')
+    expect(t.content!.length).toBe(2)
+    expect(t.content![0]!.content!.length).toBe(7)
+    expect(t.content![0]!.content![0]!.type).toBe('tableCell') // headerRow false of tableSize is kept
+    expect(host.querySelector('.ddt-tb-panel:not([hidden])')).toBeNull()
+  })
+
+  it('the form of "Insert table..." cuts bigger numbers to 20 x 20, ignores an empty field, and tableMaxSize changes the limits (rows up to 100, columns up to 20)', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.tiptap.commands.setTextSelection(2)
+    let panel = insertFromForm(999, 0, false)
+    const [rows, cols] = [...panel.querySelectorAll<HTMLInputElement>('.ddt-tb-field input')]
+    expect([rows!.max, cols!.max]).toEqual(['20', '20'])
+    rows!.value = ''
+    click(panel.querySelector('.ddt-tb-submit')!)
+    await tick()
+    expect(editor.tiptap.getJSON().content!.some((n) => n.type === 'table')).toBe(false)
+    rows!.value = '999'
+    cols!.value = '0'
+    click(panel.querySelector('.ddt-tb-submit')!)
+    await tick()
+    const t = editor.tiptap.getJSON().content!.find((n) => n.type === 'table')!
+    expect([t.content!.length, t.content![0]!.content!.length]).toEqual([20, 1])
     toolbar.destroy()
-    toolbar = createToolbar({ element: host, editor, tableSize: { rows: 2, cols: 6 }, labels: { insertTable: 'Tabelle {cols}x{rows}' } })
-    expect(menuItem(openMenu('Table'), 'Tabelle 6x2')).toBeTruthy()
-    toolbar.destroy()
-    toolbar = createToolbar({ element: host, editor, labels: { insertTable: 'New table' } })
-    expect(menuItem(openMenu('Table'), 'New table')).toBeTruthy()
+    editor.tiptap.commands.undo()
+    toolbar = createToolbar({ element: host, editor, tableMaxSize: { rows: 60, cols: 99 } })
+    panel = insertFromForm(80, 30, false)
+    const [r2, c2] = [...panel.querySelectorAll<HTMLInputElement>('.ddt-tb-field input')]
+    expect([r2!.max, c2!.max]).toEqual(['60', '20']) // columns never go past what code can make (20)
+    expect(panel.textContent).toContain('Rows (1 \u2013 60)')
+    click(panel.querySelector('.ddt-tb-submit')!)
+    await tick()
+    const t2 = editor.tiptap.getJSON().content!.find((n) => n.type === 'table')!
+    expect([t2.content!.length, t2.content![0]!.content!.length]).toEqual([60, 20])
+  })
+
+  it('labels may use {rows} and {cols} in "Insert table", and tableRows, tableColumns and tableInsert are translated', () => {
+    toolbar = createToolbar({ element: host, editor, tableSize: { rows: 2, cols: 6 }, labels: { insertTable: 'Tabelle {cols}x{rows}', tableRows: 'Zeilen', tableColumns: 'Spalten', tableInsert: 'Einf\u00fcgen' } })
+    const panel = openMenu('Table')
+    click(menuItem(panel, 'Tabelle 6x2'))
+    expect(panel.textContent).toContain('Zeilen')
+    expect(panel.textContent).toContain('Spalten')
+    expect(panel.querySelector('.ddt-tb-submit')!.textContent).toBe('Einf\u00fcgen')
+  })
+
+  describe('the size grid of the table menu', () => {
+    const CELL = 10
+    /** jsdom has no layout: the grid gets a box of 10 x 10 px cells that follows its own columns and rows. */
+    const gridOf = (panel: HTMLElement): HTMLElement => {
+      const grid = panel.querySelector<HTMLElement>('.ddt-tb-picker-grid')!
+      grid.getBoundingClientRect = () => {
+        const cols = Number(grid.style.getPropertyValue('--ddt-tb-picker-cols'))
+        return { left: 0, top: 0, right: cols * CELL, bottom: (grid.children.length / cols) * CELL, width: cols * CELL, height: (grid.children.length / cols) * CELL, x: 0, y: 0, toJSON: () => ({}) }
+      }
+      return grid
+    }
+    const pointer = (grid: HTMLElement, type: string, row: number, col: number): void => {
+      grid.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: (col - 0.5) * CELL, clientY: (row - 0.5) * CELL }))
+    }
+    const columns = (grid: HTMLElement): number => Number(grid.style.getPropertyValue('--ddt-tb-picker-cols'))
+    const rowsOf = (grid: HTMLElement): number => grid.children.length / columns(grid)
+    const readout = (panel: HTMLElement): string => panel.querySelector('.ddt-tb-picker-label')!.textContent!
+    const lit = (grid: HTMLElement): number => grid.querySelectorAll('.ddt-tb-picker-on').length
+    const tablesIn = (): { type: string; content?: { content?: unknown[] }[] }[] => editor.tiptap.getJSON().content!.filter((n) => n.type === 'table') as never
+
+    it('shows 8 x 8 cells at the top of the menu, above "Insert table...", and the name of the grid until a cell is chosen', () => {
+      toolbar = createToolbar({ element: host, editor })
+      editor.tiptap.commands.setTextSelection(2)
+      const panel = openMenu('Table')
+      const grid = gridOf(panel)
+      expect(panel.firstElementChild!.className).toBe('ddt-tb-picker')
+      expect(columns(grid)).toBe(8)
+      expect(rowsOf(grid)).toBe(8)
+      expect(grid.getAttribute('aria-label')).toBe('Choose the size of the table')
+      expect(readout(panel)).toBe('Choose the size of the table')
+      expect(panel.classList.contains('ddt-tb-panel-tall')).toBe(true)
+      expect(menuItem(panel, 'Insert table\u2026')).toBeTruthy()
+    })
+
+    it('lights the cells from the corner to the cell under the pointer, shows the size, and inserts it on the press and release', async () => {
+      toolbar = createToolbar({ element: host, editor, tableSize: { rows: 3, cols: 3, headerRow: false } })
+      editor.tiptap.commands.setTextSelection(2)
+      const panel = openMenu('Table')
+      const grid = gridOf(panel)
+      pointer(grid, 'pointermove', 2, 4)
+      expect(readout(panel)).toBe('2 × 4')
+      expect(lit(grid)).toBe(8)
+      pointer(grid, 'pointermove', 1, 1)
+      expect(readout(panel)).toBe('1 × 1')
+      expect(lit(grid)).toBe(1)
+      grid.dispatchEvent(new MouseEvent('pointerleave'))
+      expect(lit(grid)).toBe(0)
+      expect(readout(panel)).toBe('Choose the size of the table')
+      pointer(grid, 'pointerdown', 4, 6)
+      pointer(grid, 'pointerup', 4, 6)
+      await tick()
+      const t = tablesIn()[0]!
+      expect(t.content!.length).toBe(4)
+      expect(t.content![0]!.content!.length).toBe(6)
+      expect((t.content![0]!.content![0] as { type: string }).type).toBe('tableCell') // headerRow false of tableSize is kept
+      expect(host.querySelector('.ddt-tb-panel:not([hidden])')).toBeNull()
+    })
+
+    it('a press and drag chooses the cell where the finger lets go, and a release far outside the grid cancels', async () => {
+      toolbar = createToolbar({ element: host, editor })
+      editor.tiptap.commands.setTextSelection(2)
+      let grid = gridOf(openMenu('Table'))
+      pointer(grid, 'pointerdown', 1, 1)
+      pointer(grid, 'pointermove', 3, 3)
+      pointer(grid, 'pointermove', 5, 2)
+      pointer(grid, 'pointerup', 5, 2)
+      await tick()
+      expect(tablesIn().length).toBe(1)
+      expect(tablesIn()[0]!.content!.length).toBe(5)
+      expect(tablesIn()[0]!.content![0]!.content!.length).toBe(2)
+      editor.tiptap.commands.undo()
+      await tick()
+      grid = gridOf(openMenu('Table'))
+      pointer(grid, 'pointerdown', 2, 2)
+      pointer(grid, 'pointermove', 3, 30) // three cells beyond the right edge
+      expect(lit(grid)).toBe(0)
+      pointer(grid, 'pointerup', 3, 30)
+      await tick()
+      expect(tablesIn().length).toBe(0)
+    })
+
+    it('does not grow by default (a fixed 8 x 8 grid), and grows by a row or a column on the last one when tablePicker gives a larger maximum, starting small again at the next opening', async () => {
+      toolbar = createToolbar({ element: host, editor })
+      editor.tiptap.commands.setTextSelection(2)
+      let grid = gridOf(openMenu('Table'))
+      pointer(grid, 'pointermove', 8, 8)
+      pointer(grid, 'pointermove', 8, 8)
+      expect([rowsOf(grid), columns(grid)]).toEqual([8, 8])
+      toolbar.destroy()
+      toolbar = createToolbar({ element: host, editor, tablePicker: { maxRows: 15, maxCols: 15 } })
+      let panel = openMenu('Table')
+      grid = gridOf(panel)
+      pointer(grid, 'pointermove', 8, 8)
+      expect([rowsOf(grid), columns(grid)]).toEqual([9, 9])
+      pointer(grid, 'pointermove', 9, 9)
+      expect([rowsOf(grid), columns(grid)]).toEqual([10, 10])
+      expect(readout(panel)).toBe('9 × 9')
+      expect(lit(grid)).toBe(81)
+      for (let i = 0; i < 12; i++) pointer(grid, 'pointermove', rowsOf(grid), columns(grid))
+      expect([rowsOf(grid), columns(grid)]).toEqual([15, 15])
+      click(button('Table'))
+      panel = openMenu('Table')
+      grid = gridOf(panel)
+      expect([rowsOf(grid), columns(grid)]).toEqual([8, 8])
+    })
+
+    it('tablePicker sets the cells shown at first and the maximum (cut to 100 x 20, a maximum below the first size is raised), and false leaves the grid out', () => {
+      toolbar = createToolbar({ element: host, editor, tablePicker: { rows: 4, cols: 5, maxRows: 6, maxCols: 5 } })
+      editor.tiptap.commands.setTextSelection(2)
+      let grid = gridOf(openMenu('Table'))
+      expect([rowsOf(grid), columns(grid)]).toEqual([4, 5])
+      for (let i = 0; i < 6; i++) pointer(grid, 'pointermove', rowsOf(grid), columns(grid))
+      expect([rowsOf(grid), columns(grid)]).toEqual([6, 5])
+      toolbar.destroy()
+      toolbar = createToolbar({ element: host, editor, tablePicker: { rows: 500, cols: 50, maxRows: 2, maxCols: 'x' as never } })
+      grid = gridOf(openMenu('Table'))
+      expect([rowsOf(grid), columns(grid)]).toEqual([100, 20])
+      for (let i = 0; i < 3; i++) pointer(grid, 'pointermove', rowsOf(grid), columns(grid))
+      expect([rowsOf(grid), columns(grid)]).toEqual([100, 20])
+      toolbar.destroy()
+      toolbar = createToolbar({ element: host, editor, tablePicker: false })
+      const panel = openMenu('Table')
+      expect(panel.querySelector('.ddt-tb-picker')).toBeNull()
+      expect(panel.classList.contains('ddt-tb-panel-tall')).toBe(false)
+      expect(menuItem(panel, 'Insert table\u2026')).toBeTruthy()
+    })
+
+    it('labels.tablePicker and labels.tablePickerSize change the texts', () => {
+      toolbar = createToolbar({ element: host, editor, labels: { tablePicker: 'Größe wählen', tablePickerSize: '{cols} Spalten, {rows} Zeilen' } })
+      editor.tiptap.commands.setTextSelection(2)
+      const panel = openMenu('Table')
+      const grid = gridOf(panel)
+      expect(grid.getAttribute('aria-label')).toBe('Größe wählen')
+      pointer(grid, 'pointermove', 2, 3)
+      expect(readout(panel)).toBe('3 Spalten, 2 Zeilen')
+    })
+
+    it('the arrow keys choose the size and Enter inserts it; the arrow keys of the menu leave the grid alone', async () => {
+      toolbar = createToolbar({ element: host, editor })
+      editor.tiptap.commands.setTextSelection(2)
+      const panel = openMenu('Table')
+      const grid = gridOf(panel)
+      grid.focus()
+      const key = (name: string): void => {
+        grid.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }))
+      }
+      key('ArrowDown') // the first arrow key chooses 1 x 1
+      expect(readout(panel)).toBe('1 \u00d7 1')
+      key('ArrowDown')
+      key('ArrowRight')
+      key('ArrowRight')
+      expect(readout(panel)).toBe('2 \u00d7 3')
+      key('ArrowDown')
+      key('ArrowLeft')
+      expect(readout(panel)).toBe('3 \u00d7 2')
+      expect(host.ownerDocument.activeElement).toBe(grid) // the menu's own arrow handling did not move the focus to an entry
+      key('Enter')
+      await tick()
+      expect(tablesIn()[0]!.content!.length).toBe(3)
+      expect(tablesIn()[0]!.content![0]!.content!.length).toBe(2)
+    })
+
+    it('is greyed out like "Insert table" at the depth limit (and does nothing), and the entry below stays', async () => {
+      toolbar = createToolbar({ element: host, editor, tableMaxDepth: 1 })
+      editor.tiptap.commands.setTextSelection(2)
+      insertFromForm()
+      await tick()
+      expect(tablesIn().length).toBe(1)
+      const panel = openMenu('Table')
+      expect(panel.querySelector('.ddt-tb-picker')!.classList.contains('ddt-tb-picker-off')).toBe(true)
+      const grid = gridOf(panel)
+      expect(grid.getAttribute('aria-disabled')).toBe('true')
+      pointer(grid, 'pointermove', 2, 2)
+      pointer(grid, 'pointerdown', 2, 2)
+      pointer(grid, 'pointerup', 2, 2)
+      await tick()
+      expect(lit(grid)).toBe(0)
+      expect(JSON.stringify(editor.tiptap.getJSON()).match(/"type":"table"/g)!.length).toBe(1)
+    })
+
+    it('puts a table in a cell when the pointer lets go there (a table inside a table)', async () => {
+      toolbar = createToolbar({ element: host, editor })
+      editor.tiptap.commands.setTextSelection(2)
+      insertFromForm()
+      await tick()
+      const grid = gridOf(openMenu('Table'))
+      pointer(grid, 'pointerdown', 2, 2)
+      pointer(grid, 'pointerup', 2, 2)
+      await tick()
+      expect((JSON.stringify(editor.tiptap.getJSON()).match(/"type":"table"/g) ?? []).length).toBe(2)
+    })
   })
 
   it('merges and splits cells: merge needs two or more selected cells, split only works on a merged cell', async () => {
     toolbar = createToolbar({ element: host, editor })
     editor.tiptap.commands.setTextSelection(2)
-    click(menuItem(openMenu('Table'), 'Insert table (3 × 3)'))
+    insertFromForm()
     await tick()
     const cellPositions = (): number[] => {
       const out: number[] = []

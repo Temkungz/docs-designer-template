@@ -1,6 +1,6 @@
 # Demos
 
-_Last edited: 2026-12-11 21:51 (Asia/Bangkok)_
+_Last edited: 2026-12-18 12:05 (Asia/Bangkok)_
 
 There are 4 demo folders (5 pages) and one hosted copy of the main page. Each one has a different job, so you do not need to read all of them:
 

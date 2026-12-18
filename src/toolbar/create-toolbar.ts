@@ -1,5 +1,5 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
-import { canInsertTable, insertTable, normalizeTableMaxDepth, normalizeTableSize, normalizeTextAlign, type TextAlignment } from '../core/index.js'
+import { canInsertTable, FONT_SIZE_MAX_PT, FONT_SIZE_MIN_PT, insertTable, normalizeTableMaxDepth, normalizeTableSize, normalizeTextAlign, TABLE_SIZE_LIMITS, type TextAlignment } from '../core/index.js'
 import { CUSTOM_PAGE_MAX_MM, CUSTOM_PAGE_MIN_MM, PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, pageSizeMm, shortcutLabel, type PageMarginsMm } from '../spec/index.js'
 import { DEFAULT_FONTS, findFontByFamily, loadGoogleFonts, type FontOption } from './fonts.js'
 import { fitIconMarkup, iconSvg, type IconName } from './icons.js'
@@ -7,6 +7,7 @@ import { toolbarCss } from './css.js'
 import {
   DEFAULT_FONT_SIZES,
   DEFAULT_FONT_SIZE_PT,
+  DEFAULT_FONT_SIZE_RANGE,
   DEFAULT_LABELS,
   DEFAULT_LINE_SPACINGS,
   DEFAULT_MARGIN_PRESETS,
@@ -16,6 +17,8 @@ import {
   type CustomToolbarItem,
   type MarginPreset,
   type PageSizeOption,
+  type TableMaxSize,
+  type TablePickerOptions,
   type Toolbar,
   type ToolbarEntry,
   type ToolbarMode,
@@ -51,13 +54,149 @@ type Entry =
   | { kind: 'heading'; label: string }
   | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string; disabled?: boolean; swatch?: string; toggle?: boolean }
   /** A menu entry that, when chosen, fills the panel with fields of its own (`fill`) instead of closing it. */
-  | { kind: 'form'; label: string; checked: boolean; fill: (panel: HTMLElement) => void }
+  | { kind: 'form'; label: string; checked: boolean; disabled?: boolean; fill: (panel: HTMLElement, close: () => void) => void }
+  /** The grid of the table menu: `choose` gets the rows and columns of the cells the pointer let go on. */
+  | ({ kind: 'picker' } & PickerSpec)
 
 interface Dropdown {
   root: HTMLElement
   trigger: HTMLButtonElement
   close(): void
   destroy(): void
+}
+
+/** What the size grid needs: the cells it shows first, how far it may grow, its texts and what happens when a size is chosen. */
+interface PickerSpec {
+  rows: number
+  cols: number
+  maxRows: number
+  maxCols: number
+  disabled: boolean
+  /** The accessible name of the grid, and the line over it while no cell is chosen. */
+  hint: string
+  /** The line over the grid while cells are chosen; `{rows}` and `{cols}` are replaced. */
+  sizeLabel: string
+  choose: (rows: number, cols: number) => void
+}
+
+/**
+ * The grid of the table menu (a Word-like size chooser). The cell under the pointer is worked out from the pointer's position and not
+ * from the event's target: a touch is captured by the element it began on, so the target never changes while a finger drags. The grid
+ * grows by a row or column when the pointer is on its last one, up to the maximum; letting go more than one cell outside it cancels.
+ * Keyboard: the arrow keys choose, Enter or Space inserts. `pick` runs after the size is chosen (the menu closes there).
+ */
+function createTablePicker(doc: Document, spec: PickerSpec, pick: (rows: number, cols: number) => void): HTMLElement {
+  let rows = spec.rows
+  let cols = spec.cols
+  let selRows = 0
+  let selCols = 0
+  let dragging = false
+  const box = doc.createElement('div')
+  box.className = 'ddt-tb-picker'
+  const readout = doc.createElement('div')
+  readout.className = 'ddt-tb-picker-label'
+  readout.setAttribute('aria-live', 'polite')
+  const grid = doc.createElement('div')
+  grid.className = 'ddt-tb-picker-grid'
+  grid.setAttribute('role', 'group')
+  grid.setAttribute('aria-label', spec.hint)
+  grid.dataset.maxCols = String(spec.maxCols)
+  box.append(readout, grid)
+  const clamp = (value: number, max: number): number => Math.min(max, Math.max(1, value))
+
+  const paint = (): void => {
+    readout.textContent = selRows > 0 ? spec.sizeLabel.replace('{rows}', String(selRows)).replace('{cols}', String(selCols)) : spec.hint
+    const cells = grid.children
+    for (let i = 0; i < cells.length; i++) cells[i]?.classList.toggle('ddt-tb-picker-on', Math.floor(i / cols) < selRows && i % cols < selCols)
+  }
+  const build = (): void => {
+    grid.textContent = ''
+    grid.style.setProperty('--ddt-tb-picker-cols', String(cols))
+    for (let i = 0; i < rows * cols; i++) {
+      const cell = doc.createElement('span')
+      cell.className = 'ddt-tb-picker-cell'
+      grid.appendChild(cell)
+    }
+    paint()
+  }
+  build()
+
+  if (spec.disabled) {
+    box.classList.add('ddt-tb-picker-off')
+    grid.setAttribute('aria-disabled', 'true')
+    return box
+  }
+  grid.tabIndex = 0
+
+  /** Chooses the cells from (1, 1) to this one; the grid grows by one row or column while the choice is on its last one. */
+  const select = (row: number, col: number): void => {
+    const grown = (row >= rows && rows < spec.maxRows) || (col >= cols && cols < spec.maxCols)
+    selRows = row === 0 ? 0 : clamp(row, spec.maxRows)
+    selCols = col === 0 ? 0 : clamp(col, spec.maxCols)
+    if (grown) {
+      rows = Math.min(spec.maxRows, Math.max(rows, selRows + 1))
+      cols = Math.min(spec.maxCols, Math.max(cols, selCols + 1))
+      build()
+    } else paint()
+  }
+  /** The cell under the pointer as [row, col] (1-based), null when it is more than one cell outside the grid. */
+  const cellAt = (event: MouseEvent): [number, number] | null => {
+    const rect = grid.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    const w = rect.width / cols
+    const h = rect.height / rows
+    const dx = event.clientX - rect.left
+    const dy = event.clientY - rect.top
+    if (dx < -w || dy < -h || dx > rect.width + w || dy > rect.height + h) return null
+    return [clamp(Math.floor(dy / h) + 1, rows), clamp(Math.floor(dx / w) + 1, cols)]
+  }
+  const move = (event: MouseEvent): void => {
+    const at = cellAt(event)
+    if (at) select(at[0], at[1])
+    else if (dragging) select(0, 0)
+  }
+
+  // Pressing on a grid must not take the focus (and the caret) from the editor, as for the buttons of the bar.
+  grid.addEventListener('mousedown', (event) => event.preventDefault())
+  grid.addEventListener('pointermove', move)
+  grid.addEventListener('pointerleave', () => {
+    if (!dragging) select(0, 0)
+  })
+  grid.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return
+    dragging = true
+    try {
+      grid.setPointerCapture(event.pointerId)
+    } catch {
+      // no capture (the pointer is gone): the move events of the grid are enough
+    }
+    move(event)
+  })
+  grid.addEventListener('pointerup', (event) => {
+    if (!dragging) return
+    dragging = false
+    const at = cellAt(event)
+    if (!at) return select(0, 0)
+    select(at[0], at[1])
+    pick(selRows, selCols)
+  })
+  grid.addEventListener('pointercancel', () => {
+    dragging = false
+    select(0, 0)
+  })
+  grid.addEventListener('keydown', (event) => {
+    const step: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }
+    const delta = step[event.key]
+    if (delta) {
+      event.preventDefault()
+      select(Math.max(1, selRows + delta[0]), Math.max(1, selCols + delta[1]))
+    } else if ((event.key === 'Enter' || event.key === ' ') && selRows > 0) {
+      event.preventDefault()
+      pick(selRows, selCols)
+    }
+  })
+  grid.addEventListener('blur', () => select(0, 0))
+  return box
 }
 
 function createDropdown(
@@ -90,6 +229,8 @@ function createDropdown(
       return
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    // The size grid of the table menu uses the arrow keys itself.
+    if ((event.target as Element).closest?.('.ddt-tb-picker')) return
     const items = [...panel.querySelectorAll<HTMLButtonElement>('.ddt-tb-item:not(:disabled)')]
     if (items.length === 0) return
     event.preventDefault()
@@ -101,7 +242,19 @@ function createDropdown(
 
   function render(): void {
     panel.textContent = ''
-    for (const entry of entries()) {
+    const list = entries()
+    // A menu with a size grid is taller than the usual 320 px and must not scroll (the pointer drags over the grid).
+    panel.classList.toggle('ddt-tb-panel-tall', list.some((entry) => entry.kind === 'picker'))
+    for (const entry of list) {
+      if (entry.kind === 'picker') {
+        panel.appendChild(
+          createTablePicker(doc, entry, (rows, cols) => {
+            close()
+            entry.choose(rows, cols)
+          }),
+        )
+        continue
+      }
       if (entry.kind === 'heading') {
         const heading = doc.createElement('div')
         heading.className = 'ddt-tb-heading'
@@ -121,9 +274,11 @@ function createDropdown(
         const formText = doc.createElement('span')
         formText.textContent = entry.label
         item.append(formTick, formText)
+        if (entry.disabled) item.disabled = true
         item.addEventListener('click', () => {
           panel.textContent = ''
-          entry.fill(panel)
+          entry.fill(panel, close)
+          keepInWindow()
           panel.querySelector<HTMLElement>('input')?.focus()
         })
         panel.appendChild(item)
@@ -154,15 +309,28 @@ function createDropdown(
     }
   }
 
+  /**
+   * A menu of a button near the right edge of the window moves left so that all of it can be seen. A size grid grows to the right while it
+   * is used, so the room it may need at its largest is kept free from the start (the menu must not move under the pointer later).
+   * Called when the menu opens and again when a form has replaced its content (the form can be wider than the menu was).
+   */
+  function keepInWindow(): void {
+    panel.style.left = ''
+    const rect = panel.getBoundingClientRect()
+    const grid = panel.querySelector<HTMLElement>('.ddt-tb-picker-grid')
+    const gridRect = grid?.getBoundingClientRect()
+    const cols = Number(grid?.style.getPropertyValue('--ddt-tb-picker-cols')) || 0
+    const growth = gridRect && cols > 0 ? Math.max(0, Number(grid?.dataset.maxCols) - cols) * (gridRect.width / cols) : 0
+    const right = rect.right + (Number.isFinite(growth) ? growth : 0)
+    const room = doc.documentElement.clientWidth - 4
+    if (room > 0 && right > room) panel.style.left = `${Math.max(room - right, 4 - rect.left)}px`
+  }
+
   function open(): void {
     if (isOpen || trigger.disabled) return
     render()
-    panel.style.left = ''
     panel.hidden = false
-    // A menu of a button near the right edge of the window moves left so that all of it can be seen.
-    const rect = panel.getBoundingClientRect()
-    const room = doc.documentElement.clientWidth - 4
-    if (room > 0 && rect.right > room) panel.style.left = `${Math.max(room - rect.right, 4 - rect.left)}px`
+    keepInWindow()
     isOpen = true
     trigger.setAttribute('aria-expanded', 'true')
     doc.addEventListener('pointerdown', onOutside, true)
@@ -320,6 +488,86 @@ const TABLE_ACTIONS = [
   { value: 'deleteTable', run: (c: ChainedCommands) => c.deleteTable() },
 ] as const
 
+/** The grid of the table menu: 8 x 8 cells, which does not grow (the form "Insert table..." is for bigger tables). `false` = no grid. */
+const TABLE_PICKER_DEFAULTS = { rows: 8, cols: 8, maxRows: 8, maxCols: 8 } as const
+
+/** The range of a typed font size: the option, or 1 to 72, always inside the limits of the document (1 to 400) and with max >= min. */
+function normalizeFontSizeRange(option: { min?: number; max?: number } | undefined): { min: number; max: number } {
+  const size = (value: unknown, fallback: number): number =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.min(FONT_SIZE_MAX_PT, Math.max(FONT_SIZE_MIN_PT, value)) : fallback
+  const min = size(option?.min, DEFAULT_FONT_SIZE_RANGE.min)
+  return { min, max: Math.max(min, size(option?.max, DEFAULT_FONT_SIZE_RANGE.max)) }
+}
+
+/** The most rows and columns that the form "Insert table..." accepts, unless the option `tableMaxSize` says otherwise. */
+const TABLE_MAX_SIZE_DEFAULTS = { rows: 20, cols: 20 } as const
+
+function normalizeTableMaxSize(option: TableMaxSize | undefined): { rows: number; cols: number } {
+  const whole = (value: unknown, fallback: number, max: number): number =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(1, Math.round(value))) : fallback
+  return { rows: whole(option?.rows, TABLE_MAX_SIZE_DEFAULTS.rows, TABLE_SIZE_LIMITS.rows), cols: whole(option?.cols, TABLE_MAX_SIZE_DEFAULTS.cols, TABLE_SIZE_LIMITS.cols) }
+}
+
+/**
+ * The fields of "Insert table...": rows and columns (cut to `max` when the table is made, not while typing, so half a typed number never
+ * makes a table), the button, Enter in a field. `onInsert` gets the whole numbers.
+ */
+function fillTableForm(doc: Document, panel: HTMLElement, start: { rows: number; cols: number }, max: { rows: number; cols: number }, captions: { rows: string; cols: string; insert: string }, onInsert: (rows: number, cols: number) => void): void {
+  const form = doc.createElement('div')
+  form.className = 'ddt-tb-form'
+  const field = (caption: string, value: number, limit: number): HTMLInputElement => {
+    const row = doc.createElement('label')
+    row.className = 'ddt-tb-field'
+    const text = doc.createElement('span')
+    text.textContent = caption
+    const input = doc.createElement('input')
+    input.type = 'number'
+    input.min = '1'
+    input.max = String(limit)
+    input.step = '1'
+    input.value = String(value)
+    row.append(text, input)
+    form.appendChild(row)
+    return input
+  }
+  const rows = field(captions.rows.replace('{max}', String(max.rows)), Math.min(start.rows, max.rows), max.rows)
+  const cols = field(captions.cols.replace('{max}', String(max.cols)), Math.min(start.cols, max.cols), max.cols)
+  const submit = (): void => {
+    const r = Number(rows.value)
+    const c = Number(cols.value)
+    if (rows.value === '' || cols.value === '' || !Number.isFinite(r) || !Number.isFinite(c)) return
+    onInsert(Math.min(max.rows, Math.max(1, Math.round(r))), Math.min(max.cols, Math.max(1, Math.round(c))))
+  }
+  for (const input of [rows, cols]) {
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return
+      event.preventDefault()
+      submit()
+    })
+  }
+  const button = doc.createElement('button')
+  button.type = 'button'
+  button.className = 'ddt-tb-submit'
+  button.textContent = captions.insert
+  button.addEventListener('click', submit)
+  form.appendChild(button)
+  panel.appendChild(form)
+}
+
+function normalizeTablePicker(option: TablePickerOptions | false | undefined): Omit<PickerSpec, 'disabled' | 'hint' | 'sizeLabel' | 'choose'> | null {
+  if (option === false) return null
+  const whole = (value: unknown, fallback: number, max: number): number =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(1, Math.round(value))) : Math.min(fallback, max)
+  const rows = whole(option?.rows, TABLE_PICKER_DEFAULTS.rows, TABLE_SIZE_LIMITS.rows)
+  const cols = whole(option?.cols, TABLE_PICKER_DEFAULTS.cols, TABLE_SIZE_LIMITS.cols)
+  return {
+    rows,
+    cols,
+    maxRows: Math.max(rows, whole(option?.maxRows, TABLE_PICKER_DEFAULTS.maxRows, TABLE_SIZE_LIMITS.rows)),
+    maxCols: Math.max(cols, whole(option?.maxCols, TABLE_PICKER_DEFAULTS.maxCols, TABLE_SIZE_LIMITS.cols)),
+  }
+}
+
 const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const
 
 const ALIGNMENTS = {
@@ -341,11 +589,14 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   const fonts: readonly FontOption[] = options.fonts ?? DEFAULT_FONTS
   const fontSizes = options.fontSizes ?? DEFAULT_FONT_SIZES
   const defaultFontSize = options.defaultFontSize ?? DEFAULT_FONT_SIZE_PT
+  const fontSizeRange = normalizeFontSizeRange(options.fontSizeRange)
   const lineSpacings = options.lineSpacings ?? DEFAULT_LINE_SPACINGS
   const marginPresets = options.marginPresets ?? DEFAULT_MARGIN_PRESETS
   const pageSizes = options.pageSizes ?? DEFAULT_PAGE_SIZES
   const tableSize = normalizeTableSize(options.tableSize)
   const tableMaxDepth = normalizeTableMaxDepth(options.tableMaxDepth)
+  const tablePicker = normalizeTablePicker(options.tablePicker)
+  const tableMaxSize = normalizeTableMaxSize(options.tableMaxSize)
   const colors = options.colors ?? DEFAULT_TEXT_COLORS
   const items: readonly ToolbarEntry[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
   const tiptap = (): Editor => editor.tiptap
@@ -622,15 +873,36 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
           () => {
             const t = tiptap()
             const insertLabel = labels.insertTable.replace('{rows}', String(tableSize.rows)).replace('{cols}', String(tableSize.cols))
-            const out: Entry[] = [{ kind: 'item', value: 'insert', label: insertLabel, checked: false, disabled: !canInsertTable(t, tableMaxDepth) }]
+            const canInsert = canInsertTable(t, tableMaxDepth)
+            const out: Entry[] = []
+            if (tablePicker) {
+              out.push({
+                kind: 'picker',
+                ...tablePicker,
+                disabled: !canInsert,
+                hint: labels.tablePicker,
+                sizeLabel: labels.tablePickerSize,
+                choose: (rows, cols) => insertTable(tiptap(), { ...tableSize, rows, cols }),
+              })
+            }
+            out.push({
+              kind: 'form',
+              label: insertLabel,
+              checked: false,
+              disabled: !canInsert,
+              fill: (panel, close) =>
+                fillTableForm(doc, panel, tableSize, tableMaxSize, { rows: labels.tableRows, cols: labels.tableColumns, insert: labels.tableInsert }, (rows, cols) => {
+                  close()
+                  insertTable(tiptap(), { ...tableSize, rows, cols })
+                }),
+            })
             for (const action of TABLE_ACTIONS) {
               out.push({ kind: 'item', value: action.value, label: labels[action.value], checked: false, disabled: !action.run(t.can().chain().focus()).run() })
             }
             return out
           },
           (value) => {
-            if (value === 'insert') insertTable(tiptap(), tableSize)
-            else TABLE_ACTIONS.find((action) => action.value === value)?.run(tiptap().chain().focus()).run()
+            TABLE_ACTIONS.find((action) => action.value === value)?.run(tiptap().chain().focus()).run()
           },
           true,
         )
@@ -707,14 +979,19 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         return
       }
       case 'fontSize': {
-        // No icon: the size at the caret (in pt) is the whole button, so the control is also a read-out.
+        // A box with the size at the caret (in pt) that can be typed into, and a button that opens the list of sizes.
         const button = makeButton(null, labels.fontSize)
-        const sizeText = doc.createElement('span')
-        sizeText.className = 'ddt-tb-size'
-        button.appendChild(sizeText)
+        const input = doc.createElement('input')
+        input.type = 'text'
+        input.className = 'ddt-tb-size'
+        input.setAttribute('inputmode', 'decimal')
+        input.setAttribute('autocomplete', 'off')
+        input.spellcheck = false
+        input.setAttribute('aria-label', labels.fontSize)
+        input.title = labels.fontSize
         /** The sizes of the selected text (text without a size counts as the default size). */
         const sizesNow = (): Set<number> => selectionFontSizes(tiptap(), defaultFontSize)
-        addDropdownButton(
+        const dropdown = addDropdownButton(
           button,
           labels.fontSize,
           () => {
@@ -725,19 +1002,92 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
             for (const pt of fontSizes) out.push({ kind: 'item', value: String(pt), label: `${pt} pt`, checked: only === pt })
             return out
           },
-          (value) => {
-            const chain = tiptap().chain().focus()
-            // The default size is the document's own size: choosing it removes the mark instead of storing it.
-            if (Number(value) === defaultFontSize) chain.unsetFontSize().run()
-            else chain.setFontSize(Number(value)).run()
-          },
+          (value) => setSize(Number(value), true),
           true,
         )
+        dropdown.root.classList.add('ddt-tb-sizebox')
+        dropdown.root.insertBefore(input, button)
+
+        /** Applies a size to the selection. The default size is the document's own size: choosing it removes the mark instead of storing it. */
+        function setSize(pt: number, refocus: boolean): void {
+          const chain = refocus ? tiptap().chain().focus() : tiptap().chain()
+          if (pt === defaultFontSize) chain.unsetFontSize().run()
+          else chain.setFontSize(pt).run()
+        }
+        /** What the box shows, so that leaving it without a change does nothing. */
+        let shown = ''
+        let committing = false
+        const show = (): void => {
+          const sizes = sizesNow()
+          shown = sizes.size === 1 ? String([...sizes][0]!) : sizes.size === 0 ? String(defaultFontSize) : ''
+          input.value = shown
+          input.placeholder = sizes.size > 1 ? '\u2013' : ''
+          input.title = sizes.size > 1 ? `${labels.fontSize} (${labels.mixedSizes})` : labels.fontSize
+          dropdown.root.classList.toggle('ddt-tb-size-mixed', sizes.size > 1)
+        }
+        /** Reads a typed size ("12", "10,5", "12 pt"), cut to the range; null when it is not a size. */
+        const typedSize = (typed: string): number | null => {
+          const text = typed.trim().replace(',', '.').replace(/\s*pt$/i, '')
+          if (text === '' || !/^\d*\.?\d+$/.test(text)) return null
+          const value = Number(text)
+          if (!Number.isFinite(value) || value <= 0) return null
+          return Math.round(Math.min(fontSizeRange.max, Math.max(fontSizeRange.min, value)) * 100) / 100
+        }
+        /** Applies what was typed (`original` is what the box showed before): the size when it is one, else the real size is shown again. */
+        const commit = (typed: string, original: string, refocus: boolean): void => {
+          if (committing) return
+          if (typed.trim() === original) {
+            if (refocus) tiptap().commands.focus()
+            return
+          }
+          const pt = typedSize(typed)
+          committing = true
+          try {
+            if (pt !== null) setSize(pt, refocus)
+            else if (refocus) tiptap().commands.focus()
+          } finally {
+            committing = false
+          }
+          show()
+        }
+        let justFocused = false
+        input.addEventListener('focus', () => {
+          justFocused = true
+          input.select()
+        })
+        // The click that gives the box the focus must not undo the selection of its text.
+        input.addEventListener('mouseup', (event) => {
+          if (!justFocused) return
+          justFocused = false
+          event.preventDefault()
+        })
+        input.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            commit(input.value, shown, true)
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            show()
+            tiptap().commands.focus()
+          } else if (event.key === 'ArrowDown' && button.getAttribute('aria-expanded') !== 'true') {
+            event.preventDefault()
+            button.click()
+          }
+        })
+        // Leaving the box applies a typed size. It waits a moment: the click that leaves the box may be a button that is still working on
+        // the editor (WebKit moves the focus inside that command), and two changes of the document must not run inside each other.
+        input.addEventListener('blur', () => {
+          if (committing) return
+          const [typed, original] = [input.value, shown]
+          setTimeout(() => {
+            if (input.isConnected && !input.matches(':focus')) commit(typed, original, false)
+          }, 0)
+        })
         controls.push({
-          update: () => {
-            const sizes = sizesNow()
-            sizeText.textContent = sizes.size > 1 ? labels.mixedSizes : String(sizes.size === 1 ? [...sizes][0]! : defaultFontSize)
-            button.classList.toggle('ddt-tb-size-mixed', sizes.size > 1)
+          update: (_t, _editable, available) => {
+            input.disabled = !available
+            // While the box is being typed in, the editor's changes must not overwrite what is typed.
+            if (!input.matches(':focus')) show()
           },
         })
         return

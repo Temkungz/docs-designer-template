@@ -596,8 +596,11 @@ const el = document.querySelector('docs-designer-template')
 el.toolbarOptions = {
   items: ['bold', 'italic', 'separator', 'alignLeft', 'alignCenter', 'alignRight', 'separator', 'undo', 'redo'], // pick and order the buttons
   fonts: [...DocsDesignerTemplate.DEFAULT_FONTS, { label: 'My Font', family: '"My Font", sans-serif', source: 'custom', group: 'Brand' }],
-  fontSizes: [10, 12, 14, 18, 24],
-  tableSize: { rows: 8, cols: 8, headerRow: true }, // the size of the table that "Insert table" makes (default 3 x 3 with a header row)
+  fontSizes: [10, 12, 14, 18, 24], // the list of the font size menu (default 5 to 72)
+  fontSizeRange: { min: 1, max: 72 }, // the range of a size typed into the font size box (kept inside 1 to 400)
+  tableSize: { rows: 3, cols: 3, headerRow: true }, // what the fields of "Insert table..." show first, and the header row (default 3 x 3 with a header row)
+  tableMaxSize: { rows: 20, cols: 20 }, // the most that "Insert table..." makes (default 20 x 20; rows up to 100, columns up to 20)
+  tablePicker: { rows: 8, cols: 8, maxRows: 8, maxCols: 8 }, // the size grid of the table menu (default 8 x 8, fixed; a larger maxRows / maxCols lets it grow; false = no grid)
   tableMaxDepth: 2, // how many tables may stand in each other (2 = a table in a cell of a table; 1 = none; Infinity = no limit)
   colors: [{ label: 'Brand', value: '#123456' }], // the text color menu (default: seven colors, plus "Default" which removes the color)
   labels: { bold: 'Bold' }, // every tooltip and menu text can be translated
@@ -605,7 +608,7 @@ el.toolbarOptions = {
 }
 ```
 
-With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `colors`, `lineSpacings`, `marginPresets`, `pageSizes`, `defaultFontSize`, `tableSize`, `tableMaxDepth`, custom
+With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `colors`, `lineSpacings`, `marginPresets`, `pageSizes`, `defaultFontSize`, `fontSizeRange`, `tableSize`, `tableMaxSize`, `tablePicker`, `tableMaxDepth`, custom
 buttons through `CustomToolbarItem`, and `webFonts`). In React: `<DocsDesigner toolbar={{ items: [...] }} />` or `toolbar` for the default one, and `onModeChange` for the view / edit switch.
 Without the standalone file you can also build it yourself: `createToolbar({ element, editor, ...options })`. In TypeScript, `el.toolbarOptions` is typed as these options, so a misspelled key is a compile error.
 
@@ -634,7 +637,13 @@ element.rulerOptions = {                       // React: <DocsDesigner ruler rul
 
 **Margin handle colours.** The margin handles are thin lines (2px) in grey. Change them with CSS on the ruler or any parent: `--ddt-ruler-handle` (colour), `--ddt-ruler-handle-active` (while hovered or dragged) and `--ddt-ruler-handle-width` (thickness). For example `--ddt-ruler-handle: #3b82f6; --ddt-ruler-handle-width: 4px;` gives a thicker blue handle.
 
+**Table size grid.** The table menu starts with a grid (since 0.20.0): move over it, click, and a table of that many rows and columns is inserted (on a touch screen press, drag and let go). Since 0.21.0 it is a fixed 8 x 8 grid, as in Word; `tablePicker: { rows, cols, maxRows, maxCols }` changes the cells shown and lets it grow by a row or column at its edge up to `maxRows` x `maxCols` (rows up to 100, columns up to 20), and `tablePicker: false` removes it. For a bigger table the entry under the grid, **Insert table...**, opens two fields in the menu, rows and columns, and a button Insert; they first show `tableSize` (3 x 3) and cut a larger number to `tableMaxSize` (default 20 x 20; rows can be allowed up to 100, columns up to 20, which is the most `insertTable` makes). Their texts are `labels.insertTable` (the entry; `{rows}` and `{cols}` are replaced if you use them), `labels.tableRows` and `labels.tableColumns` (`{max}` is replaced) and `labels.tableInsert`. Texts: `labels.tablePicker` (name of the grid, and the line over it while nothing is chosen) and `labels.tablePickerSize` (`{rows} × {cols}`). Change the look with CSS on the toolbar or any parent: `--ddt-tb-picker-cell` (cell width and height, default 18px), `--ddt-tb-picker-line` (lines between cells) and `--ddt-tb-picker-fill` (chosen cells), for example `--ddt-tb-picker-fill: rgba(255, 140, 0, .35);`. The header row of the new table follows `tableSize.headerRow`.
+
+**Font size.** The font size control (since 0.21.0) is a box with the size at the caret and an arrow button. Click the box, type a size (`12`, `10.5`, `10,5` or `12 pt`) and press Enter or leave the box; Escape puts the old size back. A size outside `fontSizeRange` (default 1 to 72, always inside 1 to 400) is cut to it, something that is not a size is ignored, and typing the default size (`defaultFontSize`, 16) removes the size. The arrow opens the list `fontSizes` (default 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72). A document can still hold any size from 1 to 400 pt that code or JSON sets (`fontSizeRange` is only for what is typed). The box has the class `ddt-tb-size`; its width and look follow the toolbar variables.
+
 **Selected table cells.** Cells selected by dragging across them, by Shift+click or with Shift+arrow keys are shaded with the browser's own selection colour at 30 % opacity (not printed); the shade lies under the text and the lines of the table stay drawn (since 0.19.1; before, the lines between selected cells vanished in Chromium). Change the colour with CSS on the editor or any parent: `--ddt-cell-selection`, for example `--ddt-cell-selection: rgba(255, 200, 0, .35);`. Merge cells in the table menu needs two or more selected cells.
+
+**Table width.** A table is as wide as the paper area or the cell that holds it, and its columns share the width equally, as in Word (since 0.20.1; before, a table asked for at least 25px for each column, so a nested table of 13 or more columns ran out of a cell of about 320px). A floor can be put back with CSS on the editor or any parent: `--ddt-table-min-width: 500px;` (default `0`). Column widths that come with the JSON (`colwidth` on cells) are kept as they are.
 
 **Heading sizes.** H1 to H6 are 1.6, 1.35, 1.15, 1.1, 1.05 and 1 times the body size. Change any of them with CSS on the editor or any parent: `--ddt-h1-size` ... `--ddt-h6-size`, for example `--ddt-h4-size: 1.2em;`.
 

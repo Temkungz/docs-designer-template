@@ -46,6 +46,8 @@ const btn = (label) => `button[aria-label="${label}"]`
 const pick = async (trigger, item) => {
   await page.click(btn(trigger))
   await page.click(`.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("${item}")`)
+  // "Insert table..." opens its fields: the button inserts the 3 x 3 table they show
+  if (item === 'Insert table') await page.click('.ddt-tb-panel:not([hidden]) .ddt-tb-submit')
   await settle()
 }
 
@@ -191,6 +193,33 @@ await check('the table menu inserts a table and edits the one in the sample', as
   const r = await rows()
   await pick('Table', 'Add row below')
   assert.equal(await rows(), r + 1)
+  await pick('Table', 'Delete table')
+  assert.equal(await tables(), before)
+})
+
+await check('the table menu has a size grid: the mouse lights the cells, a click inserts a table of that size, and "Insert table" below it stays', async () => {
+  const tables = async () => (json(await value()).match(/"type":"table"/g) ?? []).length
+  const rows = async () => (json(await value()).match(/"type":"tableRow"/g) ?? []).length
+  const before = await tables()
+  const rowsBefore = await rows()
+  await page.click('.ProseMirror > p:last-of-type')
+  await page.click(btn('Table'))
+  await page.waitForSelector('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-grid')
+  const cell = await page.evaluate(() => {
+    const grid = document.querySelector('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-grid')
+    const cols = Number(grid.style.getPropertyValue('--ddt-tb-picker-cols'))
+    const r = grid.children[1 * cols + 3].getBoundingClientRect() // row 2, column 4
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  })
+  await page.mouse.move(cell.x, cell.y)
+  assert.equal(await page.textContent('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-label'), '2 \u00d7 4')
+  assert.equal(await page.locator('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-on').count(), 8)
+  assert.ok(await page.isVisible('.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("Insert table")'))
+  await page.mouse.down()
+  await page.mouse.up()
+  assert.equal(await tables(), before + 1)
+  assert.equal(await rows(), rowsBefore + 2)
+  assert.equal(await page.locator('.ProseMirror table').last().locator('tr').first().locator('th, td').count(), 4)
   await pick('Table', 'Delete table')
   assert.equal(await tables(), before)
 })

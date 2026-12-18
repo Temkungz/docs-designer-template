@@ -11,6 +11,65 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.21.0 - 2026-12-18
+
+The table menu has a fixed 8 x 8 grid and an "Insert table..." form for bigger tables, and the font size is a box you can type in (minor, new options and changed defaults).
+
+### Changed
+
+- Table menu: the size grid is 8 x 8 and does not grow any more (it grew to 15 x 15 in 0.20.0; Word's grid is fixed too). `tablePicker` defaults are now `{ rows: 8, cols: 8, maxRows: 8, maxCols: 8 }`; a larger `maxRows` / `maxCols` still lets it grow, as before.
+- Table menu: the entry "Insert table (3 x 3)" is now "Insert table..." (`labels.insertTable`; `{rows}` and `{cols}` in a label of yours are still replaced). It opens two fields in the menu, rows and columns, first showing the size of the option `tableSize` (3 x 3), and a button Insert (Enter in a field does the same). A size above the limit is cut to it when the table is made; an empty field inserts nothing. The entry is greyed out where the grid is (depth limit, selected cells, view mode).
+- Font size: the control is a box with the size at the caret and an arrow button. Click the box, type a size (`12`, `10.5`, `10,5` and `12 pt` all work) and press Enter, or leave the box, to set it; typing the default size removes the size, as choosing it in the list does. Escape puts the old size back and returns to the text. Something that is not a size is ignored and the real size shows again; for several sizes the box is empty with a dash (the tooltip says "Mixed sizes"). ArrowDown in the box opens the list.
+- Font size list: `DEFAULT_FONT_SIZES` is 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72 (it was 10 to 36). It is the same list as `FONT_SIZE_PRESETS_PT` of the core, which now starts at 5.
+- Demo: the "Try it" lines for the table button and the new font size box.
+
+### Added
+
+- Toolbar option `tableMaxSize` (`{ rows, cols }`, default 20 x 20): the most that "Insert table..." makes. Rows can be raised to 100 and columns to 20 (`TABLE_SIZE_LIMITS`, the most that `insertTable` makes); the type `TableMaxSize` is exported.
+- Toolbar option `fontSizeRange` (`{ min, max }`, default 1 to 72, `DEFAULT_FONT_SIZE_RANGE`): the range of a size typed into the box, kept inside 1 to 400 (`FONT_SIZE_MIN_PT`, `FONT_SIZE_MAX_PT`). It does not limit the sizes a document has or that code sets (up to 400).
+- Labels `tableRows` (`Rows (1 - {max})`), `tableColumns` (`Columns (1 - {max})`) and `tableInsert` (`Insert`); there are 64 labels now.
+- CSS: styles for the form and for the font size box (`.ddt-tb-form`, `.ddt-tb-submit`, `.ddt-tb-sizebox`, `.ddt-tb-size`); the colours follow the existing toolbar variables.
+- Tests: 7 more unit tests (597 in all: the form, `tableMaxSize`, the labels, the size box: typed sizes, junk, Escape, leaving the box, range, disabled) and the old table tests moved to the form; new `tests/browser/qa/font-size-box.spec.mjs` (5 checks with a real keyboard and mouse: typing, Enter, Escape, leaving the box, the list, ArrowDown, range, read only; it caught a change of the document running inside another one in Safari, fixed before release); 3 new checks in `tests/browser/qa/table-create.spec.mjs` (the form by keyboard, the limits, Escape and the depth limit) and the grid checks for the fixed 8 x 8 and for the growth with `tablePicker`.
+- Docs: README, `docs/FEATURES.md`, `docs/USAGE.md`, `docs/ARCHITECTURE.md`, `demo/README.md`.
+
+## 0.20.1 - 2026-12-18
+
+A table with many columns no longer runs out of the cell it stands in (patch, bug fix).
+
+### Fixed
+
+- Table: a table inside a cell (made by the table menu or loaded) was as wide as its columns' minimum widths added up, and ran over the cell beside it or out of the page. Cause: Tiptap gives every column a 25px `min-width` and the table the sum as an inline `min-width` (20 columns = 500px), which beat the 100% width of the table; with a 2-column outer table (cells of about 320px) a nested table of 13 or more columns reached into the next cell, across pages too. Now every table takes the width it is given and its columns share it, like Word and Google Docs do (a nested table is as wide as the cell, not wider); also a top-level table on a narrow paper stays on the paper. Fixed in `src/core/styles.ts`.
+- Table menu: the size grid grows to the right while it is used, and when the Table button is near the right edge of the window the menu grew out of the window and the last columns could not be reached. The room for the largest grid is now kept when the menu opens (the menu moves left once, before the grid is used).
+
+### Added
+
+- CSS variable `--ddt-table-min-width` (default `0`), set on the editor or any parent: a length such as `500px` puts a floor under the width of every table again (the older behaviour for tables of many columns).
+
+### Changed
+
+- A table that carries its own column widths (`colwidth` in the JSON; the toolbar never sets them) keeps them: the widths are exact, so such a table can still be wider than its cell.
+- Tests: 3 new checks in `tests/browser/qa/table-create.spec.mjs` (20 columns in a cell of a 2-column and of a 4-column table and 15 columns from the size grid stay inside the cell and out of the next one; a 20 x 45 nested table over pages; `--ddt-table-min-width` brings the floor back). The first check fails on the code of 0.20.0.
+- Docs: README (Known limits), `docs/FEATURES.md`, `docs/USAGE.md` (CSS variable), `docs/ARCHITECTURE.md`, `demo/README.md`.
+
+## 0.20.0 - 2026-12-18
+
+The table menu has a Word-like grid for choosing the size of a table (minor, new feature).
+
+### Added
+
+- A grid at the top of the table menu: move the mouse over it and the cells from the top left corner to the cell under the pointer light up, with the size written above them (`3 × 5`); a click inserts a table of exactly that many rows and columns. On a touch screen press, drag and let go (the cell is worked out from the finger's position, not from the element it began on, so the drag works in Chromium and Safari); letting go more than one cell outside the grid cancels. The grid shows 8 rows x 10 columns at first and grows by a row or column while the pointer is on its last one, up to 15 x 15; it is 8 x 10 again at the next opening. It puts a table in a cell too (the same rules as "Insert table": one undo takes it back, a paragraph is left under it), and it is greyed out and does nothing where "Insert table" is (the depth limit, a group of selected cells, view mode). The header row of the new table follows `tableSize.headerRow`.
+- Keyboard: Shift+Tab from the first entry of the menu reaches the grid, its arrow keys choose the size (the first one chooses 1 x 1) and Enter or Space inserts it; the arrow keys of the menu do not move out of the grid. The entry "Insert table (3 × 3)" stays under the grid and is still the first thing a keyboard user lands on.
+- Toolbar option `tablePicker` (`{ rows, cols, maxRows, maxCols }`, default `8, 10, 15, 15`; `false` leaves the grid out and the menu is as in 0.19). Rows are cut to 1..100 and columns to 1..20 (`TABLE_SIZE_LIMITS`), a missing or invalid part keeps its default and a maximum below the first size is raised to it. Available as `toolbarOptions.tablePicker` of the web component and in the options of the React and Vue components. The type `TablePickerOptions` is exported.
+- Labels `labels.tablePicker` (the name of the grid and the line over it while no cell is chosen, default "Choose the size of the table") and `labels.tablePickerSize` (`{rows}` and `{cols}` are replaced, default `{rows} × {cols}`; rows first, as in `insertTable`).
+- CSS variables for the grid, set on the toolbar or any parent: `--ddt-tb-picker-cell` (width and height of a cell, default 18px, 22px on a touch screen), `--ddt-tb-picker-line` (the lines between the cells) and `--ddt-tb-picker-fill` (the chosen cells, default the accent colour at 30 %).
+
+### Changed
+
+- The table menu is no longer limited to 320 px in height (and scrolling) when it has the grid, so the pointer can drag over all of it.
+- The demo's "Try it" line about the table button describes the grid.
+- Tests: 9 new tests in `tests/unit/toolbar.test.ts`; 8 new checks in `tests/browser/qa/table-create.spec.mjs` (a real mouse hover, click, press-drag-release and release outside; growth to 15 x 15; a table in a cell; the keyboard; `tablePicker`, labels and CSS variables; the menu stays inside a 360 px window and does not scroll); one new check in `tests/browser/element-demo.spec.mjs` (the grid in the main demo); two in `tests/browser/mobile.spec.mjs` (a tap on a cell, and a finger drag sent through the DevTools protocol in Chromium).
+- Docs: README, `docs/FEATURES.md` (Tables), `docs/USAGE.md` (toolbar options and CSS variables), `docs/ARCHITECTURE.md`, `demo/README.md`.
+
 ## 0.19.1 - 2026-12-18
 
 The lines of a table no longer vanish while cells are selected (patch, bug fix).

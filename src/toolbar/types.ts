@@ -1,4 +1,4 @@
-import type { DocumentEditor, TableSize } from '../core/index.js'
+import { FONT_SIZE_PRESETS_PT, type DocumentEditor, type TableSize } from '../core/index.js'
 import { PAGE_MARGIN_PRESETS, type PageSize } from '../spec/index.js'
 import type { FontOption } from './fonts.js'
 import type { IconName } from './icons.js'
@@ -129,8 +129,18 @@ export interface ToolbarLabels {
   blockquote: string
   horizontalRule: string
   table: string
-  /** `{rows}` and `{cols}` are replaced by the size of the table that is inserted (option `tableSize`). */
+  /** The menu entry that opens the fields for the rows and columns of the table. `{rows}` and `{cols}` (if present) are replaced by the default size (option `tableSize`). */
   insertTable: string
+  /** Caption of the rows field of that form; `{max}` is replaced by the most rows (option `tableMaxSize`). */
+  tableRows: string
+  /** Caption of the columns field of that form; `{max}` is replaced by the most columns (option `tableMaxSize`). */
+  tableColumns: string
+  /** The button of that form that inserts the table. */
+  tableInsert: string
+  /** The name of the size grid at the top of the table menu, and the line over it while no cell is chosen (option `tablePicker`). */
+  tablePicker: string
+  /** The line over the size grid while cells are chosen: `{rows}` and `{cols}` are the numbers of the chosen cells. */
+  tablePickerSize: string
   addRowAfter: string
   addColumnAfter: string
   deleteRow: string
@@ -198,7 +208,12 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   blockquote: 'Block quote',
   horizontalRule: 'Horizontal line',
   table: 'Table',
-  insertTable: 'Insert table ({rows} \u00d7 {cols})',
+  insertTable: 'Insert table\u2026',
+  tableRows: 'Rows (1 \u2013 {max})',
+  tableColumns: 'Columns (1 \u2013 {max})',
+  tableInsert: 'Insert',
+  tablePicker: 'Choose the size of the table',
+  tablePickerSize: '{rows} \u00d7 {cols}',
   addRowAfter: 'Add row below',
   addColumnAfter: 'Add column to the right',
   deleteRow: 'Delete row',
@@ -294,7 +309,10 @@ export const DEFAULT_LINE_SPACINGS: readonly number[] = [1, 1.15, 1.5, 2]
 export const DEFAULT_FONT_SIZE_PT = 16
 
 /** The sizes (pt) of the font size menu. */
-export const DEFAULT_FONT_SIZES: readonly number[] = [10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36]
+export const DEFAULT_FONT_SIZES: readonly number[] = FONT_SIZE_PRESETS_PT
+
+/** The range (pt) of a size typed into the font size box: 1 to 72. A document can hold sizes up to 400 pt (`FONT_SIZE_MAX_PT`), set by code. */
+export const DEFAULT_FONT_SIZE_RANGE: Readonly<{ min: number; max: number }> = { min: 1, max: 72 }
 
 export interface ToolbarOptions {
   /** Container the toolbar renders into. Its previous children are left alone; the toolbar only adds its own node. */
@@ -320,18 +338,40 @@ export interface ToolbarOptions {
    * Icons you do not list keep the built-in drawing.
    */
   icons?: Partial<Record<IconName, string>>
-  /** Sizes in pt for the font size menu. Default: the presets of a word processor. */
+  /** Sizes in pt for the font size menu. Default: `DEFAULT_FONT_SIZES` (5 to 72, as in a word processor). */
   fontSizes?: readonly number[]
+  /**
+   * The range in pt of a size typed into the font size box: `{ min, max }`, default 1 to 72 (`DEFAULT_FONT_SIZE_RANGE`). A typed size
+   * outside it is cut to it. The range is kept inside 1 to 400 (`FONT_SIZE_MIN_PT`, `FONT_SIZE_MAX_PT`), the limits of the document.
+   * It does not limit sizes that the document already has or that code sets.
+   */
+  fontSizeRange?: { min?: number; max?: number }
   /** The size (pt) of text without a size of its own, shown as such in the control; picking it removes the size. Default 16. */
   defaultFontSize?: number
   /** Colours of the text colour menu. Default: `DEFAULT_TEXT_COLORS`. */
   colors?: readonly TextColorOption[]
   /**
-   * The size of the table that "Insert table" makes: `{ rows, cols, headerRow }`. Default 3 rows, 3 columns and a header row
-   * (`TABLE_DEFAULT_SIZE`). A missing or invalid part keeps its default; rows are cut to 1..100 and columns to 1..20.
-   * The label of the menu entry shows the size: `{rows}` and `{cols}` in `labels.insertTable` are replaced by the numbers.
+   * The size that the fields of "Insert table..." show first, and whether the new table has a header row: `{ rows, cols, headerRow }`.
+   * Default 3 rows, 3 columns and a header row (`TABLE_DEFAULT_SIZE`). A missing or invalid part keeps its default; rows are cut to 1..100
+   * and columns to 1..20. `{rows}` and `{cols}` in `labels.insertTable` (if you use them) are replaced by the numbers.
    */
   tableSize?: TableSize
+  /**
+   * The most rows and columns that "Insert table..." accepts: `{ rows, cols }`, default 20 x 20. Bigger numbers typed into its fields are
+   * cut to this. Rows can be set up to 100 (`TABLE_SIZE_LIMITS.rows`) and columns up to 20 (`TABLE_SIZE_LIMITS.cols`), which is the
+   * most that a table made by code can have as well. The grid has its own size (`tablePicker`).
+   */
+  tableMaxSize?: TableMaxSize
+  /**
+   * The grid at the top of the table menu: move over it (or press and drag, on a touch screen) to choose the rows and columns, then
+   * click (or let go) to insert a table of that size, as in Word. Its first `rows` x `cols` cells show at once (default 8 x 8) and
+   * the grid grows by a row or column while the pointer is on its last one, up to `maxRows` x `maxCols` (default 8 x 8: it does not
+   * grow; give a larger maximum to let it grow). Rows are cut to 1..100 and columns to 1..20, a missing or invalid part keeps its
+   * default, and a maximum below the first size is raised to it. The header row of the new table follows `tableSize.headerRow`. `false` leaves the grid out (the entry "Insert table" stays).
+   * Colours and size: CSS `--ddt-tb-picker-cell`, `--ddt-tb-picker-line`, `--ddt-tb-picker-fill`; texts: `labels.tablePicker` and
+   * `labels.tablePickerSize`.
+   */
+  tablePicker?: TablePickerOptions | false
   /**
    * How many tables may stand inside each other where the caret is: 1 = no table inside a table, 2 (default) = a table
    * inside a cell of a table, `Infinity` = no limit. Pages are cut inside a table that stands in a cell of another one, but not
@@ -355,6 +395,26 @@ export interface ToolbarOptions {
   webFonts?: boolean
   /** Set false if you load `toolbarCss` yourself. Default true. */
   injectStyles?: boolean
+}
+
+/** The size of the grid of the table menu (option `tablePicker`). */
+export interface TablePickerOptions {
+  /** Rows shown at first. Default 8. */
+  rows?: number
+  /** Columns shown at first. Default 8. */
+  cols?: number
+  /** The most rows the grid can grow to. Default 8 (no growth). */
+  maxRows?: number
+  /** The most columns the grid can grow to. Default 8 (no growth). */
+  maxCols?: number
+}
+
+/** The most rows and columns that the form "Insert table..." accepts (option `tableMaxSize`). */
+export interface TableMaxSize {
+  /** Default 20, at most 100. */
+  rows?: number
+  /** Default 20, at most 20. */
+  cols?: number
 }
 
 export interface Toolbar {

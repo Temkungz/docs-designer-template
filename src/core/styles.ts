@@ -31,6 +31,11 @@ export const BASE_CSS = `
 .ddt-host .ProseMirror h6{font-size:var(--ddt-h6-size,1em);font-weight:700}
 .ddt-host .ProseMirror ul,.ddt-host .ProseMirror ol{margin:0;padding-left:1.6em}
 .ddt-host .ProseMirror table{border-collapse:collapse;width:100%;table-layout:fixed}
+/* Tiptap gives every column a 25px min-width and every table the sum of them as an inline min-width, so a table of many columns
+   inside a narrow cell was wider than the cell and ran over the cell beside it. Like Word, a table now shrinks to the width it is given
+   (the page, or the cell it stands in); set --ddt-table-min-width to a length (for example 500px) to keep a floor under the whole table. */
+.ddt-host .ProseMirror table{min-width:var(--ddt-table-min-width,0)!important;max-width:100%}
+.ddt-host .ProseMirror col{min-width:0!important}
 .ddt-host .ProseMirror td,.ddt-host .ProseMirror th{border:1px solid #444;padding:2px 6px;vertical-align:top}
 .ddt-host .ProseMirror th{font-weight:700;background:#f3f4f6}
 /* Selected cells are tinted with the cell's own background image, layered over its background colour. The cell must not be positioned

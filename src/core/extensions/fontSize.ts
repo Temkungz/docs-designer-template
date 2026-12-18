@@ -9,7 +9,7 @@ export const FONT_SIZE_MAX_PT = 400
  */
 export const FONT_SIZE_BIG_PT = 36
 /** Sizes offered by a typical Word-like font size drop-down. */
-export const FONT_SIZE_PRESETS_PT = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 28, 36, 48, 72] as const
+export const FONT_SIZE_PRESETS_PT = [5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72] as const
 
 /** Accepts `12`, `"12pt"`, `"16px"`; returns points clamped to the allowed range, or null. */
 export function normalizeFontSizePt(value: unknown): number | null {

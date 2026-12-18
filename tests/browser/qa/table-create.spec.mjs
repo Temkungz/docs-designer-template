@@ -68,6 +68,8 @@ const openTableMenu = async () => {
 const pick = async (text) => {
   await openTableMenu()
   await page.click(entry(text))
+  // "Insert table..." opens the fields for the size (3 x 3 unless tableSize says otherwise); its button inserts
+  if (text === 'Insert table') await page.click('.ddt-tb-panel:not([hidden]) .ddt-tb-submit')
   await settle()
 }
 const insertDisabled = async () => {
@@ -197,8 +199,9 @@ await check('tableSize sets the rows, columns and header row, and the entry show
   await mount(twoByTwo(), { tableSize: { rows: 5, cols: 4, headerRow: false } })
   await caretIn('after')
   await openTableMenu()
-  assert.ok(await page.isVisible(entry('Insert table (5 \u00d7 4)')))
-  await page.click(entry('Insert table (5'))
+  await page.click(entry('Insert table'))
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.ddt-tb-panel:not([hidden]) .ddt-tb-field input')].map((i) => i.value)), ['5', '4'], 'the fields show the size of tableSize')
+  await page.click('.ddt-tb-panel:not([hidden]) .ddt-tb-submit')
   await settle()
   const t = (await json()).content.filter((n) => n.type === 'table')[1]
   assert.equal(t.content.length, 5)
@@ -254,7 +257,7 @@ await check('outside a table the table gets a paragraph below it, in the middle 
 
 await check('a nested table made by the menu runs over pages like one that was loaded: no line in a margin, every page starts at its top', async () => {
   const filler = longDoc(7, 80).content.content
-  await mount(docOf(...filler, table(row(cell([para('left'), para('right')]), cell([para('x')]))), ...longDoc(2, 80).content.content), { tableSize: { rows: 45, cols: 2, headerRow: true } })
+  await mount(docOf(...filler, table(row(cell([para('left'), para('right')]), cell([para('x')]))), ...longDoc(2, 80).content.content), { tableSize: { rows: 45, cols: 2, headerRow: true }, tableMaxSize: { rows: 60 } })
   await caretIn('right')
   const pagesBefore = await page.evaluate(() => window.ed.getPageCount())
   await pick('Insert table')
@@ -352,7 +355,7 @@ await check('a table made in a cell is kept by getValue and loaded again as it w
 
 await chromiumCheck('printing a nested table made by the menu gives the pages of the screen, or one fewer', async () => {
   const filler = longDoc(7, 80).content.content
-  await mount(docOf(...filler, table(row(cell([para('left')]), cell([para('x')]))), ...longDoc(2, 80).content.content), { tableSize: { rows: 45, cols: 2 } })
+  await mount(docOf(...filler, table(row(cell([para('left')]), cell([para('x')]))), ...longDoc(2, 80).content.content), { tableSize: { rows: 45, cols: 2 }, tableMaxSize: { rows: 60 } })
   await caretIn('left')
   await pick('Insert table')
   const pages = await page.evaluate(() => window.ed.getPageCount())
@@ -361,6 +364,370 @@ await chromiumCheck('printing a nested table made by the menu gives the pages of
   await page.emulateMedia({ media: 'screen' })
   const printed = (pdf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length
   assert.ok(printed === pages || printed === pages - 1, `${printed} pages in the PDF, ${pages} on screen`)
+})
+
+// ---- the size grid at the top of the table menu ---------------------------------------------------------------------------
+
+/** The centre of the cell at this row and column (1-based) of the open grid, in page pixels. */
+const cellPoint = (row, col) =>
+  page.evaluate(
+    ({ row, col }) => {
+      const grid = document.querySelector('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-grid')
+      const cols = Number(grid.style.getPropertyValue('--ddt-tb-picker-cols'))
+      const r = grid.children[(row - 1) * cols + (col - 1)].getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    },
+    { row, col },
+  )
+const gridSize = () =>
+  page.evaluate(() => {
+    const grid = document.querySelector('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-grid')
+    const cols = Number(grid.style.getPropertyValue('--ddt-tb-picker-cols'))
+    return { rows: grid.children.length / cols, cols }
+  })
+const readout = () => page.evaluate(() => document.querySelector('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-label').textContent)
+const litCells = () => count('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-on')
+const hoverCell = async (row, col) => {
+  const { x, y } = await cellPoint(row, col)
+  await page.mouse.move(x, y)
+}
+const tablesOf = async () => (await json()).content.filter((n) => n.type === 'table')
+
+await check('the grid is above "Insert table...", lights the cells under the mouse and names the size; a click inserts that size (header row kept)', async () => {
+  await mount(twoByTwo())
+  await caretIn('after')
+  await openTableMenu()
+  assert.deepEqual(await gridSize(), { rows: 8, cols: 8 })
+  assert.equal(await page.evaluate(() => document.querySelector('.ddt-tb-panel:not([hidden])').firstElementChild.className), 'ddt-tb-picker')
+  assert.equal(await readout(), 'Choose the size of the table')
+  await hoverCell(3, 5)
+  assert.equal(await readout(), '3 × 5')
+  assert.equal(await litCells(), 15)
+  await hoverCell(1, 1)
+  assert.equal(await litCells(), 1)
+  await page.mouse.move(2, 2) // away from the grid
+  assert.equal(await litCells(), 0)
+  assert.ok(await page.isVisible(entry('Insert table')), 'the entry stays below the grid')
+  await hoverCell(4, 6)
+  await page.mouse.down()
+  await page.mouse.up()
+  await settle()
+  assert.equal(await page.isVisible('.ddt-tb-panel:not([hidden])'), false, 'the menu closes')
+  const t = (await tablesOf())[1]
+  assert.equal(t.content.length, 4)
+  assert.equal(t.content[0].content.length, 6)
+  assert.equal(t.content[0].content[0].type, 'tableHeader')
+  assert.equal(t.content[1].content[0].type, 'tableCell')
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('.ProseMirror') !== null), true, 'the caret is back in the editor')
+  await page.keyboard.type('x')
+  assert.match(JSON.stringify((await tablesOf())[1].content[0].content[0]), /"text":"x"/)
+})
+
+await check('a press-drag-release chooses where the mouse lets go; letting go well outside the grid inserts nothing', async () => {
+  await mount(twoByTwo())
+  await caretIn('after')
+  await openTableMenu()
+  let p = await cellPoint(1, 1)
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  p = await cellPoint(5, 2)
+  await page.mouse.move(p.x, p.y, { steps: 6 })
+  assert.equal(await readout(), '5 × 2')
+  await page.mouse.up()
+  await settle()
+  assert.equal((await tablesOf()).length, 2)
+  assert.equal((await tablesOf())[1].content.length, 5)
+  assert.equal((await tablesOf())[1].content[0].content.length, 2)
+  await openTableMenu()
+  p = await cellPoint(2, 2)
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  await page.mouse.move(p.x + 400, p.y + 300, { steps: 8 })
+  assert.equal(await litCells(), 0)
+  await page.mouse.up()
+  await settle()
+  assert.equal((await tablesOf()).length, 2)
+})
+
+await check('the grid is a fixed 8 x 8 by default: the mouse on its last cell does not grow it', async () => {
+  await mount(twoByTwo())
+  await caretIn('after')
+  await openTableMenu()
+  await hoverCell(8, 8)
+  await hoverCell(8, 8)
+  assert.deepEqual(await gridSize(), { rows: 8, cols: 8 })
+  assert.equal(await readout(), '8 × 8')
+  await page.mouse.down()
+  await page.mouse.up()
+  await settle()
+  const t = (await tablesOf())[1]
+  assert.equal(t.content.length, 8)
+  assert.equal(t.content[0].content.length, 8)
+})
+
+await check('with tablePicker maxRows and maxCols the grid grows by a row and a column at the edge, up to 15 x 15, stays in the window, and is 8 x 8 again at the next opening', async () => {
+  await mount(twoByTwo(), { tablePicker: { maxRows: 15, maxCols: 15 } })
+  await caretIn('after')
+  await openTableMenu()
+  await hoverCell(8, 8)
+  assert.deepEqual(await gridSize(), { rows: 9, cols: 9 })
+  for (let i = 0; i < 10; i++) {
+    const { rows, cols } = await gridSize()
+    await hoverCell(rows, cols)
+  }
+  assert.deepEqual(await gridSize(), { rows: 15, cols: 15 })
+  assert.ok(await page.evaluate(() => { const r = document.querySelector('.ddt-tb-panel:not([hidden])').getBoundingClientRect(); return r.right <= window.innerWidth && r.left >= 0 }), 'the menu stays inside the window')
+  await hoverCell(15, 15)
+  assert.equal(await readout(), '15 × 15')
+  await page.mouse.down()
+  await page.mouse.up()
+  await settle()
+  const t = (await tablesOf())[1]
+  assert.equal(t.content.length, 15)
+  assert.equal(t.content[0].content.length, 15)
+  await caretIn('after')
+  await openTableMenu()
+  assert.deepEqual(await gridSize(), { rows: 8, cols: 8 })
+})
+
+await check('the grid in a cell of a table puts a table there; at the depth limit it is greyed out and does nothing', async () => {
+  await mount(twoByTwo())
+  await caretIn('B1')
+  await openTableMenu()
+  await hoverCell(2, 3)
+  await page.mouse.down()
+  await page.mouse.up()
+  await settle()
+  assert.equal(await depth(), 2)
+  const nested = (await tablesOf())[0].content[0].content[1].content.find((n) => n.type === 'table')
+  assert.equal(nested.content.length, 2)
+  assert.equal(nested.content[0].content.length, 3)
+  await openTableMenu()
+  assert.equal(await count('.ddt-tb-panel:not([hidden]) .ddt-tb-picker-off'), 1)
+  await hoverCell(2, 2)
+  await page.mouse.down()
+  await page.mouse.up()
+  await settle()
+  assert.equal(await litCells(), 0)
+  assert.equal(await depth(), 2)
+  assert.equal(JSON.stringify(await json()).match(/"type":"table"/g).length, 2)
+  await page.keyboard.press('Escape')
+})
+
+await check('the keyboard: the arrow keys of the menu still reach "Insert table", Shift+Tab reaches the grid, its arrow keys choose and Enter inserts', async () => {
+  await mount(twoByTwo())
+  await caretIn('B1')
+  await page.focus(tableBtn)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.ddt-tb-panel:not([hidden])')
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Insert table…', 'the first entry has the focus')
+  await page.keyboard.press('ArrowDown')
+  assert.equal(await page.evaluate(() => document.activeElement.textContent.trim()), 'Add row below', 'ArrowDown walks the entries')
+  // Shift+Tab goes back over the entries to the grid (WebKit does not Tab to buttons, so it gets there sooner).
+  for (let i = 0; i < 3 && (await page.evaluate(() => document.activeElement.className)) !== 'ddt-tb-picker-grid'; i++) await page.keyboard.press('Shift+Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'ddt-tb-picker-grid')
+  for (const k of ['ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight']) await page.keyboard.press(k)
+  assert.equal(await readout(), '2 × 3')
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'ddt-tb-picker-grid', 'the arrow keys stayed in the grid')
+  await page.keyboard.press('Enter')
+  await settle()
+  const nested = (await tablesOf())[0].content[0].content[1].content.find((n) => n.type === 'table')
+  assert.equal(nested.content.length, 2)
+  assert.equal(nested.content[0].content.length, 3)
+})
+
+await check('tablePicker sets the first and the largest size, labels change the texts, false leaves the grid out', async () => {
+  await mount(twoByTwo(), { tablePicker: { rows: 3, cols: 4, maxRows: 5, maxCols: 4 }, labels: { tablePicker: 'Größe', tablePickerSize: '{cols} x {rows}' } })
+  await caretIn('after')
+  await openTableMenu()
+  assert.deepEqual(await gridSize(), { rows: 3, cols: 4 })
+  await hoverCell(3, 4)
+  assert.equal(await readout(), '4 x 3')
+  for (let i = 0; i < 4; i++) {
+    const { rows, cols } = await gridSize()
+    await hoverCell(rows, cols)
+  }
+  assert.deepEqual(await gridSize(), { rows: 5, cols: 4 })
+  await page.keyboard.press('Escape')
+  await mount(twoByTwo(), { tablePicker: false })
+  await caretIn('after')
+  await openTableMenu()
+  assert.equal(await count('.ddt-tb-panel:not([hidden]) .ddt-tb-picker'), 0)
+  assert.ok(await page.isVisible(entry('Insert table')))
+  await page.keyboard.press('Escape')
+})
+
+await check('the CSS variables --ddt-tb-picker-cell, -line and -fill style the grid', async () => {
+  await mount(twoByTwo())
+  await page.evaluate(() => document.getElementById('tb').style.cssText = '--ddt-tb-picker-cell: 30px; --ddt-tb-picker-line: rgb(255, 0, 0); --ddt-tb-picker-fill: rgb(0, 255, 0)')
+  await caretIn('after')
+  await openTableMenu()
+  await hoverCell(1, 1)
+  const style = await page.evaluate(() => {
+    const cell = document.querySelector('.ddt-tb-picker-cell')
+    const cs = getComputedStyle(cell)
+    return { w: cell.getBoundingClientRect().width, h: cell.getBoundingClientRect().height, line: cs.borderRightColor, fill: cs.backgroundColor }
+  })
+  assert.ok(Math.abs(style.w - 30) < 1.5 && Math.abs(style.h - 30) < 1.5, JSON.stringify(style))
+  assert.equal(style.line, 'rgb(255, 0, 0)')
+  assert.equal(style.fill, 'rgb(0, 255, 0)')
+  await page.keyboard.press('Escape')
+})
+
+await check('the menu with the grid is not cut or scrolled, and the menu of a button near the right edge moves left', async () => {
+  await mount(twoByTwo(), { items: ['separator', 'table'] })
+  await page.setViewportSize({ width: 360, height: 700 })
+  await caretIn('after')
+  await openTableMenu()
+  const box = await page.evaluate(() => {
+    const p = document.querySelector('.ddt-tb-panel:not([hidden])')
+    return { scrolls: p.scrollHeight > p.clientHeight + 1, left: p.getBoundingClientRect().left, right: p.getBoundingClientRect().right }
+  })
+  assert.equal(box.scrolls, false)
+  assert.ok(box.left >= 0 && box.right <= 360, JSON.stringify(box))
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1280, height: 800 })
+})
+
+/** Every table that stands in a cell: how far it reaches past the content edge of that cell, and past the left edge of the cell beside it. */
+const nestedOverrun = () =>
+  page.evaluate(() => {
+    const rows = []
+    for (const t of document.querySelectorAll('.ProseMirror td table, .ProseMirror th table')) {
+      const cell = t.closest('td, th')
+      const c = cell.getBoundingClientRect()
+      const r = t.getBoundingClientRect()
+      const next = cell.nextElementSibling?.getBoundingClientRect()
+      rows.push({ over: Math.max(0, r.right - c.right, c.left - r.left), intoNeighbour: next ? Math.max(0, r.right - next.left) : 0, width: Math.round(r.width) })
+    }
+    return rows
+  })
+
+await check('a nested table of many columns shrinks to the cell that holds it instead of running over the cell beside it (Word does the same)', async () => {
+  // 2 columns outside: the cell is about 320px, and 20 columns used to ask for 20 x 25 = 500px
+  await mount(docOf(para('before'), table(row(cell([para('left')]), cell([para('right text')])))), { tableSize: { rows: 2, cols: 20 } })
+  await caretIn('left')
+  await pick('Insert table')
+  let fits = await nestedOverrun()
+  assert.equal(fits.length, 1)
+  assert.ok(fits[0].over <= 0.5 && fits[0].intoNeighbour <= 0.5, JSON.stringify(fits))
+  // 4 columns outside: the cell is about 150px, narrower than the columns' paddings add up to, and the table still stays inside
+  await mount(docOf(table(row(cell([para('a')]), cell([para('b')]), cell([para('c')]), cell([para('d')])))), { tableSize: { rows: 3, cols: 20 } })
+  await caretIn('a')
+  await pick('Insert table')
+  fits = await nestedOverrun()
+  assert.ok(fits.length === 1 && fits[0].over <= 0.5 && fits[0].intoNeighbour <= 0.5, JSON.stringify(fits))
+  // the same through the size grid, at its largest default size (15 columns)
+  await mount(docOf(table(row(cell([para('left')]), cell([para('right text')])))), { tablePicker: { maxRows: 15, maxCols: 15 } })
+  await caretIn('left')
+  await openTableMenu()
+  for (let i = 0; i < 20 && (await gridSize()).cols < 15; i++) {
+    const { rows, cols } = await gridSize()
+    await hoverCell(rows, cols)
+  }
+  assert.equal((await gridSize()).cols, 15)
+  assert.ok(await page.evaluate(() => document.querySelector('.ddt-tb-panel:not([hidden])').getBoundingClientRect().right <= window.innerWidth), 'the menu with the grown grid stays inside the window')
+  await hoverCell(2, 15)
+  assert.equal(await readout(), '2 × 15')
+  await page.mouse.down()
+  await page.mouse.up()
+  await settle()
+  fits = await nestedOverrun()
+  assert.ok(fits.length === 1 && fits[0].over <= 0.5 && fits[0].intoNeighbour <= 0.5, JSON.stringify(fits))
+  const nested = (await json()).content[0].content[0].content[0].content.find((n) => n.type === 'table')
+  assert.equal(nested.content[0].content.length, 15, 'the grid made 15 columns')
+})
+
+await check('a 20-column nested table that runs over pages stays inside its cell on every page', async () => {
+  const filler = longDoc(7, 80).content.content
+  await mount(docOf(...filler, table(row(cell([para('left')]), cell([para('right text')]))), ...longDoc(2, 80).content.content), { tableSize: { rows: 45, cols: 20 }, tableMaxSize: { rows: 60 } })
+  await caretIn('left')
+  await pick('Insert table')
+  await sound('20-column nested table over pages')
+  assert.ok((await count('.ProseMirror table[data-ddt-split]')) >= 1, 'the outer table is cut')
+  const fits = await nestedOverrun()
+  assert.ok(fits.length >= 1, 'the nested table is drawn')
+  for (const f of fits) assert.ok(f.over <= 0.5 && f.intoNeighbour <= 0.5, JSON.stringify(fits))
+})
+
+await check('--ddt-table-min-width puts a floor under the table back (it then reaches out of a narrow cell, as before 0.20.1)', async () => {
+  await mount(docOf(table(row(cell([para('left')]), cell([para('right text')])))), { tableSize: { rows: 2, cols: 20 } })
+  await page.evaluate(() => document.body.style.setProperty('--ddt-table-min-width', '500px'))
+  await caretIn('left')
+  await pick('Insert table')
+  const fits = await nestedOverrun()
+  assert.ok(fits[0].over > 20, JSON.stringify(fits))
+  await page.evaluate(() => document.body.style.removeProperty('--ddt-table-min-width'))
+})
+
+// ---- "Insert table...": the fields for the rows and columns ----------------------------------------------------------------
+
+await check('"Insert table..." opens fields for the rows and columns: typing with the keyboard and Enter inserts that size, the menu closes and the caret is in the new table', async () => {
+  await mount(twoByTwo())
+  await caretIn('after')
+  await openTableMenu()
+  await page.click(entry('Insert table'))
+  assert.equal(await count('.ddt-tb-panel:not([hidden]) .ddt-tb-field input'), 2)
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'INPUT', 'the rows field has the focus')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('6')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('4')
+  await page.keyboard.press('Enter')
+  await settle()
+  assert.equal(await page.isVisible('.ddt-tb-panel:not([hidden])'), false, 'the menu closes')
+  const t = (await tablesOf())[1]
+  assert.equal(t.content.length, 6)
+  assert.equal(t.content[0].content.length, 4)
+  assert.equal(t.content[0].content[0].type, 'tableHeader')
+  assert.equal(await depth(), 1, 'the caret is in the new table')
+  await page.keyboard.type('x')
+  assert.match(JSON.stringify((await tablesOf())[1].content[0].content[0]), /"text":"x"/)
+})
+
+await check('the fields cut a bigger size to 20 x 20 and ignore an empty field; tableMaxSize changes the limits (rows up to 100, columns up to 20); the form stays inside the window', async () => {
+  await mount(twoByTwo())
+  await caretIn('after')
+  await openTableMenu()
+  await page.click(entry('Insert table'))
+  const [rowsField, colsField] = await page.$$('.ddt-tb-panel:not([hidden]) .ddt-tb-field input')
+  assert.ok(await page.evaluate(() => { const r = document.querySelector('.ddt-tb-panel:not([hidden])').getBoundingClientRect(); return r.right <= window.innerWidth && r.left >= 0 }), 'the form is inside the window sideways')
+  await rowsField.fill('')
+  await page.click('.ddt-tb-panel:not([hidden]) .ddt-tb-submit')
+  assert.equal((await tablesOf()).length, 1, 'an empty field inserts nothing')
+  assert.equal(await page.isVisible('.ddt-tb-panel:not([hidden])'), true, 'and the form stays')
+  await rowsField.fill('500')
+  await colsField.fill('99')
+  await page.click('.ddt-tb-panel:not([hidden]) .ddt-tb-submit')
+  await settle()
+  let t = (await tablesOf())[1]
+  assert.deepEqual([t.content.length, t.content[0].content.length], [20, 20])
+  await mount(twoByTwo(), { tableMaxSize: { rows: 100, cols: 50 } })
+  await caretIn('after')
+  await openTableMenu()
+  await page.click(entry('Insert table'))
+  const [r2, c2] = await page.$$('.ddt-tb-panel:not([hidden]) .ddt-tb-field input')
+  assert.deepEqual(await page.evaluate(([a, b]) => [a.max, b.max], [r2, c2]), ['100', '20'])
+  await r2.fill('70')
+  await c2.fill('3')
+  await page.click('.ddt-tb-panel:not([hidden]) .ddt-tb-submit')
+  await settle()
+  t = (await tablesOf())[1]
+  assert.deepEqual([t.content.length, t.content[0].content.length], [70, 3])
+})
+
+await check('Escape closes the form without a table; the form is greyed out at the depth limit', async () => {
+  await mount(twoByTwo())
+  await caretIn('after')
+  await openTableMenu()
+  await page.click(entry('Insert table'))
+  await page.keyboard.press('Escape')
+  assert.equal(await page.isVisible('.ddt-tb-panel:not([hidden])'), false)
+  assert.equal((await tablesOf()).length, 1)
+  await mount(twoByTwo(), { tableMaxDepth: 1 })
+  await caretIn('B1')
+  assert.equal(await insertDisabled(), true)
 })
 
 await q.finish()
