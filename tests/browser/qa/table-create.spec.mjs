@@ -1,0 +1,366 @@
+// QA: the table menu puts a table in a cell of a table (a nested table), at the size of the option, up to the depth limit.
+// Run: node tests/browser/qa/table-create.spec.mjs
+import assert from 'node:assert/strict'
+import { createQa, longDoc, makeDoc, thaiParagraph } from './_qa.mjs'
+
+const q = await createQa('table-create')
+const { page, check, chromiumCheck, settle, invariantTol, focusEditor } = q
+
+const para = (text) => ({ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] })
+const cell = (content, type = 'tableCell') => ({ type, content })
+const row = (...cells) => ({ type: 'tableRow', content: cells })
+const table = (...rows) => ({ type: 'table', content: rows })
+const docOf = (...blocks) => {
+  const doc = makeDoc([])
+  doc.content.content = blocks
+  return doc
+}
+const twoByTwo = () => docOf(para('before'), table(row(cell([para('A1')]), cell([para('B1')])), row(cell([para('A2')]), cell([para('B2')]))), para('after'))
+
+/** A fresh editor with the toolbar above it. */
+const mount = async (doc, toolbarOptions = {}, editorOptions = {}) => {
+  await page.evaluate(
+    ({ doc, toolbarOptions, editorOptions }) => {
+      window.tb?.destroy()
+      document.getElementById('tb')?.remove()
+      const host = document.createElement('div')
+      host.id = 'tb'
+      document.body.insertBefore(host, document.getElementById('app'))
+      window.ed?.destroy()
+      window.ed = DDT.createDocumentEditor({ element: document.getElementById('app'), value: doc, ...editorOptions })
+      window.ed.layoutNow()
+      window.tb = DDT.createToolbar({ element: host, editor: window.ed, ...toolbarOptions })
+    },
+    { doc, toolbarOptions, editorOptions },
+  )
+  await settle()
+}
+/** Puts the caret in the first text with this content, `at` characters from its start (default the end), and focuses the editor. */
+const caretIn = async (text, at) => {
+  await page.evaluate(
+    ({ text, at }) => {
+      const t = window.ed.tiptap
+      let found = -1
+      t.state.doc.descendants((n, pos) => {
+        if (found < 0 && n.isText && n.text === text) found = pos
+      })
+      if (found < 0) throw new Error('no text ' + text)
+      t.commands.setTextSelection(found + (at ?? text.length))
+    },
+    { text, at },
+  )
+  await focusEditor()
+}
+const json = () => page.evaluate(() => window.ed.tiptap.getJSON())
+const depth = () =>
+  page.evaluate(() => {
+    const $from = window.ed.tiptap.state.selection.$from
+    let n = 0
+    for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === 'table') n++
+    return n
+  })
+const tableBtn = 'button[aria-label="Table"]'
+const entry = (text) => `.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("${text}")`
+const openTableMenu = async () => {
+  await page.click(tableBtn)
+  await page.waitForSelector('.ddt-tb-panel:not([hidden])')
+}
+const pick = async (text) => {
+  await openTableMenu()
+  await page.click(entry(text))
+  await settle()
+}
+const insertDisabled = async () => {
+  await openTableMenu()
+  const off = await page.isDisabled(entry('Insert table'))
+  await page.keyboard.press('Escape')
+  return off
+}
+const kinds = (node) => (node?.content ?? []).map((n) => n.type).join(' ')
+const count = (sel) => page.evaluate((s) => document.querySelectorAll(s).length, sel)
+const sound = async (label) => {
+  const r = await invariantTol()
+  assert.deepEqual(r.bad, [], `${label}: a page does not start on its page top`)
+  assert.equal(r.overflow, 0, `${label}: ${r.overflow} lines run into a margin, worst ${JSON.stringify(r.worstLine)}`)
+}
+
+await check('the table menu puts a table in a cell: a 3 x 3 table with a header row, a paragraph under it, the caret in its first cell', async () => {
+  await mount(twoByTwo())
+  await caretIn('B1')
+  assert.equal(await insertDisabled(), false, 'the entry is on inside a table')
+  await pick('Insert table')
+  const outer = (await json()).content[1]
+  const b1 = outer.content[0].content[1]
+  assert.equal(kinds(b1), 'paragraph table paragraph')
+  assert.equal(b1.content[1].content.length, 3)
+  assert.equal(kinds(b1.content[1].content[0]), 'tableHeader tableHeader tableHeader')
+  assert.equal(kinds(outer.content[0]), 'tableCell tableCell')
+  assert.equal(kinds(outer.content[1]), 'tableCell tableCell')
+  assert.equal(await depth(), 2)
+  assert.equal(await count('.ProseMirror td table'), 1)
+  assert.equal(await count('.ProseMirror table'), 2)
+})
+
+await check('typing goes into the new table, Tab walks its cells and a Tab in its last cell adds a row to it, not to the outer table', async () => {
+  await mount(twoByTwo())
+  await caretIn('B1')
+  await pick('Insert table')
+  await page.keyboard.type('one')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('two')
+  for (let i = 0; i < 7; i++) await page.keyboard.press('Tab')
+  // 9 cells: one, two and seven more Tabs end in the last cell, one more Tab adds a row
+  assert.equal(await depth(), 2)
+  await page.keyboard.press('Tab')
+  const outer = (await json()).content[1]
+  assert.equal(outer.content.length, 2, 'the outer table keeps its two rows')
+  const nested = outer.content[0].content[1].content[1]
+  assert.equal(nested.content.length, 4, 'the nested table got a fourth row')
+  assert.equal(nested.content[0].content[0].content[0].content[0].text, 'one')
+  assert.equal(nested.content[0].content[1].content[0].content[0].text, 'two')
+})
+
+await check('the paragraph under the nested table takes typing, and so does the one above it', async () => {
+  await mount(twoByTwo())
+  await caretIn('B1', 1)
+  await pick('Insert table')
+  const cellNow = async () => (await json()).content[1].content[0].content[1]
+  assert.equal(kinds(await cellNow()), 'paragraph table paragraph', 'B1 was split around the table')
+  await page.evaluate(() => {
+    const t = window.ed.tiptap
+    let last = -1
+    t.state.doc.descendants((n, pos, parent) => {
+      if (n.type.name === 'paragraph' && parent?.type.name === 'tableCell' && parent.childCount === 3 && parent.child(2) === n) last = pos
+    })
+    t.commands.setTextSelection(last + 1)
+  })
+  await focusEditor()
+  await page.keyboard.type('under')
+  const c = await cellNow()
+  assert.equal(c.content[0].content[0].text, 'B')
+  assert.equal(c.content[2].content[0].text, 'under1')
+})
+
+await check('one undo takes the table and its paragraph back, one redo brings them again; the outer table is not touched', async () => {
+  await mount(twoByTwo())
+  await caretIn('B1')
+  const before = JSON.stringify(await json())
+  await pick('Insert table')
+  assert.notEqual(JSON.stringify(await json()), before)
+  await page.keyboard.press('ControlOrMeta+z'.replace('ControlOrMeta', process.platform === 'darwin' ? 'Meta' : 'Control'))
+  await settle()
+  assert.equal(JSON.stringify(await json()), before)
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+Shift+z')
+  await settle()
+  assert.equal(await count('.ProseMirror td table'), 1)
+})
+
+await check('inside the nested table the entry is off (depth 2 is the default), but the other entries work on the nested table', async () => {
+  await mount(twoByTwo())
+  await caretIn('B1')
+  await pick('Insert table')
+  assert.equal(await insertDisabled(), true)
+  await pick('Add row below')
+  await pick('Add column to the right')
+  const nested = (await json()).content[1].content[0].content[1].content[1]
+  assert.equal(nested.content.length, 4)
+  assert.equal(nested.content[0].content.length, 4)
+  assert.equal((await json()).content[1].content.length, 2, 'outer rows')
+  assert.equal((await json()).content[1].content[0].content.length, 2, 'outer columns')
+  await pick('Delete table')
+  const cellNow = (await json()).content[1].content[0].content[1]
+  assert.equal(kinds(cellNow), 'paragraph paragraph', 'the nested table is gone, the cell stays')
+  assert.equal(await count('.ProseMirror table'), 1)
+})
+
+await check('tableMaxDepth: 1 turns the entry off in a cell, 3 lets a table stand in the nested one, Infinity has no limit', async () => {
+  await mount(twoByTwo(), { tableMaxDepth: 1 })
+  await caretIn('B1')
+  assert.equal(await insertDisabled(), true)
+  await caretIn('before')
+  assert.equal(await insertDisabled(), false, 'outside a table it is on')
+  await mount(twoByTwo(), { tableMaxDepth: 3, tableSize: { rows: 2, cols: 2 } })
+  await caretIn('B1')
+  await pick('Insert table')
+  assert.equal(await insertDisabled(), false)
+  await pick('Insert table')
+  assert.equal(await depth(), 3)
+  assert.equal(await insertDisabled(), true)
+  await mount(twoByTwo(), { tableMaxDepth: Infinity, tableSize: { rows: 1, cols: 1 } })
+  await caretIn('B1')
+  for (let i = 0; i < 4; i++) await pick('Insert table')
+  assert.equal(await depth(), 5)
+  assert.equal(await insertDisabled(), false)
+})
+
+await check('tableSize sets the rows, columns and header row, and the entry shows them; a custom label may use {rows} and {cols}', async () => {
+  await mount(twoByTwo(), { tableSize: { rows: 5, cols: 4, headerRow: false } })
+  await caretIn('after')
+  await openTableMenu()
+  assert.ok(await page.isVisible(entry('Insert table (5 \u00d7 4)')))
+  await page.click(entry('Insert table (5'))
+  await settle()
+  const t = (await json()).content.filter((n) => n.type === 'table')[1]
+  assert.equal(t.content.length, 5)
+  assert.equal(t.content[0].content.length, 4)
+  assert.equal(kinds(t.content[0]), 'tableCell tableCell tableCell tableCell')
+  await mount(twoByTwo(), { tableSize: { rows: 2, cols: 6 }, labels: { insertTable: 'Tabelle {cols}x{rows}' } })
+  await caretIn('after')
+  await openTableMenu()
+  assert.ok(await page.isVisible(entry('Tabelle 6x2')))
+  await page.keyboard.press('Escape')
+  await mount(twoByTwo(), { tableSize: { rows: 'x', cols: 100000, headerRow: 'yes' } })
+  await caretIn('after')
+  await pick('Insert table')
+  const big = (await json()).content.filter((n) => n.type === 'table')[1]
+  assert.equal(big.content.length, 3, 'a bad rows value gives the default')
+  assert.equal(big.content[0].content.length, 20, 'columns are cut to 20')
+  assert.equal(big.content[0].content[0].type, 'tableHeader', 'a bad headerRow gives the default')
+})
+
+await check('a group of selected cells (dragged over two cells) turns the entry off and nothing is inserted', async () => {
+  await mount(twoByTwo())
+  await caretIn('A1')
+  const boxes = await page.evaluate(() => [...document.querySelectorAll('.ProseMirror td')].slice(0, 2).map((e) => e.getBoundingClientRect().toJSON()))
+  await page.mouse.move(boxes[0].x + 6, boxes[0].y + 6)
+  await page.mouse.down()
+  await page.mouse.move(boxes[1].x + 12, boxes[1].y + 8, { steps: 6 })
+  await page.mouse.up()
+  assert.equal(await page.evaluate(() => window.ed.tiptap.state.selection.$anchorCell !== undefined), true, 'two cells are selected')
+  assert.equal(await insertDisabled(), true)
+  assert.equal(await page.evaluate(() => DDT.insertTable(window.ed.tiptap)), false)
+  assert.equal(await count('.ProseMirror td table'), 0)
+})
+
+await check('in view mode the entry is off', async () => {
+  await mount(twoByTwo(), {}, { editable: false })
+  assert.equal(await page.isDisabled(tableBtn), true)
+})
+
+await check('outside a table the table gets a paragraph below it, in the middle of a paragraph the paragraph is split, and an empty paragraph is used up', async () => {
+  await mount(docOf(para('abcdef')))
+  await caretIn('abcdef', 3)
+  await pick('Insert table')
+  assert.equal(kinds(await json()), 'paragraph table paragraph paragraph'.replace(' paragraph paragraph', ' paragraph'))
+  const j = await json()
+  assert.equal(j.content[0].content[0].text, 'abc')
+  assert.equal(j.content[2].content[0].text, 'def')
+  await mount(docOf(para('x'), para('')))
+  await page.evaluate(() => window.ed.tiptap.commands.focus('end'))
+  await focusEditor()
+  await pick('Insert table')
+  assert.equal(kinds(await json()), 'paragraph table paragraph')
+})
+
+await check('a nested table made by the menu runs over pages like one that was loaded: no line in a margin, every page starts at its top', async () => {
+  const filler = longDoc(7, 80).content.content
+  await mount(docOf(...filler, table(row(cell([para('left'), para('right')]), cell([para('x')]))), ...longDoc(2, 80).content.content), { tableSize: { rows: 45, cols: 2, headerRow: true } })
+  await caretIn('right')
+  const pagesBefore = await page.evaluate(() => window.ed.getPageCount())
+  await pick('Insert table')
+  const pages = await page.evaluate(() => window.ed.getPageCount())
+  assert.ok(pages > pagesBefore, `pages ${pagesBefore} -> ${pages}`)
+  await sound('45-row nested table')
+  assert.ok((await count('.ProseMirror table[data-ddt-split]')) >= 1, 'the outer table is cut')
+  // type in a cell of the nested table, far from the first page, and in the paragraph below it
+  await page.keyboard.type('\u0e17\u0e14\u0e2a\u0e2d\u0e1a')
+  await settle()
+  await sound('typing in the nested table')
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Tab')
+  await page.keyboard.type('\u0e41\u0e16\u0e27\u0e01\u0e25\u0e32\u0e07')
+  await settle()
+  await sound('typing further down')
+  // add rows with Tab at the last cell: the layout keeps up
+  await page.evaluate(() => {
+    const t = window.ed.tiptap
+    let last = -1
+    t.state.doc.descendants((n, pos, parent) => {
+      if (n.isText === false && n.type.name === 'tableCell' && parent?.childCount === 2) last = pos
+    })
+    if (last >= 0) t.commands.setTextSelection(last + 2)
+  })
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')
+  await settle()
+  await sound('rows added at the end')
+})
+
+await check('the layout after the menu is stable: undo and redo of a table that crosses a page keep every page start in place', async () => {
+  const filler = longDoc(8, 80).content.content
+  await mount(docOf(...filler, table(row(cell([para('left')]), cell([para('x')])))), { tableSize: { rows: 30, cols: 2 } })
+  await caretIn('left')
+  await pick('Insert table')
+  await sound('after insert')
+  const key = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await page.keyboard.press(key + '+z')
+  await settle()
+  await sound('after undo')
+  await page.keyboard.press(key + '+Shift+z')
+  await settle()
+  await sound('after redo')
+})
+
+await check('the arrow keys walk out of the nested table into the paragraph under it and back, and the Backspace at the start of that paragraph does not break the document', async () => {
+  await mount(twoByTwo(), { tableSize: { rows: 2, cols: 2, headerRow: false } })
+  await caretIn('B1')
+  await pick('Insert table')
+  const where = () =>
+    page.evaluate(() => {
+      const $f = window.ed.tiptap.state.selection.$from
+      let n = 0
+      for (let d = $f.depth; d > 0; d--) if ($f.node(d).type.name === 'table') n++
+      return { depth: n, kind: $f.parent.isTextblock ? 'text' : 'other', parent: $f.parent.type.name, inCell: $f.node(Math.max(0, $f.depth - 1)).type.name }
+    })
+  assert.equal((await where()).depth, 2)
+  await page.keyboard.press('ArrowDown')
+  await settle()
+  assert.equal((await where()).depth, 2, 'the second nested row')
+  await page.keyboard.press('ArrowDown')
+  await settle()
+  const under = await where()
+  assert.equal(under.depth, 1, 'the paragraph under the nested table')
+  assert.equal(under.kind, 'text')
+  await page.keyboard.press('ArrowUp')
+  await settle()
+  assert.equal((await where()).depth, 2, 'back into the nested table')
+  await page.keyboard.press('ArrowDown')
+  await settle()
+  await page.keyboard.type('x')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Backspace')
+  await settle()
+  await page.evaluate(() => window.ed.tiptap.state.doc.check())
+  assert.equal(await count('.ProseMirror td table'), 1, 'the nested table is still there')
+})
+
+await check('a table made in a cell is kept by getValue and loaded again as it was', async () => {
+  await mount(twoByTwo(), { tableSize: { rows: 2, cols: 2 } })
+  await caretIn('B1')
+  await pick('Insert table')
+  await page.keyboard.type('keep')
+  const same = await page.evaluate(() => {
+    const value = window.ed.getValue()
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const again = DDT.createDocumentEditor({ element: host, value })
+    const out = JSON.stringify(again.getValue()) === JSON.stringify(value)
+    again.destroy()
+    host.remove()
+    return out
+  })
+  assert.equal(same, true)
+})
+
+await chromiumCheck('printing a nested table made by the menu gives the pages of the screen, or one fewer', async () => {
+  const filler = longDoc(7, 80).content.content
+  await mount(docOf(...filler, table(row(cell([para('left')]), cell([para('x')]))), ...longDoc(2, 80).content.content), { tableSize: { rows: 45, cols: 2 } })
+  await caretIn('left')
+  await pick('Insert table')
+  const pages = await page.evaluate(() => window.ed.getPageCount())
+  await page.emulateMedia({ media: 'print' })
+  const pdf = await page.pdf({ preferCSSPageSize: true })
+  await page.emulateMedia({ media: 'screen' })
+  const printed = (pdf.toString('latin1').match(/\/Type\s*\/Page(?![s\w])/g) || []).length
+  assert.ok(printed === pages || printed === pages - 1, `${printed} pages in the PDF, ${pages} on screen`)
+})
+
+await q.finish()

@@ -1,5 +1,5 @@
 import type { ChainedCommands, Editor } from '@tiptap/core'
-import { normalizeTextAlign, type TextAlignment } from '../core/index.js'
+import { canInsertTable, insertTable, normalizeTableMaxDepth, normalizeTableSize, normalizeTextAlign, type TextAlignment } from '../core/index.js'
 import { CUSTOM_PAGE_MAX_MM, CUSTOM_PAGE_MIN_MM, PAGE_LINE_HEIGHT_MAX, PAGE_LINE_HEIGHT_MIN, PAGE_MARGIN_MAX_MM, PAGE_MARGIN_MIN_MM, pageSizeMm, shortcutLabel, type PageMarginsMm } from '../spec/index.js'
 import { DEFAULT_FONTS, findFontByFamily, loadGoogleFonts, type FontOption } from './fonts.js'
 import { fitIconMarkup, iconSvg, type IconName } from './icons.js'
@@ -344,6 +344,8 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   const lineSpacings = options.lineSpacings ?? DEFAULT_LINE_SPACINGS
   const marginPresets = options.marginPresets ?? DEFAULT_MARGIN_PRESETS
   const pageSizes = options.pageSizes ?? DEFAULT_PAGE_SIZES
+  const tableSize = normalizeTableSize(options.tableSize)
+  const tableMaxDepth = normalizeTableMaxDepth(options.tableMaxDepth)
   const colors = options.colors ?? DEFAULT_TEXT_COLORS
   const items: readonly ToolbarEntry[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
   const tiptap = (): Editor => editor.tiptap
@@ -619,17 +621,16 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
           labels.table,
           () => {
             const t = tiptap()
-            const inTable = t.isActive('table')
-            const out: Entry[] = [{ kind: 'item', value: 'insert', label: labels.insertTable, checked: false, disabled: inTable }]
+            const insertLabel = labels.insertTable.replace('{rows}', String(tableSize.rows)).replace('{cols}', String(tableSize.cols))
+            const out: Entry[] = [{ kind: 'item', value: 'insert', label: insertLabel, checked: false, disabled: !canInsertTable(t, tableMaxDepth) }]
             for (const action of TABLE_ACTIONS) {
               out.push({ kind: 'item', value: action.value, label: labels[action.value], checked: false, disabled: !action.run(t.can().chain().focus()).run() })
             }
             return out
           },
           (value) => {
-            const chain = tiptap().chain().focus()
-            if (value === 'insert') chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()
-            else TABLE_ACTIONS.find((action) => action.value === value)?.run(chain).run()
+            if (value === 'insert') insertTable(tiptap(), tableSize)
+            else TABLE_ACTIONS.find((action) => action.value === value)?.run(tiptap().chain().focus()).run()
           },
           true,
         )

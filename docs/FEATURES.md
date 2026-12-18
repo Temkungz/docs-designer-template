@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-17 (Asia/Bangkok) - matches version 0.18.6_
+_Last edited: 2026-12-17 (Asia/Bangkok) - matches version 0.19.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -55,7 +55,7 @@ How to read the tables:
 | Block quote | Tiptap | yes | Ctrl/Cmd+Shift+B, typing `> `, `toggleBlockquote()` | yes | fixtures + unit + browser |
 | Horizontal line | Tiptap | yes | typing `---`, `setHorizontalRule()` | yes | fixtures + unit + browser |
 | Line break inside a paragraph | Tiptap | no | Shift+Enter | no | document loading + browser (key press) |
-| Table (rows, columns, header row, merge cells) | Tiptap | yes (table menu), see "Tables" below | Tab / Shift+Tab between cells, the Tiptap table commands; CSS `--ddt-cell-selection` (colour of selected cells) | yes | fixtures + commands + unit + browser |
+| Table (rows, columns, header row, merge cells; a table can be put in a cell of a table) | Tiptap, the insert command is ours | yes (table menu), see "Tables" below | `tableSize` (rows, columns, header row of "Insert table"), `tableMaxDepth` (default 2), `insertTable()`, Tab / Shift+Tab between cells, the Tiptap table commands; CSS `--ddt-cell-selection` (colour of selected cells) | yes | fixtures + commands + unit + browser |
 | Undo and redo | Tiptap | yes | Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y | yes | unit + browser |
 
 ## Rulers
@@ -110,8 +110,10 @@ The list is `DEFAULT_SHORTCUTS` (exported, with `shortcutLabel(id)`, `formatShor
 
 ## Tables
 
-The table button opens a menu: **Insert table (3 x 3)** (with a header row), then, while the caret is in a table, **Add row below**, **Add column to the right**, **Delete row**, **Delete column**,
+The table button opens a menu: **Insert table (3 x 3)** (with a header row; the size is the toolbar option `tableSize`, the entry shows it), then, while the caret is in a table, **Add row below**, **Add column to the right**, **Delete row**, **Delete column**,
 **Merge cells**, **Split cell**, **Header row on / off** and **Delete table**. An entry that does not apply is greyed out (for example everything but "Insert" outside a table).
+
+**Insert table** also works with the caret in a cell of a table (since 0.19.0): the new table stands in the cell, with the caret in its first cell, and a paragraph is left under it so you can type below. If the caret is in the middle of a paragraph the paragraph is split around the table. The other entries (add row, add column, merge, header row, delete table) act on the table the caret is in, the innermost one, and Tab in the last cell of the nested table adds a row to it. The entry is greyed out when the caret is already as deep as the toolbar option `tableMaxDepth` allows (default 2: a table in a cell of a table, and no table in a cell of that one), while a group of cells is selected, and in view mode. A table nested more than one level deep is not cut at a page end (see below), so a third level (`tableMaxDepth: 3` or more) can run over the margins of a page where the rows of the outer table are cut.
 
 **Merge cells** needs two or more cells selected first, so with the caret in one cell it is greyed out. Select cells by dragging across them like normal text, by clicking one cell and Shift+clicking another (a rectangle of cells), or with Shift+arrow keys from the end of a cell's text; the selected cells are drawn in the browser's own selection colour (change it with the CSS property `--ddt-cell-selection`). **Split cell** only undoes a merge: it is available when the caret is in a merged cell, and greyed out in a normal cell (it does not cut a normal cell into several, as Word does). A merged cell that a page break would cut is split over the pages together with the cells beside it, at the page end, like in Word (since 0.17.6; from 0.10.0 to 0.17.5 a group that fitted on one page moved whole to the next page, and since 0.17.5 a taller one was split).
 

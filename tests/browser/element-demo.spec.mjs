@@ -186,7 +186,7 @@ await check('the table menu inserts a table and edits the one in the sample', as
   await pick('Table', 'Insert table')
   assert.equal(await tables(), before + 1)
   await page.click(btn('Table'))
-  assert.ok(await page.isDisabled('.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("Insert table")'), 'no table inside a table')
+  assert.ok(!(await page.isDisabled('.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("Insert table")')), 'a table may stand in a cell of a table')
   await page.keyboard.press('Escape')
   const r = await rows()
   await pick('Table', 'Add row below')

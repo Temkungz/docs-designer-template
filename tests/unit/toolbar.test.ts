@@ -889,7 +889,8 @@ describe('createToolbar: blocks, lists, colour, indent and tables', () => {
     expect(editor.tiptap.isActive('table')).toBe(true)
     expect(button('Table').getAttribute('aria-pressed')).toBe('true')
     panel = openMenu('Table')
-    expect(menuItem(panel, 'Insert table (3 × 3)').disabled).toBe(true)
+    // a table may stand in a cell of this one (depth 2), so the entry stays on
+    expect(menuItem(panel, 'Insert table (3 × 3)').disabled).toBe(false)
     click(menuItem(panel, 'Add row below'))
     await tick()
     expect(table().content.length).toBe(4)
@@ -899,6 +900,49 @@ describe('createToolbar: blocks, lists, colour, indent and tables', () => {
     click(menuItem(openMenu('Table'), 'Delete table'))
     await tick()
     expect(types()).not.toContain('table')
+  })
+
+  it('puts a table in a cell (a table in a table, a paragraph under it) and stops at the depth limit', async () => {
+    toolbar = createToolbar({ element: host, editor })
+    editor.tiptap.commands.setTextSelection(2)
+    click(menuItem(openMenu('Table'), 'Insert table (3 × 3)'))
+    await tick()
+    click(menuItem(openMenu('Table'), 'Insert table (3 × 3)'))
+    await tick()
+    const json = JSON.stringify(editor.tiptap.getJSON())
+    expect((json.match(/"type":"table"/g) ?? []).length).toBe(2)
+    // an empty cell: the table takes the place of its empty paragraph and a paragraph is left below it
+    const outer = editor.tiptap.getJSON().content!.find((n) => n.type === 'table')!
+    expect(outer.content![0]!.content![0]!.content!.map((n) => n.type)).toEqual(['table', 'paragraph'])
+    // the caret is in a table inside a table: the default depth of 2 is used up
+    const panel = openMenu('Table')
+    expect(menuItem(panel, 'Insert table (3 × 3)').disabled).toBe(true)
+    click(menuItem(panel, 'Add row below'))
+    await tick()
+    expect((JSON.stringify(editor.tiptap.getJSON()).match(/"type":"tableRow"/g) ?? []).length).toBe(7)
+    toolbar.destroy()
+    toolbar = createToolbar({ element: host, editor, tableMaxDepth: 3 })
+    expect(menuItem(openMenu('Table'), 'Insert table (3 × 3)').disabled).toBe(false)
+    toolbar.destroy()
+    toolbar = createToolbar({ element: host, editor, tableMaxDepth: 1 })
+    expect(menuItem(openMenu('Table'), 'Insert table (3 × 3)').disabled).toBe(true)
+  })
+
+  it('inserts the table size of the tableSize option and shows it in the entry (labels may use {rows} and {cols})', async () => {
+    toolbar = createToolbar({ element: host, editor, tableSize: { rows: 5, cols: 4, headerRow: false } })
+    editor.tiptap.commands.setTextSelection(2)
+    click(menuItem(openMenu('Table'), 'Insert table (5 × 4)'))
+    await tick()
+    const t = editor.tiptap.getJSON().content!.find((n) => n.type === 'table')!
+    expect(t.content!.length).toBe(5)
+    expect(t.content![0]!.content!.length).toBe(4)
+    expect(t.content![0]!.content![0]!.type).toBe('tableCell')
+    toolbar.destroy()
+    toolbar = createToolbar({ element: host, editor, tableSize: { rows: 2, cols: 6 }, labels: { insertTable: 'Tabelle {cols}x{rows}' } })
+    expect(menuItem(openMenu('Table'), 'Tabelle 6x2')).toBeTruthy()
+    toolbar.destroy()
+    toolbar = createToolbar({ element: host, editor, labels: { insertTable: 'New table' } })
+    expect(menuItem(openMenu('Table'), 'New table')).toBeTruthy()
   })
 
   it('merges and splits cells: merge needs two or more selected cells, split only works on a merged cell', async () => {

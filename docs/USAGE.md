@@ -597,13 +597,15 @@ el.toolbarOptions = {
   items: ['bold', 'italic', 'separator', 'alignLeft', 'alignCenter', 'alignRight', 'separator', 'undo', 'redo'], // pick and order the buttons
   fonts: [...DocsDesignerTemplate.DEFAULT_FONTS, { label: 'My Font', family: '"My Font", sans-serif', source: 'custom', group: 'Brand' }],
   fontSizes: [10, 12, 14, 18, 24],
+  tableSize: { rows: 8, cols: 8, headerRow: true }, // the size of the table that "Insert table" makes (default 3 x 3 with a header row)
+  tableMaxDepth: 2, // how many tables may stand in each other (2 = a table in a cell of a table; 1 = none; Infinity = no limit)
   colors: [{ label: 'Brand', value: '#123456' }], // the text color menu (default: seven colors, plus "Default" which removes the color)
   labels: { bold: 'Bold' }, // every tooltip and menu text can be translated
   icons: { bold: '<svg viewBox="0 0 24 24">...</svg>' }, // replace any icon with your own `<svg>`
 }
 ```
 
-With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `colors`, `lineSpacings`, `marginPresets`, `pageSizes`, `defaultFontSize`, custom
+With npm, the same options are the type `ToolbarOptions` (exported from `docs-designer-template`; it also lists `colors`, `lineSpacings`, `marginPresets`, `pageSizes`, `defaultFontSize`, `tableSize`, `tableMaxDepth`, custom
 buttons through `CustomToolbarItem`, and `webFonts`). In React: `<DocsDesigner toolbar={{ items: [...] }} />` or `toolbar` for the default one, and `onModeChange` for the view / edit switch.
 Without the standalone file you can also build it yourself: `createToolbar({ element, editor, ...options })`. In TypeScript, `el.toolbarOptions` is typed as these options, so a misspelled key is a compile error.
 

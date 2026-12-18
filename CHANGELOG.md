@@ -11,6 +11,25 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.19.0 - 2026-12-17
+
+A table can be put in a cell of a table from the table menu, and the size of the table that the menu inserts can be set (minor, new feature).
+
+### Added
+
+- The table menu's "Insert table" works with the caret inside a cell: the new table stands in the cell, with the caret in its first cell. A paragraph is always left below it when the table would otherwise be the last thing of the cell, so there is room to type under it (Word does the same). If the caret is in the middle of a paragraph, the paragraph is split around the table; an empty paragraph is used up by the table; selected text is replaced. One undo step takes it all back. The other table entries (add row or column, merge, header row, delete table) act on the innermost table, as in Word, and Tab in the last cell of the nested table adds a row to the nested table.
+- Toolbar option `tableSize` (`{ rows, cols, headerRow }`, default 3 x 3 with a header row, as before): the size of the table that "Insert table" makes. A missing or invalid part keeps its default; rows are cut to 1..100 and columns to 1..20 (`TABLE_SIZE_LIMITS`). It is also available as `toolbarOptions.tableSize` of the web component and through the options of the React and Vue components.
+- Toolbar option `tableMaxDepth` (default 2): how many tables may stand inside each other where the caret is. 2 = a table in a cell of a table; 1 = no table in a cell; 3 or `Infinity` allow deeper nesting. The entry is greyed out at the limit. Pages are cut inside a table that stands in a cell of another one, but not one level deeper (see Known limits), so a third level may run over the margins of a page where the rows of the outer table are cut.
+- `labels.insertTable` may use `{rows}` and `{cols}`; the default is now `Insert table ({rows} x {cols})` with the multiplication sign, which shows the same text as before (`Insert table (3 x 3)` with the sign).
+- Exported for your own buttons: `insertTable(editor, size?)`, `canInsertTable(editor, maxDepth?)`, `tableDepth(resolvedPos)`, `normalizeTableSize`, `normalizeTableMaxDepth`, `TABLE_DEFAULT_SIZE`, `TABLE_SIZE_LIMITS`, `TABLE_DEFAULT_MAX_DEPTH` and the types `TableSize`, `ResolvedTableSize` (`src/core/table-insert.ts`).
+
+### Changed
+
+- "Insert table" is no longer greyed out while the caret is in a table. It is greyed out only at the depth limit, while a group of cells is selected (a group of cells cannot take a table) and in view mode.
+- "Insert table" now also leaves an empty paragraph below the new table when the table would be the last block of the document (before, it ended the document and the caret could only get below it through the gap cursor).
+- Tests: `tests/browser/qa/table-create.spec.mjs` (15 checks: the menu in a cell, typing, Tab, arrow keys, undo and redo, the depth limit, `tableSize`, a group of selected cells, view mode, the split of a paragraph, pages with a 45-row nested table made by the menu, adding rows at its end, the PDF of it, save and load), `tests/unit/table-insert.test.ts` (12) and two new tests in `tests/unit/toolbar.test.ts`; `tests/browser/element-demo.spec.mjs` no longer expects the entry to be greyed out inside a table.
+- Docs: README (Known limits), `docs/FEATURES.md` (Tables), `docs/USAGE.md` (toolbar options), `docs/ARCHITECTURE.md`.
+
 ## 0.18.6 - 2026-12-17
 
 Five browser checks of the tall-line work no longer depend on the fonts of the machine (patch, tests only; the library code is unchanged).

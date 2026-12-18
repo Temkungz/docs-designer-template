@@ -1,4 +1,4 @@
-import type { DocumentEditor } from '../core/index.js'
+import type { DocumentEditor, TableSize } from '../core/index.js'
 import { PAGE_MARGIN_PRESETS, type PageSize } from '../spec/index.js'
 import type { FontOption } from './fonts.js'
 import type { IconName } from './icons.js'
@@ -129,6 +129,7 @@ export interface ToolbarLabels {
   blockquote: string
   horizontalRule: string
   table: string
+  /** `{rows}` and `{cols}` are replaced by the size of the table that is inserted (option `tableSize`). */
   insertTable: string
   addRowAfter: string
   addColumnAfter: string
@@ -197,7 +198,7 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   blockquote: 'Block quote',
   horizontalRule: 'Horizontal line',
   table: 'Table',
-  insertTable: 'Insert table (3 \u00d7 3)',
+  insertTable: 'Insert table ({rows} \u00d7 {cols})',
   addRowAfter: 'Add row below',
   addColumnAfter: 'Add column to the right',
   deleteRow: 'Delete row',
@@ -325,6 +326,18 @@ export interface ToolbarOptions {
   defaultFontSize?: number
   /** Colours of the text colour menu. Default: `DEFAULT_TEXT_COLORS`. */
   colors?: readonly TextColorOption[]
+  /**
+   * The size of the table that "Insert table" makes: `{ rows, cols, headerRow }`. Default 3 rows, 3 columns and a header row
+   * (`TABLE_DEFAULT_SIZE`). A missing or invalid part keeps its default; rows are cut to 1..100 and columns to 1..20.
+   * The label of the menu entry shows the size: `{rows}` and `{cols}` in `labels.insertTable` are replaced by the numbers.
+   */
+  tableSize?: TableSize
+  /**
+   * How many tables may stand inside each other where the caret is: 1 = no table inside a table, 2 (default) = a table
+   * inside a cell of a table, `Infinity` = no limit. Pages are cut inside a table that stands in a cell of another one, but not
+   * one level deeper, so a third level can run over the margins of a page where the outer rows are cut.
+   */
+  tableMaxDepth?: number
   lineSpacings?: readonly number[]
   marginPresets?: readonly MarginPreset[]
   /** The papers of the page size menu (its "Custom" entry is always there). Default: `DEFAULT_PAGE_SIZES`. */
