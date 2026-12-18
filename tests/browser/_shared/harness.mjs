@@ -104,9 +104,9 @@ export async function launch() {
   return patchBrowser(await chromium.launch({ executablePath, args: ['--no-sandbox'] }))
 }
 
-export async function newPage(browser, { width = 1100, height = 900 } = {}) {
+export async function newPage(browser, { width = 1100, height = 900, deviceScaleFactor } = {}) {
   const code = await bundleLibrary()
-  const page = await browser.newPage({ viewport: { width, height } })
+  const page = await browser.newPage({ viewport: { width, height }, ...(deviceScaleFactor ? { deviceScaleFactor } : {}) })
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
   page.on('console', (m) => {

@@ -634,7 +634,7 @@ element.rulerOptions = {                       // React: <DocsDesigner ruler rul
 
 **Margin handle colours.** The margin handles are thin lines (2px) in grey. Change them with CSS on the ruler or any parent: `--ddt-ruler-handle` (colour), `--ddt-ruler-handle-active` (while hovered or dragged) and `--ddt-ruler-handle-width` (thickness). For example `--ddt-ruler-handle: #3b82f6; --ddt-ruler-handle-width: 4px;` gives a thicker blue handle.
 
-**Selected table cells.** Cells selected by dragging across them, by Shift+click or with Shift+arrow keys are shaded with the browser's own selection colour at 30 % opacity (not printed). Change the colour with CSS on the editor or any parent: `--ddt-cell-selection`, for example `--ddt-cell-selection: rgba(255, 200, 0, .35);`. Merge cells in the table menu needs two or more selected cells.
+**Selected table cells.** Cells selected by dragging across them, by Shift+click or with Shift+arrow keys are shaded with the browser's own selection colour at 30 % opacity (not printed); the shade lies under the text and the lines of the table stay drawn (since 0.19.1; before, the lines between selected cells vanished in Chromium). Change the colour with CSS on the editor or any parent: `--ddt-cell-selection`, for example `--ddt-cell-selection: rgba(255, 200, 0, .35);`. Merge cells in the table menu needs two or more selected cells.
 
 **Heading sizes.** H1 to H6 are 1.6, 1.35, 1.15, 1.1, 1.05 and 1 times the body size. Change any of them with CSS on the editor or any parent: `--ddt-h1-size` ... `--ddt-h6-size`, for example `--ddt-h4-size: 1.2em;`.
 

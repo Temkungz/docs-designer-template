@@ -33,8 +33,9 @@ export const BASE_CSS = `
 .ddt-host .ProseMirror table{border-collapse:collapse;width:100%;table-layout:fixed}
 .ddt-host .ProseMirror td,.ddt-host .ProseMirror th{border:1px solid #444;padding:2px 6px;vertical-align:top}
 .ddt-host .ProseMirror th{font-weight:700;background:#f3f4f6}
-.ddt-host .ProseMirror .selectedCell{position:relative}
-.ddt-host .ProseMirror .selectedCell::after{content:'';position:absolute;inset:0;background:var(--ddt-cell-selection,color-mix(in srgb,Highlight 30%,transparent));pointer-events:none}
+/* Selected cells are tinted with the cell's own background image, layered over its background colour. The cell must not be positioned
+   (no overlay): a positioned cell is painted above the collapsed borders of the table, with its background under them, and the lines vanish. */
+.ddt-host .ProseMirror .selectedCell{--ddt-sel:var(--ddt-cell-selection,color-mix(in srgb,Highlight 30%,transparent));background-image:linear-gradient(var(--ddt-sel),var(--ddt-sel))}
 .ddt-host .ProseMirror blockquote{margin:0;padding-left:12px;border-left:3px solid #bbb}
 .ddt-host .ProseMirror [data-unknown-type]{display:inline-block;padding:0 4px;border:1px dashed #999;border-radius:3px;color:#666;font-size:.7em}
 .ddt-root[data-ddt-tall-line="clip"] .ddt-host .ProseMirror span[data-ddt-big]{line-height:min(calc(var(--ddt-lh,1.3)*1em),var(--ddt-line-max,100000px))}
@@ -53,7 +54,7 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 .ddt-host .ProseMirror{padding:0!important;min-height:0!important}
 .ddt-pagebreak,.ddt-pb-fill{display:block!important;width:auto!important;height:0!important;break-after:page;page-break-after:always}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
-.ddt-host .ProseMirror .selectedCell::after{display:none}
+.ddt-host .ProseMirror .selectedCell{background-image:none}
 .ddt-cards,.ddt-pagenum,.ddt-rowcuts,.ddt-own-caret{display:none}
 .ddt-host .ProseMirror table{-webkit-mask-image:none!important;mask-image:none!important}
 .ddt-host .ProseMirror [data-ddt-clip]{clip-path:none!important}

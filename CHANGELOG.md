@@ -11,6 +11,15 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.19.1 - 2026-12-18
+
+The lines of a table no longer vanish while cells are selected (patch, bug fix).
+
+### Fixed
+
+- Table: when cells were selected by dragging across them (or Shift+click, Shift+arrow keys), the border lines of the selected cells disappeared in Chromium (Chrome, Edge), the lines of a nested table too; in Safari they were only tinted. Cause: the shade was an overlay (`::after`) inside a cell made `position: relative`. A positioned cell is painted above the collapsed borders of the table, and the cell's background reaches under half of each border, so the header grey (or the page white) covered the lines. The shade is now the cell's own `background-image` (one-colour gradient, layered over the cell's background colour), and the cell is no longer positioned, so the lines stay drawn at every screen scale. The shade is under the text now, so the text of selected cells keeps its colour (the overlay used to tint it too). Known small effect: a header row of a table nested in a selected cell keeps its own grey and is not tinted. `--ddt-cell-selection` works as before (any colour), and the shade is still not printed.
+- Tests: new `tests/browser/qa/table-selection.spec.mjs` (drag across a table with a nested table, and across the nested table alone, at device pixel ratio 1 and 2: every border pixel stays dark and the selected cell is tinted; the old code fails it in Chromium). `tests/browser/_shared/harness.mjs` `newPage` accepts `deviceScaleFactor`. `tests/browser/element-demo.spec.mjs` reads the shade from the cell's `background-image` instead of the `::after` box.
+
 ## 0.19.0 - 2026-12-17
 
 A table can be put in a cell of a table from the table menu, and the size of the table that the menu inserts can be set (minor, new feature).

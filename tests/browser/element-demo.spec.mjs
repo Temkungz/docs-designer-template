@@ -219,21 +219,19 @@ await check('table cells: dragging or Shift+clicking selects them (drawn highlig
   await page.mouse.up()
   await settle()
   assert.equal(await selected(), 2, 'both cells are selected')
-  const shade = await page.evaluate(() => {
-    const cs = getComputedStyle(document.querySelector('#editor .ProseMirror .selectedCell'), '::after')
-    return { content: cs.content, background: cs.backgroundColor }
-  })
-  assert.notEqual(shade.content, 'none', 'the selected cell draws a highlight')
-  assert.notEqual(shade.background, 'rgba(0, 0, 0, 0)', 'the highlight has a colour')
+  // The shade is the cell's own background image (a cell that is positioned would hide the collapsed border lines).
+  const shade = await page.evaluate(() => getComputedStyle(document.querySelector('#editor .ProseMirror .selectedCell')).backgroundImage)
+  assert.match(shade, /^linear-gradient\(/, 'the selected cell draws a highlight')
+  assert.doesNotMatch(shade, /rgba\(0, 0, 0, 0\)/, 'the highlight has a colour')
   // The colour can be changed with the CSS property --ddt-cell-selection.
   const custom = await page.evaluate(() => {
     const host = document.getElementById('editor')
     host.style.setProperty('--ddt-cell-selection', 'rgb(255, 0, 0)')
-    const colour = getComputedStyle(document.querySelector('#editor .ProseMirror .selectedCell'), '::after').backgroundColor
+    const image = getComputedStyle(document.querySelector('#editor .ProseMirror .selectedCell')).backgroundImage
     host.style.removeProperty('--ddt-cell-selection')
-    return colour
+    return image
   })
-  assert.equal(custom, 'rgb(255, 0, 0)')
+  assert.equal(custom, 'linear-gradient(rgb(255, 0, 0), rgb(255, 0, 0))')
   assert.deepEqual(await tableMenu(), { merge: true, split: false })
   // Shift+click makes the same selection.
   await cell(0).click()
