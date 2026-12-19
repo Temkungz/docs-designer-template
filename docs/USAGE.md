@@ -401,7 +401,7 @@ The simple rules for the backend:
 
 ### When the data is wrong
 
-If a value, a layout or an option cannot be used as given, you get a report (one exception: unknown attributes are dropped without one, see below):
+If a value, a layout or an option cannot be used as given, you get a report (one exception: unknown attributes are dropped without one, and an unknown mark is kept without one unless `keepUnknownMarks` is `false`, see below):
 
 ```js
 editor.addEventListener('invaliddata', (event) => {
@@ -455,7 +455,7 @@ const lines = event.detail.issues.map((issue) => formatInvalidDataIssue(issue, t
 | `attrs-not-an-object` | - | `must be an object, left out` |
 | `mark-without-type` | - | `a mark without a "type", left out` |
 | `text-not-a-string` | - | `a text node needs a string, left out` |
-| `unknown-mark` | `mark` | `the editor has no "{mark}" mark, removed` |
+| `unknown-mark` | `mark` | `the editor has no "{mark}" mark, removed` (only with `keepUnknownMarks: false`; otherwise the mark is kept and nothing is reported) |
 | `repeated-mark` | `mark` | `a second "{mark}" mark on the same text, removed` |
 | `misplaced-block` | - | `does not fit the document structure, kept as a locked block` |
 | `load-failed` | - | `the editor could not load it` |
@@ -508,11 +508,14 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 ```
 
 > `version: "doc@1"` is the version of the **JSON format**, not the npm version. If the format changes later, the library will still read old `doc@1` documents, and
-> **node types** the editor does not know are written back unchanged, so they are not lost on the way. Limits you must know: a **mark** the editor does not have
-> (for example `link`, `highlight`) **is removed** (the text stays) and reported as `unknown-mark`; unknown **attributes** on nodes the editor does know are dropped
-> without a report, and unknown keys next to `version`/`layout`/`content` are not kept.
+> **node types** the editor does not know are written back unchanged, so they are not lost on the way. Since 0.23.0 the same is true for a **mark** the editor does not
+> have (for example `link`, `highlight` from another system): it stays on its text (the text can be edited, copied and pasted inside the editor; the mark draws nothing, is not
+> carried on to text typed at its end, and the "Clear formatting" button keeps it) and is saved again exactly as it came. Set `keepUnknownMarks: false` (attribute
+> `keep-unknown-marks="false"`) for the old behaviour: such a mark is removed (the text stays) and reported as `unknown-mark`. Since 0.24.0 the other **keys next to `version`/`layout`/`content`** (a title, an id, your own data) are kept too: they come back in `getValue()`, `onChange` and the `change` event as they were loaded,
+> and `setValue` replaces them with those of the new document (the editor itself never reads them; set `keepExtraKeys: false`, attribute `keep-extra-keys="false"`, to write only the three keys).
+> Limit you must know: unknown **attributes** on nodes the editor does know are dropped without a report.
 > Nodes and marks added by your own `extensions` option count as known: they load as themselves and are saved again. Load such a document with the same extensions;
-> an editor without them removes the marks, so do not save from it. If your system needs other data, store it separately outside this library's JSON.
+> an editor without them keeps their marks as unknown ones (or removes them with `keepUnknownMarks: false`). Your own data may sit next to `content` in the same JSON (keep it small and plain JSON: numbers, text, lists, objects), or be stored separately outside this library's JSON.
 
 ---
 
@@ -537,6 +540,8 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `ruler-indent="false"` | `rulerIndent` (default `true`) | The two paragraph indent markers (first line, whole paragraph) on the ruler above the page. On by default; `ruler-indent="false"` leaves them out. |
 | `tab-key="tab\|focus"` | `tabKey` (`'tab' \| 'focus'`) | What the Tab key does in the page. `tab` (default, like Word): Tab inserts a tab stop (in a list it indents the item, in a table it moves to the next cell). `focus`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, **Escape then Tab** (or Shift+Tab) leaves the editor, so a keyboard user is never trapped (WCAG 2.1.2). Changing it rebuilds the editor from its content. |
 | `repeat-table-headers="false"` | `repeatTableHeaders` (default `true`) | `false` never draws the copy of a table's header row at the top of the next pages, whatever the tables say (section 10, "Repeating the header row"). Changing it rebuilds the editor from its content. |
+| `keep-extra-keys="false"` | `keepExtraKeys` (default `true`) | `false` writes only `version`, `layout` and `content`: other keys of the document JSON (a title, an id) are not kept. On by default: they are kept and given back by `getValue()`, `onChange` and the `change` event. Changing it rebuilds the editor from its content. |
+| `keep-unknown-marks="false"` | `keepUnknownMarks` (default `true`) | `false` removes a mark the editor does not have (a `link` or `highlight` from another system) on load and reports it as `unknown-mark`. On by default: such a mark stays on its text and is saved again unchanged. Changing it rebuilds the editor from its content. |
 | `layout-history="false"` | `layoutHistory` (default `true`) | `false` keeps the page layout (paper size, margins, line spacing) out of the undo history, so Ctrl+Z reaches only the text. On by default: a change from the toolbar or the ruler is one undo step. Changing it rebuilds the editor from its content. |
 | `tall-line-overflow="clip\|visible"` | `tallLineOverflow` (`'clip' \| 'visible'`) | A line taller than the content area of a page (a very large font on a small page, such as 400 pt on A5). `clip` (default): the line is limited to the content area, the text after it starts on the next page, and what its glyphs draw beyond the edge of the paper is cut off. `visible`: the line keeps its full height and may run over the margin, the gap between two pages and the next page. Changing it rebuilds the editor from its content. |
 | `editor-label="..."` | `editorLabel` | The accessible name of the page, announced by screen readers. Default `Document editor`. Changing it rebuilds the editor from its content. |
@@ -562,7 +567,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
@@ -579,7 +584,7 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 // ed.getValue() / ed.setValue() / ed.setLayout() / ed.destroy() ...
 ```
 
-Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
+Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
 
 ---
 

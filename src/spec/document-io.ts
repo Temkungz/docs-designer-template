@@ -41,10 +41,12 @@ export const KNOWN_NODE_TYPES: ReadonlySet<string> = new Set([
 ])
 
 /** Mark type names of the editor schema built by `createExtensions()`. */
-export const KNOWN_MARK_TYPES: ReadonlySet<string> = new Set(['bold', 'italic', 'strike', 'code', 'underline', 'textStyle'])
+export const KNOWN_MARK_TYPES: ReadonlySet<string> = new Set(['bold', 'italic', 'strike', 'code', 'underline', 'textStyle', 'unknownMark'])
 
 export const UNKNOWN_BLOCK_TYPE = 'unknownBlock'
 export const UNKNOWN_INLINE_TYPE = 'unknownInline'
+/** Holds a mark the editor does not know (`attrs.raw` = the mark's own JSON), so it is saved again as it came. */
+export const UNKNOWN_MARK_TYPE = 'unknownMark'
 
 /** Nodes whose children are inline (text-like). Everything else holds blocks. */
 const INLINE_CONTAINERS: ReadonlySet<string> = new Set(['paragraph', 'heading'])
@@ -81,12 +83,12 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 function cloneJson<T>(value: T): T {
   if (Array.isArray(value)) return value.map((item) => cloneJson(item)) as T
   if (isPlainObject(value)) {
-    const out: Record<string, unknown> = {}
-    for (const key of Object.keys(value)) {
-      const v = value[key]
-      if (v !== undefined) out[key] = cloneJson(v)
-    }
-    return out as T
+    // fromEntries defines own properties, so a key called `__proto__` in parsed JSON stays data and does not become the prototype.
+    return Object.fromEntries(
+      Object.keys(value)
+        .filter((key) => value[key] !== undefined)
+        .map((key) => [key, cloneJson(value[key])]),
+    ) as T
   }
   return value
 }
@@ -107,8 +109,9 @@ function opaqueNode(original: JsonNode, inline: boolean): JsonNode {
  * - An unknown node inside a paragraph/heading becomes `unknownInline`, anywhere else `unknownBlock`.
  * - If an unknown node sits where the schema only allows specific children (a list, a table, a table
  *   row, the first child of a list item) the whole container becomes opaque so the document stays valid.
- * - Unknown marks are removed, the text is kept (marks cannot be carried by an opaque node
- *   without making the text uneditable), and `report` hears about each one.
+ * - An unknown mark (a `link` from another system, say) stays on its text as an `unknownMark` that carries the mark's JSON in
+ *   `attrs.raw`, so it is saved again unchanged and the text stays editable. When `known.marks` has no `unknownMark` (the editor
+ *   option `keepUnknownMarks: false`) the mark is removed instead, the text is kept, and `report` hears about each one.
  */
 export function toEditorContent(json: JsonNode, known: KnownTypes = BUILT_IN, report?: ReportProblem): JsonNode {
   const removed: InvalidDataIssue[] = []
@@ -136,13 +139,19 @@ function convert(node: JsonNode, inInlineContext: boolean, depth: number, path: 
   if (Array.isArray(node.marks)) {
     // A second mark of the same type is removed too, unless the mark allows it (the editor schema otherwise holds one per type).
     const seen = new Set<string>()
-    const marks = node.marks.filter((m) => {
-      if (!isPlainObject(m) || typeof m.type !== 'string') return false
-      const code = !known.marks.has(m.type) ? 'unknown-mark' : seen.has(m.type) && !known.repeatableMarks.has(m.type) ? 'repeated-mark' : null
-      if (code) removed.push(invalidDataIssue(code, `${path}.marks`, { mark: m.type }))
+    const marks: Mark[] = []
+    for (const m of node.marks) {
+      if (!isPlainObject(m) || typeof m.type !== 'string') continue
+      // A mark called `unknownMark` in the input is wrapped like any other it does not know, so what comes back is what went in.
+      if (!known.marks.has(m.type) || m.type === UNKNOWN_MARK_TYPE) {
+        if (known.marks.has(UNKNOWN_MARK_TYPE)) marks.push({ type: UNKNOWN_MARK_TYPE, attrs: { raw: cloneJson(m) } })
+        else removed.push(invalidDataIssue('unknown-mark', `${path}.marks`, { mark: m.type }))
+        continue
+      }
+      if (seen.has(m.type) && !known.repeatableMarks.has(m.type)) removed.push(invalidDataIssue('repeated-mark', `${path}.marks`, { mark: m.type }))
+      else marks.push(m)
       seen.add(m.type)
-      return code === null
-    })
+    }
     if (marks.length > 0) out.marks = cloneJson(marks)
     else delete out.marks
   }
@@ -186,6 +195,16 @@ function restore(node: JsonNode, depth: number): JsonNode | null {
   }
   if (depth > MAX_DEPTH) return cloneJson(node)
   const out = cloneShallowWithoutChildren(node)
+  // An `unknownMark` is the mark it carries, as it came in (one with nothing usable in it is dropped).
+  if (Array.isArray(out.marks)) {
+    const marks = out.marks.flatMap((m): Mark[] => {
+      if (m.type !== UNKNOWN_MARK_TYPE) return [m]
+      const raw = m.attrs?.raw
+      return isPlainObject(raw) && typeof raw.type === 'string' ? [cloneJson(raw) as Mark] : []
+    })
+    if (marks.length > 0) out.marks = marks
+    else delete out.marks
+  }
   // A table that does not repeat its header row is stored as it always was, without the attribute.
   if (node.type === 'table' && isPlainObject(out.attrs) && out.attrs.repeatHeader !== true && 'repeatHeader' in out.attrs) {
     const rest = { ...out.attrs }
@@ -305,7 +324,26 @@ export function unreadableReason(input: unknown): string | null {
  *
  * `report` hears about everything that was given but could not be kept as it is.
  */
-export function normalizeDocument(input: unknown, report?: ReportProblem): DocumentJson {
+/** The keys of the wrapper that this library owns; every other key is the host's. */
+const WRAPPER_KEYS: ReadonlySet<string> = new Set(['version', 'layout', 'content'])
+
+/**
+ * The host's own keys next to `version` / `layout` / `content`, copied (JSON data only). `__proto__` is never copied, whatever the input says.
+ */
+export function documentExtras(input: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.keys(input)
+      .filter((key) => !WRAPPER_KEYS.has(key) && key !== '__proto__' && input[key] !== undefined)
+      .map((key) => [key, cloneJson(input[key])]),
+  )
+}
+
+export interface NormalizeDocumentOptions {
+  /** Keep the keys next to `version` / `layout` / `content` (default true). `false` writes only those three, as before 0.24.0. */
+  keepExtraKeys?: boolean
+}
+
+export function normalizeDocument(input: unknown, report?: ReportProblem, options: NormalizeDocumentOptions = {}): DocumentJson {
   if (!isPlainObject(input)) {
     if (input !== null && input !== undefined) tell(report, 'document-not-an-object', 'document')
     return { version: DOCUMENT_VERSION, layout: normalizeLayout(), content: emptyContent() }
@@ -318,6 +356,7 @@ export function normalizeDocument(input: unknown, report?: ReportProblem): Docum
   }
   if (input.layout !== undefined && !isPlainObject(input.layout)) tell(report, 'not-an-object', 'layout')
   return {
+    ...(options.keepExtraKeys === false ? {} : documentExtras(input)),
     version: DOCUMENT_VERSION,
     layout: normalizeLayout(isPlainObject(input.layout) ? (input.layout as Partial<PageLayout>) : {}, report),
     content: normalizeContent(input.content, report),

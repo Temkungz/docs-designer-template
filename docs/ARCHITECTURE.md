@@ -1,6 +1,6 @@
 # Architecture
 
-_Last edited: 2026-12-18 17:51 (Asia/Bangkok)_
+_Last edited: 2026-12-18 19:42 (Asia/Bangkok)_
 
 Goal: a Word-like page + ruler editor (A4 by default) that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
@@ -30,8 +30,13 @@ The paper is `layout.size` (`A4`, `A5`, `A3`, `Letter`, `Legal` or `custom` with
 `normalizeLayout` also keeps at least 20 mm of text between opposite margins. Optional keys are written only when used, so older documents are unchanged.
 
 `content` is Tiptap/ProseMirror JSON. "Known" means known to the schema of this editor, so nodes and marks of a host's own `extensions` are loaded as themselves.
-Other node types are kept (as opaque `unknownBlock` / `unknownInline` nodes) and written back unchanged. Limits: other *marks* are removed and reported,
-unknown *attributes* on known nodes are dropped (the text stays), and unknown top-level keys of the document wrapper are not kept.
+Other node types are kept (as opaque `unknownBlock` / `unknownInline` nodes) and written back unchanged. Other *marks* are kept too since 0.23.0: each one stays on its text as an
+`unknownMark` (`src/core/extensions/unknown.ts`, an inclusive-false mark with `excludes: ''` whose `attrs.raw` is the mark's own JSON; it draws nothing and is not carried on to text typed at its
+end) and `fromEditorContent` writes the raw JSON back. The editor option `keepUnknownMarks: false` leaves that extension out of the schema, and the loader then removes such marks and reports `unknown-mark`.
+Limit: unknown *attributes* on known nodes are dropped (the text stays).
+The other keys of the document wrapper (next to `version`, `layout`, `content`: a title, an id, the host's own data) are kept since 0.24.0: `normalizeDocument` copies them (`documentExtras`,
+`src/spec/document-io.ts`; a key called `__proto__` is never copied), the editor holds them in `getValue()`'s closure, gives a fresh copy with every `getValue()` / `onChange`, and `setValue`
+replaces them with those of the new document. The editor never reads them. The editor option `keepExtraKeys: false` writes only the three keys, as before.
 
 A value gets into the editor in one place, `loadDocument` (`src/core/content-io.ts`), at creation and in `setValue`:
 `unreadableIssue` (is there a document at all?), then `normalizeDocument` with a collector for what it had to change, then `toEditorContent` with the types of the editor schema, then a check against that schema.

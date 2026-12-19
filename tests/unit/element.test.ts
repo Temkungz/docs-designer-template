@@ -507,6 +507,62 @@ describe('tall-line-overflow of the element', () => {
   })
 })
 
+describe('keep-unknown-marks of the element', () => {
+  type El = HTMLElement & { keepUnknownMarks: boolean; getValue(): { content: unknown } }
+  const linked = { content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a', marks: [{ type: 'link', attrs: { href: 'x' } }] }] }] } }
+
+  it('is on by default; the attribute and the property switch it off and on', () => {
+    const el = create() as unknown as El
+    document.body.append(el)
+    expect(el.keepUnknownMarks).toBe(true)
+    el.setAttribute('keep-unknown-marks', 'false')
+    expect(el.keepUnknownMarks).toBe(false)
+    el.removeAttribute('keep-unknown-marks')
+    expect(el.keepUnknownMarks).toBe(true)
+    el.keepUnknownMarks = false
+    expect(el.keepUnknownMarks).toBe(false)
+    el.remove()
+  })
+
+  it('keeps an unknown mark through setValue and getValue while it is on, and removes it when it is off', () => {
+    const el = create() as unknown as El & { setValue(value: unknown): void }
+    document.body.append(el)
+    el.setValue(linked)
+    expect(JSON.stringify(el.getValue().content)).toContain('"link"')
+    el.keepUnknownMarks = false
+    el.setValue(linked)
+    expect(JSON.stringify(el.getValue().content)).not.toContain('"link"')
+    el.remove()
+  })
+})
+
+describe('keep-extra-keys of the element', () => {
+  type El = HTMLElement & { keepExtraKeys: boolean; getValue(): Record<string, unknown>; setValue(value: unknown): void }
+  const titled = { title: 'Contract', content: { type: 'doc', content: [{ type: 'paragraph' }] } }
+
+  it('is on by default; the attribute and the property switch it off and on', () => {
+    const el = create() as unknown as El
+    document.body.append(el)
+    expect(el.keepExtraKeys).toBe(true)
+    el.setAttribute('keep-extra-keys', 'false')
+    expect(el.keepExtraKeys).toBe(false)
+    el.removeAttribute('keep-extra-keys')
+    expect(el.keepExtraKeys).toBe(true)
+    el.remove()
+  })
+
+  it('gives the extra keys back while it is on and not when it is off', () => {
+    const el = create() as unknown as El
+    document.body.append(el)
+    el.setValue(titled)
+    expect(el.getValue().title).toBe('Contract')
+    el.keepExtraKeys = false
+    el.setValue(titled)
+    expect(el.getValue().title).toBeUndefined()
+    el.remove()
+  })
+})
+
 describe('layout-history of the element', () => {
   type El = HTMLElement & { layoutHistory: boolean; setLayout(patch: object, options?: object): void; editor: { tiptap: { can(): { undo(): boolean }; commands: { undo(): boolean } } } | null }
 

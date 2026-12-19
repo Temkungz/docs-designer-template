@@ -717,7 +717,17 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
       case 'clearFormat': {
         const button = makeButton('clearFormat', labels.clearFormat)
         button.addEventListener('click', () => {
-          tiptap().chain().focus().unsetAllMarks().run()
+          // Like Word, which keeps a hyperlink: the marks this editor holds for data it does not know stay.
+          tiptap()
+            .chain()
+            .focus()
+            .command(({ tr, state }) => {
+              for (const { $from, $to } of state.selection.ranges) {
+                for (const type of Object.values(state.schema.marks)) if (type.name !== 'unknownMark') tr.removeMark($from.pos, $to.pos, type)
+              }
+              return true
+            })
+            .run()
         })
         root.appendChild(button)
         controls.push({

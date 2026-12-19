@@ -45,6 +45,20 @@ export interface DocumentEditorOptions {
    * not be undone and Ctrl+Z only reaches the text. Read when the editor is created.
    */
   layoutHistory?: boolean
+  /**
+   * What happens to a mark in the loaded JSON that this editor does not have (a `link` or `highlight` from another system). Default
+   * true: it stays on its text, draws nothing, and is saved again unchanged, so a document passes through without losing it. `false`
+   * removes it on load (the text stays) and reports each one as `unknown-mark`, as before 0.22.3. Marks of your own `extensions` count as
+   * known either way. Read when the editor is created.
+   */
+  keepUnknownMarks?: boolean
+  /**
+   * Keys of the document JSON next to `version`, `layout` and `content` (a title, an id, your own data). Default true: they are kept
+   * as they came and `getValue()`, `onChange` and the `change` event give them back, so a document passes through without losing them.
+   * `false` writes only the three keys, as before 0.24.0. The editor reads and writes them but never uses them. `setValue` replaces
+   * them with those of the new document. Read when the editor is created.
+   */
+  keepExtraKeys?: boolean
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
   /** Called when `setSpellcheck` really changes the setting, not for the initial value. */

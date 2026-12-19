@@ -58,16 +58,43 @@ describe('toEditorContent / fromEditorContent', () => {
     expect(fromEditorContent(out)).toEqual(input)
   })
 
-  it('drops unknown marks but keeps the text and the known marks', () => {
+  it('carries unknown marks on their text as unknownMark and gives them back as they came', () => {
     const input = doc({
       type: 'paragraph',
       content: [{ type: 'text', text: 'hi', marks: [{ type: 'bold' }, { type: 'mysteryMark', attrs: { x: 1 } }] }, { type: 'text', text: 'only unknown', marks: [{ type: 'mysteryMark' }] }],
     })
-    const out = toEditorContent(input)
+    const reports: string[] = []
+    const out = toEditorContent(input, undefined, (message) => reports.push(message))
+    expect(out.content?.[0]?.content).toEqual([
+      { type: 'text', text: 'hi', marks: [{ type: 'bold' }, { type: 'unknownMark', attrs: { raw: { type: 'mysteryMark', attrs: { x: 1 } } } }] },
+      { type: 'text', text: 'only unknown', marks: [{ type: 'unknownMark', attrs: { raw: { type: 'mysteryMark' } } }] },
+    ])
+    expect(reports).toEqual([])
+    expect(fromEditorContent(out)).toEqual(input)
+  })
+
+  it('drops unknown marks, keeping the text and the known marks, when the editor has no unknownMark', () => {
+    const input = doc({
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'hi', marks: [{ type: 'bold' }, { type: 'mysteryMark', attrs: { x: 1 } }] }, { type: 'text', text: 'only unknown', marks: [{ type: 'mysteryMark' }] }],
+    })
+    const known = { nodes: KNOWN_NODE_TYPES, marks: new Set([...KNOWN_MARK_TYPES].filter((name) => name !== 'unknownMark')), textblocks: new Set(['paragraph', 'heading']), repeatableMarks: new Set<string>() }
+    const out = toEditorContent(input, known)
     expect(out.content?.[0]?.content).toEqual([
       { type: 'text', text: 'hi', marks: [{ type: 'bold' }] },
       { type: 'text', text: 'only unknown' },
     ])
+  })
+
+  it('wraps a mark that is itself called unknownMark in the input, so it comes back as it went in', () => {
+    const input = doc({ type: 'paragraph', content: [{ type: 'text', text: 'x', marks: [{ type: 'unknownMark', attrs: { raw: { type: 'link' } } }] }] })
+    expect(fromEditorContent(toEditorContent(input))).toEqual(input)
+  })
+
+  it('gives back nothing for an unknownMark that carries nothing usable', () => {
+    const marks = [{ type: 'unknownMark', attrs: { raw: 5 } }, { type: 'unknownMark' }, { type: 'bold' }]
+    const out = fromEditorContent(doc({ type: 'paragraph', content: [{ type: 'text', text: 'x', marks }] }))
+    expect(out.content?.[0]?.content?.[0]?.marks).toEqual([{ type: 'bold' }])
   })
 
   it('keeps only the first mark of each type so the editor schema accepts the text', () => {
@@ -255,5 +282,43 @@ describe('validateDocument', () => {
   it('caps the number of reported errors', () => {
     const many = Array.from({ length: 500 }, () => ({ type: 1 }))
     expect(validateDocument({ ...valid(), content: { type: 'doc', content: many } }).errors.length).toBeLessThanOrEqual(50)
+  })
+})
+
+describe('keys next to version, layout and content', () => {
+  const input = { version: 'doc@1', layout: { size: 'A4' }, content: doc(p('x')), title: 'Contract', meta: { id: 7, tags: ['a', { b: null }] } }
+
+  it('are kept as they came by default, copied and not shared with the input', () => {
+    const out = normalizeDocument(input)
+    expect(out.title).toBe('Contract')
+    expect(out.meta).toEqual(input.meta)
+    expect(out.meta).not.toBe(input.meta)
+    expect(Object.keys(out).slice(-3)).toEqual(['version', 'layout', 'content'])
+  })
+
+  it('are left out with keepExtraKeys: false', () => {
+    const out = normalizeDocument(input, undefined, { keepExtraKeys: false })
+    expect(Object.keys(out).sort()).toEqual(['content', 'layout', 'version'])
+  })
+
+  it('never replace version, layout or content, and an undefined one is not written', () => {
+    const out = normalizeDocument({ ...input, nothing: undefined })
+    expect(out.version).toBe('doc@1')
+    expect('nothing' in out).toBe(false)
+  })
+
+  it('keep a key called __proto__ as data and never change a prototype', () => {
+    const parsed = JSON.parse('{"version":"doc@1","content":{"type":"doc","content":[]},"__proto__":{"polluted":true},"meta":{"__proto__":{"deep":1}}}')
+    const out = normalizeDocument(parsed)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(Object.getPrototypeOf(out)).toBe(Object.prototype)
+    expect(Object.keys(out)).not.toContain('__proto__')
+    const meta = out.meta as Record<string, unknown>
+    expect(Object.getPrototypeOf(meta)).toBe(Object.prototype)
+    expect(Object.keys(meta)).toEqual(['__proto__'])
+  })
+
+  it('a bare doc has none', () => {
+    expect(Object.keys(normalizeDocument(doc(p('x'))))).toEqual(['version', 'layout', 'content'])
   })
 })

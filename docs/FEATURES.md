@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-18 17:51 (Asia/Bangkok) - matches version 0.22.2_
+_Last edited: 2026-12-18 19:42 (Asia/Bangkok) - matches version 0.24.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -24,7 +24,9 @@ How to read the tables:
 | Print only the editor's pages, on the document's paper size (Ctrl/Cmd+P). Several editors on one web page each start on a new sheet; their own paper size, margins and page numbers apply in Chrome and Edge, not in Safari (see README, Known limits) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
 | View mode and edit mode | ours | eye / pencil switch | `setEditable()`, `mode` / `editable` attribute | yes | unit + browser |
 | Document JSON `doc@1`, unknown nodes kept unchanged | ours | - | `getValue()` / `setValue()`, `value` | yes (live JSON box) | unit |
-| Report of data that cannot be used as given (document structure, marks, layout, options), each problem with a code to translate (`formatInvalidDataIssue`). Unknown attributes are still dropped without a report | ours | - | `onInvalidData` option / prop, `invaliddata` event; console warning by default | yes ("Load JSON" with a wrong value) | unit + browser |
+| Other keys of the document JSON next to `version` / `layout` / `content` (a title, an id, your own data) are kept and given back (since 0.24.0) | ours | - | `keepExtraKeys` option / prop (default `true`), `keep-extra-keys` attribute; `false` writes only the three keys | yes ("Try it" list, live JSON box) | unit + browser |
+| Marks the editor does not have (a `link` or `highlight` from another system) stay on their text, draw nothing and are saved again unchanged; Clear formatting keeps them (since 0.23.0) | ours | - | `keepUnknownMarks` option / prop (default `true`), `keep-unknown-marks` attribute; `false` removes them on load and reports `unknown-mark` | yes ("Try it" list, live JSON box) | unit + browser |
+| Report of data that cannot be used as given (document structure, marks, layout, options), each problem with a code to translate (`formatInvalidDataIssue`). Unknown attributes are still dropped without a report; an unknown mark is reported only when `keepUnknownMarks` is `false` | ours | - | `onInvalidData` option / prop, `invaliddata` event; console warning by default | yes ("Load JSON" with a wrong value) | unit + browser |
 | Tab key mode and keyboard way out (Escape, then Tab) | ours | - | `tabKey` option (`tab` default, `focus`) / `tab-key` attribute; Escape then Tab always leaves the editor | yes ("Try it" list; press Esc, then Tab) | unit + browser |
 | Accessible name of the page for screen readers (`role="textbox"`, multiline) | ours | - | `editorLabel` option (default `Document editor`) / `editor-label` attribute | yes (the default name) | unit + browser |
 | Toolbar menus from the keyboard: Enter or Space opens a menu on its first entry, arrows move, Escape closes, Tab out closes | ours | - | automatic | yes | browser |

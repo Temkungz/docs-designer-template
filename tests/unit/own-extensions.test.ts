@@ -75,8 +75,67 @@ describe('own extensions', () => {
     expect(reports).toEqual([])
   })
 
-  it('removes a mark no extension has, and says so', () => {
-    const { editor, reports } = make({ value: wrap(p(text('linked', { type: 'link' }, { type: 'bold' }))) })
+  it('keeps a mark no extension has, with nothing to report, and gives it back as it came', () => {
+    const value = wrap(p(text('linked', { type: 'link', attrs: { href: 'https://example.com' } }, { type: 'bold' })))
+    const { editor, element, reports } = make({ value })
+    expect(element.querySelector('[data-unknown-mark="link"]')?.textContent).toBe('linked')
+    // The order of marks on one text follows the schema, so compare them as a set.
+    const marks = (blocks(editor)[0] as { content: { marks: { type: string }[] }[] }).content[0]!.marks
+    expect(marks).toHaveLength(2)
+    expect(marks).toContainEqual({ type: 'link', attrs: { href: 'https://example.com' } })
+    expect(marks).toContainEqual({ type: 'bold' })
+    editor.setValue(editor.getValue())
+    expect(JSON.stringify(blocks(editor))).toContain('"href":"https://example.com"')
+    expect(reports).toEqual([])
+  })
+
+  it('keeps two different unknown marks on one text, and the text stays editable', () => {
+    const { editor } = make({ value: wrap(p(text('ab', { type: 'link', attrs: { href: 'x' } }, { type: 'highlight', attrs: { color: 'y' } }))) })
+    editor.tiptap.commands.setTextSelection(2)
+    editor.tiptap.commands.insertContent('Z')
+    const types = (blocks(editor)[0] as { content: { marks: { type: string }[] }[] }).content.flatMap((t) => t.marks.map((m) => m.type)).sort()
+    expect(types).toEqual(['highlight', 'link'])
+    expect(editor.tiptap.getText()).toBe('aZb')
+  })
+
+  it('pasted HTML from another page cannot smuggle an unknown mark in; the text comes in plain', () => {
+    const { editor } = make({ value: wrap(p()) })
+    editor.tiptap.commands.insertContent('<p><span data-unknown-mark="link" data-raw=\'{"type":"link","attrs":{"href":"https://evil.example"}}\'>pasted</span></p>', { parseOptions: { preserveWhitespace: false } })
+    expect(editor.tiptap.getText()).toContain('pasted')
+    expect(JSON.stringify(editor.getValue())).not.toContain('evil.example')
+  })
+
+  it('an unknown mark is not carried on to text typed at the end of it', () => {
+    const { editor } = make({ value: wrap(p(text('ab', { type: 'link', attrs: { href: 'x' } }))) })
+    editor.tiptap.commands.setTextSelection(3)
+    editor.tiptap.commands.insertContent('Z')
+    const texts = (blocks(editor)[0] as { content: { text: string; marks?: unknown[] }[] }).content
+    expect(texts.map((t) => [t.text, t.marks?.length ?? 0])).toEqual([['ab', 1], ['Z', 0]])
+  })
+
+  it('keeps the keys next to version, layout and content through load, an edit, onChange and setValue', () => {
+    const changes: object[] = []
+    const value = { title: 'Contract', meta: { id: 7 }, content: { type: 'doc', content: [p(text('ab'))] } } as unknown as DocumentJson
+    const { editor } = make({ value, onChange: (v) => changes.push(v) })
+    expect(editor.getValue()).toMatchObject({ title: 'Contract', meta: { id: 7 } })
+    editor.tiptap.commands.insertContentAt(2, 'Z')
+    expect(changes.at(-1)).toMatchObject({ title: 'Contract', meta: { id: 7 } })
+    // What the host is given is a copy: changing it does not change the editor.
+    ;(editor.getValue().meta as { id: number }).id = 8
+    expect((editor.getValue().meta as { id: number }).id).toBe(7)
+    editor.setValue({ ...value, title: 'Other' } as DocumentJson)
+    expect(editor.getValue().title).toBe('Other')
+    editor.setValue(wrap(p()))
+    expect(editor.getValue().title).toBeUndefined()
+  })
+
+  it('writes only version, layout and content when keepExtraKeys is false', () => {
+    const { editor } = make({ value: { title: 'Contract', content: { type: 'doc', content: [p()] } } as unknown as DocumentJson, keepExtraKeys: false })
+    expect(Object.keys(editor.getValue()).sort()).toEqual(['content', 'layout', 'version'])
+  })
+
+  it('removes a mark no extension has, and says so, when keepUnknownMarks is false', () => {
+    const { editor, reports } = make({ value: wrap(p(text('linked', { type: 'link' }, { type: 'bold' }))), keepUnknownMarks: false })
     expect(blocks(editor)).toEqual([p(text('linked', { type: 'bold' }))])
     expect(reports[0]?.errors).toEqual(['content.content[0].content[0].marks: the editor has no "link" mark, removed'])
     expect(reports[0]?.issues[0]).toMatchObject({ code: 'unknown-mark', params: { mark: 'link' } })
@@ -141,7 +200,7 @@ describe('codes of the reported problems', () => {
     'attrs-not-an-object': () => inDocument([{ type: 'paragraph', attrs: 5 }]),
     'mark-without-type': () => inDocument([p({ type: 'text', text: 'a', marks: [{}] })]),
     'text-not-a-string': () => inDocument([p({ type: 'text' })]),
-    'unknown-mark': () => created({ value: wrap(p(text('a', { type: 'link' }))) }),
+    'unknown-mark': () => created({ value: wrap(p(text('a', { type: 'link' }))), keepUnknownMarks: false }),
     'repeated-mark': () => created({ value: wrap(p(text('a', { type: 'bold' }, { type: 'bold' }))) }),
     'misplaced-block': () => created({ value: wrap(text('loose')) }),
     'not-an-object': () => inDocument([p()], { layout: 5 }),

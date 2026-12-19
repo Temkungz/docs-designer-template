@@ -1,4 +1,4 @@
-import { Node, mergeAttributes } from '@tiptap/core'
+import { Mark, Node, mergeAttributes } from '@tiptap/core'
 
 /**
  * Opaque holders for content the editor schema does not know. The original JSON lives in `attrs.raw`
@@ -97,5 +97,30 @@ export const UnknownInline = Node.create({
       }),
       typeLabel(raw),
     ]
+  },
+})
+
+/**
+ * Holds a mark the editor does not have (a `link` from another system, say) on its text. The mark's own JSON lives in `attrs.raw` and is
+ * written back unchanged by `fromEditorContent`. It draws nothing and the text stays editable; it is not carried on to text typed at its end.
+ * Several can sit on one text. Left out when the editor option `keepUnknownMarks` is false: the loader then removes unknown marks and reports them.
+ */
+export const UnknownMark = Mark.create({
+  name: 'unknownMark',
+  inclusive: false,
+  excludes: '',
+
+  addAttributes() {
+    return { raw: rawAttribute }
+  },
+
+  parseHTML() {
+    // Only HTML of this page session carries the token; anything else is plain text (see SESSION_TOKEN).
+    return [{ tag: 'span[data-unknown-mark]', getAttrs: (element) => (element.getAttribute('data-ddt-session') === SESSION_TOKEN ? null : false) }]
+  },
+
+  renderHTML({ mark, HTMLAttributes }) {
+    const raw = mark.attrs.raw as unknown
+    return ['span', mergeAttributes(HTMLAttributes, { 'data-unknown-mark': typeLabel(raw), 'data-raw': JSON.stringify(raw ?? null), 'data-ddt-session': SESSION_TOKEN }), 0]
   },
 })

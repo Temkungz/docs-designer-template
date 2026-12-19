@@ -49,6 +49,8 @@ const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().t
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
  * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
  * `tall-line-overflow` (`clip` (default, like Word) | `visible`: what happens to a line taller than the content area of a page, such as 400 pt on A5),
+ * `keep-extra-keys` (on by default; `keep-extra-keys="false"` writes only `version`, `layout` and `content` and drops the other keys of the document JSON),
+ * `keep-unknown-marks` (on by default; `keep-unknown-marks="false"` removes marks the editor does not have on load and reports them),
  * `layout-history` (on by default; `layout-history="false"` keeps page setup out of the undo history),
  * `repeat-table-headers` (on by default; `repeat-table-headers="false"` never draws a table's header row again on the next page, whatever the table says),
  * `editor-label` (the accessible name of the page for screen readers, default `Document editor`).
@@ -74,7 +76,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -97,6 +99,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _printOnly = true
   private _repeatTableHeaders = true
   private _layoutHistory = true
+  private _keepUnknownMarks = true
+  private _keepExtraKeys = true
   private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
   private _extensions: AnyExtension[] | null = null
   private _tabKey: TabKeyMode = 'tab'
@@ -212,6 +216,36 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const flag = Boolean(next)
     if (flag === this._layoutHistory) return
     this._layoutHistory = flag
+    this._rebuildEditor()
+  }
+
+  /**
+   * Whether a mark the editor does not have (a `link` from another system) stays on its text and is saved again unchanged (attribute
+   * `keep-unknown-marks`, default on). `keep-unknown-marks="false"` removes such marks on load and reports them (`unknown-mark`).
+   * Changing it rebuilds the editor from its content.
+   */
+  get keepUnknownMarks(): boolean {
+    return this._keepUnknownMarks
+  }
+  set keepUnknownMarks(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._keepUnknownMarks) return
+    this._keepUnknownMarks = flag
+    this._rebuildEditor()
+  }
+
+  /**
+   * Whether the keys of the document JSON next to `version`, `layout` and `content` (a title, an id, your own data) are kept and given
+   * back by `getValue()` and the `change` event (attribute `keep-extra-keys`, default on). `keep-extra-keys="false"` writes only those
+   * three. Changing it rebuilds the editor from its content.
+   */
+  get keepExtraKeys(): boolean {
+    return this._keepExtraKeys
+  }
+  set keepExtraKeys(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._keepExtraKeys) return
+    this._keepExtraKeys = flag
     this._rebuildEditor()
   }
 
@@ -468,6 +502,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('tallLineOverflow')
     this._upgradeProperty('repeatTableHeaders')
     this._upgradeProperty('layoutHistory')
+    this._upgradeProperty('keepUnknownMarks')
+    this._upgradeProperty('keepExtraKeys')
     this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
@@ -535,6 +571,12 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'layout-history':
         this.layoutHistory = next === null || !isFalse(next)
+        break
+      case 'keep-extra-keys':
+        this.keepExtraKeys = next === null || !isFalse(next)
+        break
+      case 'keep-unknown-marks':
+        this.keepUnknownMarks = next === null || !isFalse(next)
         break
       case 'tab-key':
         this.tabKey = next === 'focus' ? 'focus' : 'tab'
@@ -692,6 +734,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
       tallLineOverflow: this._tallLineOverflow,
       repeatTableHeaders: this._repeatTableHeaders,
       layoutHistory: this._layoutHistory,
+      keepUnknownMarks: this._keepUnknownMarks,
+      keepExtraKeys: this._keepExtraKeys,
       editorLabel: this._editorLabel ?? undefined,
       onInvalidData: (report) => this._invalidData(report),
       onChange: (value) => this._emit('change', value),

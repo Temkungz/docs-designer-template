@@ -20,4 +20,6 @@ export interface DocumentJson {
   version: typeof DOCUMENT_VERSION
   layout: import('./layout.js').PageLayout
   content: JsonNode
+  /** Other keys of the wrapper (a title, an id, your own data). Kept as they came since 0.24.0, unless `keepExtraKeys` is false. */
+  [extra: string]: unknown
 }

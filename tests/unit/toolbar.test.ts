@@ -235,6 +235,19 @@ describe('createToolbar: clear formatting', () => {
     expect(button('Clear formatting').disabled).toBe(true)
   })
 
+  it('keeps a mark the editor holds for data it does not know (a hyperlink from another system), as Word keeps a link', async () => {
+    const value = { ...paragraphDoc, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Hello', marks: [{ type: 'bold' }, { type: 'link', attrs: { href: 'https://example.com' } }] }] }] } }
+    editor.setValue(value as never)
+    toolbar = createToolbar({ element: host, editor, items: ['clearFormat'] })
+    selectAll()
+    click(button('Clear formatting'))
+    await tick()
+    const after = JSON.stringify(editor.getValue().content)
+    expect(after).not.toContain('"bold"')
+    expect(after).toContain('"link"')
+    expect(after).toContain('https://example.com')
+  })
+
   it('is part of the default toolbar, right after strikethrough', () => {
     toolbar = createToolbar({ element: host, editor })
     const labels = [...host.querySelectorAll('button.ddt-tb-btn')].map((b) => b.getAttribute('aria-label'))

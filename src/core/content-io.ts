@@ -66,7 +66,7 @@ export interface LoadedDocument {
 }
 
 /** The one way a value gets into the editor, at creation and in `setValue`. Never throws; `null` / `undefined` give an empty page. */
-export function loadDocument(input: unknown, schema: Schema): LoadedDocument {
+export function loadDocument(input: unknown, schema: Schema, options: { keepExtraKeys?: boolean } = {}): LoadedDocument {
   const unreadable = unreadableIssue(input)
   if (unreadable) {
     const document = emptyDocument()
@@ -74,7 +74,7 @@ export function loadDocument(input: unknown, schema: Schema): LoadedDocument {
   }
   const issues: InvalidDataIssue[] = []
   const collect = (_message: string, issue: InvalidDataIssue): void => void issues.push(issue)
-  const document = normalizeDocument(input, collect)
+  const document = normalizeDocument(input, collect, options)
   const content = lockMisplacedBlocks(document.content, toEditorContent(document.content, knownTypes(schema), collect), schema, issues)
   return { document, content, report: issues.length > 0 ? invalidDataReport('repaired', issues.slice(0, MAX_REPORTED)) : null }
 }

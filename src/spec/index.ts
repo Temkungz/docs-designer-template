@@ -10,13 +10,15 @@ export {
   KNOWN_NODE_TYPES,
   UNKNOWN_BLOCK_TYPE,
   UNKNOWN_INLINE_TYPE,
+  UNKNOWN_MARK_TYPE,
   fromEditorContent,
   normalizeDocument,
+  documentExtras,
   toEditorContent,
   unreadableReason,
   validateDocument,
 } from './document-io.js'
-export type { KnownTypes } from './document-io.js'
+export type { KnownTypes, NormalizeDocumentOptions } from './document-io.js'
 export * from './pagination.js'
 export * from './thai-wtt.js'
 export * from './shortcuts.js'

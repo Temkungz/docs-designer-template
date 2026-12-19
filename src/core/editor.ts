@@ -6,6 +6,7 @@ import {
   mergeLayoutPatch,
   pageSizeMm,
   contentSizeMm,
+  documentExtras,
   mmToPx,
   normalizeLayout,
   normalizeParagraphIndent,
@@ -205,6 +206,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       thaiInputCheck: checked.thaiInputCheck,
       tabKey: checked.tabKey,
       contentWidthMm: () => contentSizeMm(layout.marginsMm, pageSizeMm(layout)).width,
+      keepUnknownMarks: options.keepUnknownMarks !== false,
     }),
     Pagination.configure({
       getMetrics: () => pageMetricsPx(layout),
@@ -226,7 +228,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       },
     }),
   ]
-  const initial = loadDocument(options.value, getSchema(extensions))
+  const keepExtraKeys = options.keepExtraKeys !== false
+  const initial = loadDocument(options.value, getSchema(extensions), { keepExtraKeys })
+  let extraKeys = documentExtras(initial.document)
   layout = mergeLayout(initial.document.layout, options.layout ?? {}, (_message, issue) => optionIssues.push(prefixIssue('options.', issue)))
 
   const tiptap = new Editor({
@@ -251,6 +255,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   })
 
   const getValue = (): DocumentJson => ({
+    // A fresh copy each time, so a host that changes what it was given cannot change the editor's.
+    ...documentExtras(extraKeys),
     version: DOCUMENT_VERSION,
     layout: { ...layout, marginsMm: { ...layout.marginsMm } },
     content: contentFromEditor(tiptap.getJSON() as DocumentJson['content']),
@@ -272,7 +278,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const api: DocumentEditor = {
     getValue,
     setValue(value) {
-      const next = loadDocument(value, tiptap.schema)
+      const next = loadDocument(value, tiptap.schema, { keepExtraKeys })
       const rejected = (cause?: unknown): Error =>
         Object.assign(new Error('docs-designer-template: setValue() was rejected, the document is unchanged', { cause }), { name: 'InvalidDataError' })
       // A value that holds no document must not replace the current one by an empty page.
@@ -282,6 +288,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       }
       const previousLayout = layout
       layout = next.document.layout
+      const previousExtraKeys = extraKeys
+      extraKeys = documentExtras(next.document)
       const previousEpoch = layoutEpoch++
       previewBase = null
       // Loading a document is not an edit: it must not be undoable (Ctrl+Z would blank the page).
@@ -290,12 +298,14 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
         ok = tiptap.chain().setMeta('addToHistory', false).setContent(next.content, false, undefined, { errorOnInvalidContent: true }).run()
       } catch (error) {
         layout = previousLayout
+        extraKeys = previousExtraKeys
         layoutEpoch = previousEpoch
         reportInvalid(invalidDataReport('rejected', [invalidDataIssue('load-failed', 'content')]))
         throw rejected(error)
       }
       if (!ok) {
         layout = previousLayout
+        extraKeys = previousExtraKeys
         layoutEpoch = previousEpoch
       }
       applyLayout()

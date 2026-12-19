@@ -11,6 +11,47 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.24.0 - 2026-12-18
+
+The keys of the document JSON next to `version`, `layout` and `content` are no longer lost on the way through the editor (minor: the default changes).
+
+### Fixed
+
+- A document such as `{ "version": "doc@1", "layout": {...}, "content": {...}, "title": "Contract", "meta": { "id": 7 } }` came out of `getValue()` / `onChange` with only the three keys: the extra ones were dropped without a report, so a host that kept its own data in the same JSON lost it after the first edit. They now stay: `getValue()`, `onChange` and the `change` event give them back as they were loaded, with all their values. Nothing is reported for them.
+
+### Added
+
+- Developer switch: the editor option `keepExtraKeys` (default `true`), the element attribute / property `keep-extra-keys` / `keepExtraKeys`, the React prop `keepExtraKeys` and the Vue prop `keepExtraKeys`. `false` writes only `version`, `layout` and `content`, as before 0.24.0. Changing it rebuilds the editor from its content.
+- `documentExtras(document)` and the `NormalizeDocumentOptions` type (`spec`); `normalizeDocument(input, report, { keepExtraKeys })` keeps the extra keys by default. `DocumentJson` now allows other keys (`[extra: string]: unknown`).
+
+### Changed
+
+- `setValue` replaces the extra keys with those of the new document (a document without any has none afterwards). `getValue()` gives a fresh copy each time, so changing what the host was given does not change the editor. The editor never reads the extra keys.
+- A key called `__proto__` in parsed JSON is never copied to the wrapper, and `cloneJson` keeps such a key inside content as plain data instead of letting it set a prototype.
+- Tests: unit (`document-io`, `own-extensions`, `element`) and a new browser spec `tests/browser/qa/extra-keys.spec.mjs` (load, real typing then `onChange`, `setValue`, `keepExtraKeys: false`).
+- Docs: USAGE (the JSON note, the attribute table, React props, Options), FEATURES, ARCHITECTURE, the M5 journal limits table; the demo page has a tip for it; README unchanged (it never listed this limit).
+
+## 0.23.0 - 2026-12-18
+
+A mark the editor does not have (a `link` or `highlight` from another system) is no longer lost when a document is loaded and saved (minor: the default changes).
+
+### Fixed
+
+- A mark in the loaded JSON that the editor has no extension for was removed on load (the text stayed) and reported as `unknown-mark`, so a document that passed through the editor came back without its links, highlights and the like. Such a mark now stays on its text and is written back exactly as it came, with all its attributes. Nothing is reported for it.
+- Marks added by a host's own `extensions` were already kept; a page that loads a document without those extensions now keeps their marks too.
+
+### Added
+
+- `UnknownMark` (exported from the extensions, `src/core/extensions/unknown.ts`): the holder of such a mark. Its `attrs.raw` is the mark's own JSON. It draws nothing (the text looks like plain text), it is not carried on to text typed at its end, several can sit on one text, and HTML copied inside the editor brings it along while HTML from another page does not (the same per-session token as `unknownBlock` / `unknownInline`).
+- Developer switch: the editor option `keepUnknownMarks` (default `true`), the element attribute / property `keep-unknown-marks` / `keepUnknownMarks`, the React prop `keepUnknownMarks` and the Vue prop `keepUnknownMarks`. `false` leaves `UnknownMark` out: an unknown mark is then removed on load and reported as `unknown-mark`, as before 0.23.0. Changing it rebuilds the editor from its content. `createExtensions({ keepUnknownMarks })` and `UNKNOWN_MARK_TYPE` (`spec`) follow the same switch.
+
+### Changed
+
+- "Clear formatting" (`clearFormat`) removes every mark except an unknown one, like Word keeps a hyperlink; before, it ran `unsetAllMarks`.
+- A mark called `unknownMark` in the input JSON is wrapped like any other unknown one, so it comes back as it went in.
+- Tests: unit (`document-io`, `own-extensions`, `toolbar`, `element`) and a new browser spec `tests/browser/qa/unknown-marks.spec.mjs` (load, typing, Enter, undo/redo, copy and paste, Clear formatting, `keepUnknownMarks: false`).
+- Docs: README unchanged (it never listed this limit); USAGE (the JSON note, the invalid-data table, the attribute table, React props, Options), FEATURES, ARCHITECTURE, the M5 journal limits table; the demo page has a tip for it.
+
 ## 0.22.2 - 2026-12-18
 
 The paper size, orientation, margins and line spacing can now be undone and redone with Ctrl/Cmd+Z, like in Word (patch).

@@ -11,7 +11,7 @@ import { FontSize } from './fontSize.js'
 import { TextStyleExtras } from './textStyle.js'
 import { TabStop, ParagraphIndent, type TabKeyMode } from './tabStops.js'
 import { ParaId } from './paraId.js'
-import { UnknownBlock, UnknownInline } from './unknown.js'
+import { UnknownBlock, UnknownInline, UnknownMark } from './unknown.js'
 import { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
 import type { ThaiInputMode } from '../../spec/index.js'
 
@@ -20,7 +20,7 @@ export { FontSize, FONT_SIZE_MIN_PT, FONT_SIZE_MAX_PT, FONT_SIZE_PRESETS_PT, nor
 export { TextStyleExtras, normalizeColor, normalizeFontFamily } from './textStyle.js'
 export { TabStop, ParagraphIndent, INDENT_STEP_MM, INDENT_MAX_MM, TAB_WIDTH_EM, type TabKeyMode, type TabStopOptions, type ParagraphIndentOptions } from './tabStops.js'
 export { ParaId, assignParaIds, planParaIds, deriveParaId, type ParaIdBlock } from './paraId.js'
-export { UnknownBlock, UnknownInline } from './unknown.js'
+export { UnknownBlock, UnknownInline, UnknownMark } from './unknown.js'
 export { RepeatHeaderTable, hasHeaderRow, repeatHeaderState } from './repeatHeaderTable.js'
 export { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
 
@@ -36,6 +36,11 @@ export interface CreateExtensionsOptions {
   tabKey?: TabKeyMode
   /** Width of the text area in mm, read each time an indent command runs. Without it the only indent limit is `INDENT_MAX_MM`. */
   contentWidthMm?: () => number
+  /**
+   * Keep marks the editor does not know (a `link` from another system) on their text and save them again unchanged. Default true.
+   * `false` leaves the `UnknownMark` extension out: such a mark is then removed on load and reported as `unknown-mark`.
+   */
+  keepUnknownMarks?: boolean
 }
 
 /** The complete, ordered list of Tiptap extensions that define the document schema and behaviour. */
@@ -56,6 +61,7 @@ export function createExtensions(options: CreateExtensionsOptions = {}): AnyExte
     ParaId,
     UnknownBlock,
     UnknownInline,
+    ...(options.keepUnknownMarks === false ? [] : [UnknownMark]),
     ...thaiInputCheckExtension(options.thaiInputCheck),
     ...(options.extra ?? []),
   ]
