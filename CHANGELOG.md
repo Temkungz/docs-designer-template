@@ -11,6 +11,26 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.25.0 - 2026-12-21
+
+A paragraph indent that is larger than the text area is drawn no further than the text area allows, so narrow paper no longer breaks the text (minor: the default changes).
+
+### Fixed
+
+- A paragraph with a large indent (for example `indentLeftMm: 100`) on paper that was then made narrow (a text area of 80 mm or 60 mm) lost its whole text width: the text broke into one character per line and ran past the right margin. The indent is now drawn no further than `maxIndentMm` (the text area minus 10 mm, the limit the ruler and the indent buttons already use), so at least 10 mm are left for the text. The first line keeps its distance to the other lines where it fits, and never starts left of the margin.
+
+### Added
+
+- Developer switch: the editor option `shrinkIndent` (default `true`), the element attribute / property `shrink-indent` / `shrinkIndent`, the React prop `shrinkIndent` and the Vue prop `shrinkIndent`. `false` draws the stored indent as it is, as before 0.25.0. Changing it rebuilds the editor from its content.
+- `createExtensions({ shrinkIndent })` and the `shrinkIndent` option of the `ParagraphIndent` extension.
+
+### Changed
+
+- Only the drawing changes. The indent kept in the document (`indentLeftMm`, `indentFirstLineMm`), `getValue()`, `onChange` and the copied HTML keep the stored value (for example 100 mm), and the indent is drawn in full again when the paper is wide again. The inline `margin-left` and `text-indent` stay as stored; with the option on, the element also carries `--ddt-il` and `--ddt-if`, and the rule in the built-in styles (variable `--ddt-imax` on `.ProseMirror`) draws the shrunk indent.
+- `getParagraphIndent()`, the indent markers of the ruler and the indent buttons start from the indent that is drawn, so on narrow paper the markers stand where the text starts and the buttons do not need several presses to take effect.
+- Tests: `tests/browser/qa/indent-shrink.spec.mjs` (new), a ruler check in `tests/browser/ruler-indent.spec.mjs`, unit tests for the option on the extension and the element.
+- Docs: USAGE (the limit note, the attribute table, props and options), FEATURES, ARCHITECTURE (paragraph indent limit) and the demo tip.
+
 ## 0.24.0 - 2026-12-18
 
 The keys of the document JSON next to `version`, `layout` and `content` are no longer lost on the way through the editor (minor: the default changes).

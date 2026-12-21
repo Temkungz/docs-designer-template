@@ -49,6 +49,7 @@ const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().t
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
  * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
  * `tall-line-overflow` (`clip` (default, like Word) | `visible`: what happens to a line taller than the content area of a page, such as 400 pt on A5),
+ * `shrink-indent` (on by default; `shrink-indent="false"` draws a paragraph indent as stored even when it is larger than the text area of a narrow page),
  * `keep-extra-keys` (on by default; `keep-extra-keys="false"` writes only `version`, `layout` and `content` and drops the other keys of the document JSON),
  * `keep-unknown-marks` (on by default; `keep-unknown-marks="false"` removes marks the editor does not have on load and reports them),
  * `layout-history` (on by default; `layout-history="false"` keeps page setup out of the undo history),
@@ -76,7 +77,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'shrink-indent', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -101,6 +102,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _layoutHistory = true
   private _keepUnknownMarks = true
   private _keepExtraKeys = true
+  private _shrinkIndent = true
   private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
   private _extensions: AnyExtension[] | null = null
   private _tabKey: TabKeyMode = 'tab'
@@ -246,6 +248,21 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const flag = Boolean(next)
     if (flag === this._keepExtraKeys) return
     this._keepExtraKeys = flag
+    this._rebuildEditor()
+  }
+
+  /**
+   * Whether a paragraph indent larger than the text area of the page is drawn no further than the text area allows (attribute
+   * `shrink-indent`, default on), so a 100 mm indent does not break the text when the paper is made narrow. Only the drawing changes,
+   * the stored indent stays. `shrink-indent="false"` draws the stored value as it is. Changing it rebuilds the editor from its content.
+   */
+  get shrinkIndent(): boolean {
+    return this._shrinkIndent
+  }
+  set shrinkIndent(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._shrinkIndent) return
+    this._shrinkIndent = flag
     this._rebuildEditor()
   }
 
@@ -504,6 +521,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('layoutHistory')
     this._upgradeProperty('keepUnknownMarks')
     this._upgradeProperty('keepExtraKeys')
+    this._upgradeProperty('shrinkIndent')
     this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
@@ -571,6 +589,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'layout-history':
         this.layoutHistory = next === null || !isFalse(next)
+        break
+      case 'shrink-indent':
+        this.shrinkIndent = next === null || !isFalse(next)
         break
       case 'keep-extra-keys':
         this.keepExtraKeys = next === null || !isFalse(next)
@@ -736,6 +757,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       layoutHistory: this._layoutHistory,
       keepUnknownMarks: this._keepUnknownMarks,
       keepExtraKeys: this._keepExtraKeys,
+      shrinkIndent: this._shrinkIndent,
       editorLabel: this._editorLabel ?? undefined,
       onInvalidData: (report) => this._invalidData(report),
       onChange: (value) => this._emit('change', value),

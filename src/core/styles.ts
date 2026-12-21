@@ -22,6 +22,10 @@ export const BASE_CSS = `
 .ddt-host .ProseMirror{outline:none;color:#111;background:transparent;font-family:'TH Sarabun New','THSarabunNew','Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif;font-size:16pt;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;font-variant-ligatures:none;-webkit-font-smoothing:antialiased}
 .ddt-host .ProseMirror p,.ddt-host .ProseMirror h1,.ddt-host .ProseMirror h2,.ddt-host .ProseMirror h3,.ddt-host .ProseMirror h4,.ddt-host .ProseMirror h5,.ddt-host .ProseMirror h6,.ddt-host .ProseMirror li{margin:0}
 .ddt-host .ProseMirror p{min-height:1em}
+/* shrinkIndent: an indent larger than the text area is drawn no further than --ddt-imax (set on .ProseMirror from the page layout, mm from the left
+   margin). The stored values arrive as --ddt-il (left) and --ddt-if (first line); the first line keeps its distance to the other lines where it fits,
+   like clampParagraphIndent in src/spec. The inline margin-left / text-indent stay as the plain stored values (copy, paste and HTML export read them). */
+.ddt-host .ProseMirror :is(p,h1,h2,h3,h4,h5,h6)[style*="--ddt-i"]{--ddt-l:min(var(--ddt-il,0mm),var(--ddt-imax,100000mm));margin-left:var(--ddt-l)!important;text-indent:calc(min(max(var(--ddt-l) + var(--ddt-if,0mm),0mm),var(--ddt-imax,100000mm)) - var(--ddt-l))!important}
 .ddt-host .ProseMirror p+p{margin-top:0}
 .ddt-host .ProseMirror h1{font-size:var(--ddt-h1-size,1.6em);font-weight:700}
 .ddt-host .ProseMirror h2{font-size:var(--ddt-h2-size,1.35em);font-weight:700}

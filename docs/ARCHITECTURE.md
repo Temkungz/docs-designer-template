@@ -1,6 +1,6 @@
 # Architecture
 
-_Last edited: 2026-12-18 19:42 (Asia/Bangkok)_
+_Last edited: 2026-12-21 00:10 (Asia/Bangkok)_
 
 Goal: a Word-like page + ruler editor (A4 by default) that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
@@ -93,7 +93,7 @@ The decorations are not part of the document, so `getValue()` is never polluted 
 
 One rule, in `src/spec/ruler.ts` (`maxIndentMm`, `clampParagraphIndent`): no line starts left of the left margin or closer than 10 mm to the right margin.
 The ruler's markers and the editor's indent commands both use it; `createDocumentEditor` tells the commands the current text width (`contentWidthMm`).
-It applies when an indent is changed, not when a document is loaded.
+It applies when an indent is changed. A stored indent is not changed when a document is loaded or the paper changes; since 0.25.0 it is only *drawn* within the same limit (`shrinkIndent`, default on): the paragraph's `margin-left` / `text-indent` stay as stored, `--ddt-il` / `--ddt-if` carry the stored numbers, `--ddt-imax` (set on `.ProseMirror` from the layout, `applyLayout`) is the limit, and one rule in `BASE_CSS` (`src/core/styles.ts`) draws `min(left, imax)` and keeps the first line's distance like `clampParagraphIndent`. `getParagraphIndent()` and the indent commands use the same clamp, so the ruler shows what is drawn.
 
 ## Demos
 

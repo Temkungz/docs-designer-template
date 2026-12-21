@@ -40,6 +40,8 @@ export interface DocsDesignerProps {
   keepUnknownMarks?: boolean
   /** Whether the keys of the document JSON next to `version`, `layout` and `content` (a title, an id) are kept and given back by `getValue()` and `onChange`. Default true. Changing it rebuilds the editor. */
   keepExtraKeys?: boolean
+  /** Whether a paragraph indent larger than the text area of the page is drawn no further than the text area allows (display only, the stored indent stays). Default true. Changing it rebuilds the editor. */
+  shrinkIndent?: boolean
   /**
    * Thai input sequence check (WTT 2.0): refuses repeated or stacked tone marks and vowels. Default `'strict'`; `'basic'` is milder,
    * `false` turns it off. An object (`{ mode, typing, paste }`) sets every option. Changing its content rebuilds the editor from its
@@ -117,7 +119,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', repeatTableHeaders = true, layoutHistory = true, keepUnknownMarks = true, keepExtraKeys = true, editorLabel } = props
+  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', repeatTableHeaders = true, layoutHistory = true, keepUnknownMarks = true, keepExtraKeys = true, shrinkIndent = true, editorLabel } = props
   // By content: an object written inline is new on every render and must not rebuild the editor (that would lose the caret).
   const thaiKey = JSON.stringify(thaiInputCheck)
   const containerRef = useRef<HTMLDivElement | null>(null)
@@ -232,6 +234,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       layoutHistory,
       keepUnknownMarks,
       keepExtraKeys,
+      shrinkIndent,
       editorLabel,
       extensions: initial.extensions,
       onInvalidData: (report) => {
@@ -265,7 +268,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, editorLabel])
+  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, editorLabel])
 
   const { value, layout, editable } = props
 
@@ -336,7 +339,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       toolbarApiRef.current = null
       toolbar.destroy()
     }
-  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, editorLabel])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, editorLabel])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
   const wantRuler = Boolean(props.ruler) && editableNow
@@ -381,7 +384,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, editorLabel])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, editorLabel])
 
   return createElement(
     Fragment,

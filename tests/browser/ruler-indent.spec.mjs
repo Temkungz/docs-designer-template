@@ -320,6 +320,21 @@ await check('the side ruler (page margins top and bottom) has no indent markers'
   assert.equal(await page.locator('.ddt-element-vrail [data-marker]').count(), 0)
 })
 
+await check('narrow paper: the markers stand where the indent is drawn (70 mm, not the stored 100 mm), and go back to 100 mm on A4', async () => {
+  await load([{ indentLeftMm: 100 }])
+  await page.evaluate(() => document.getElementById('e').setLayout({ size: 'custom', widthMm: 120, heightMm: 200 }))
+  await settle()
+  await page.click(para(1))
+  const margin = await centre(page.locator('.ddt-ruler--horizontal [data-edge="left"]'))
+  near((await centre(marker('left'))).x - margin.x, 70 * MM, 1.5, 'x of the left marker on narrow paper')
+  assert.equal((await block(0)).indentLeftMm, 100)
+  await page.evaluate(() => document.getElementById('e').setLayout({ size: 'A4' }))
+  await settle()
+  await page.click(para(1))
+  const margin2 = await centre(page.locator('.ddt-ruler--horizontal [data-edge="left"]'))
+  near((await centre(marker('left'))).x - margin2.x, 100 * MM, 1.5, 'x of the left marker on A4')
+})
+
 await check('no page errors', async () => assert.deepEqual(errors, []))
 
 await browser.close()

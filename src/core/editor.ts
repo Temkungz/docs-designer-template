@@ -3,6 +3,8 @@ import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import {
   PAGE_GAP_PX,
+  clampParagraphIndent,
+  maxIndentMm,
   mergeLayoutPatch,
   pageSizeMm,
   contentSizeMm,
@@ -167,6 +169,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       // for the `line-height` limit of a large font size (`tallLineOverflow: 'clip'`): the line height of the document and the tallest a line may be
       pm.style.setProperty('--ddt-lh', String(layout.lineHeight))
       pm.style.setProperty('--ddt-line-max', `${m.contentHeight}px`)
+      // for the indent limit of `shrinkIndent`: the furthest an indent is drawn (mm from the left margin), the rule is in BASE_CSS
+      if (shrinkIndent) pm.style.setProperty('--ddt-imax', `${maxIndentMm(contentSizeMm(layout.marginsMm, pageSizeMm(layout)).width)}mm`)
     }
     applyPrintRules()
     renderCards()
@@ -200,6 +204,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     }
   }
 
+  const shrinkIndent = options.shrinkIndent !== false
   const extensions = [
     ...createExtensions({
       extra: options.extensions ?? [],
@@ -207,6 +212,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       tabKey: checked.tabKey,
       contentWidthMm: () => contentSizeMm(layout.marginsMm, pageSizeMm(layout)).width,
       keepUnknownMarks: options.keepUnknownMarks !== false,
+      shrinkIndent,
     }),
     Pagination.configure({
       getMetrics: () => pageMetricsPx(layout),
@@ -374,7 +380,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       }
       if (!block || !(TEXT_BLOCK_TYPES as readonly string[]).includes((block as PMNode).type.name)) return null
       const attrs = (block as PMNode).attrs
-      return normalizeParagraphIndent({ leftMm: Number(attrs.indentLeftMm ?? 0), firstLineMm: Number(attrs.indentFirstLineMm ?? 0) })
+      const stored = normalizeParagraphIndent({ leftMm: Number(attrs.indentLeftMm ?? 0), firstLineMm: Number(attrs.indentFirstLineMm ?? 0) })
+      return shrinkIndent ? clampParagraphIndent(stored, contentSizeMm(layout.marginsMm, pageSizeMm(layout)).width) : stored
     },
     setParagraphIndent(indent) {
       const next = normalizeParagraphIndent(indent)

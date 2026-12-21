@@ -46,6 +46,13 @@ export interface ParagraphIndentOptions {
    * indent markers do. `createDocumentEditor` passes the current page layout; on its own the only limit is `INDENT_MAX_MM`.
    */
   contentWidthMm: () => number
+  /**
+   * Draw a paragraph indent no further right than the text area allows (`maxIndentMm`, at least 10 mm left for the text), so a
+   * large indent does not squeeze the text to nothing or push it past the right margin when the paper gets narrow. Display only:
+   * the value kept in the document does not change. The indent buttons and the ruler start from the indent that is drawn.
+   * Default true; `false` draws the stored value as it is.
+   */
+  shrinkIndent: boolean
 }
 
 declare module '@tiptap/core' {
@@ -164,7 +171,7 @@ export const ParagraphIndent = Extension.create<ParagraphIndentOptions>({
   name: 'paragraphIndent',
 
   addOptions() {
-    return { contentWidthMm: () => Number.POSITIVE_INFINITY }
+    return { contentWidthMm: () => Number.POSITIVE_INFINITY, shrinkIndent: true }
   },
 
   addGlobalAttributes() {
@@ -180,7 +187,8 @@ export const ParagraphIndent = Extension.create<ParagraphIndentOptions>({
             },
             renderHTML: (attributes: Record<string, unknown>) => {
               const mm = normalizeIndent(attributes.indentLeftMm, 0)
-              return mm ? { style: `margin-left: ${mm}mm` } : {}
+              // `--ddt-il` / `--ddt-if` hand the stored values to the rule in BASE_CSS that shrinks them to the width of the page.
+              return mm ? { style: this.options.shrinkIndent ? `margin-left: ${mm}mm; --ddt-il: ${mm}mm` : `margin-left: ${mm}mm` } : {}
             },
           },
           indentFirstLineMm: {
@@ -191,7 +199,7 @@ export const ParagraphIndent = Extension.create<ParagraphIndentOptions>({
             },
             renderHTML: (attributes: Record<string, unknown>) => {
               const mm = normalizeIndent(attributes.indentFirstLineMm, -INDENT_MAX_MM)
-              return mm ? { style: `text-indent: ${mm}mm` } : {}
+              return mm ? { style: this.options.shrinkIndent ? `text-indent: ${mm}mm; --ddt-if: ${mm}mm` : `text-indent: ${mm}mm` } : {}
             },
           },
         },
@@ -200,10 +208,13 @@ export const ParagraphIndent = Extension.create<ParagraphIndentOptions>({
   },
 
   addCommands() {
+    // What is drawn: the stored indent, shrunk to the text area when `shrinkIndent` is on (the same rule as the CSS in BASE_CSS).
+    const shown = (node: PMNode): ParagraphIndentMm =>
+      this.options.shrinkIndent ? clampParagraphIndent(indentOf(node), this.options.contentWidthMm()) : indentOf(node)
     // The indent buttons move the whole paragraph by the same rule as the ruler's "left" marker.
     const step = (node: PMNode, deltaMm: number): ParagraphIndentMm => {
       const contentWidthMm = this.options.contentWidthMm()
-      const moved = resolveIndentMove({ marker: 'left', startMm: indentOf(node), deltaMm, contentWidthMm, stepMm: 0 })
+      const moved = resolveIndentMove({ marker: 'left', startMm: shown(node), deltaMm, contentWidthMm, stepMm: 0 })
       return clampParagraphIndent(moved, contentWidthMm)
     }
     return {
@@ -218,7 +229,7 @@ export const ParagraphIndent = Extension.create<ParagraphIndentOptions>({
           const { from, to } = tr.selection
           return updateTextBlocks(tr, from, to, (node) => {
             if (!dispatch) return null
-            const current = indentOf(node)
+            const current = shown(node)
             const wanted = {
               leftMm: leftMm === undefined ? current.leftMm : leftMm,
               firstLineMm: firstLineMm === undefined ? current.firstLineMm : firstLineMm,

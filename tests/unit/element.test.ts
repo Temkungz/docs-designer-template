@@ -563,6 +563,23 @@ describe('keep-extra-keys of the element', () => {
   })
 })
 
+describe('shrink-indent of the element', () => {
+  type El = HTMLElement & { shrinkIndent: boolean }
+
+  it('is on by default; the attribute and the property switch it off and on', () => {
+    const el = create() as unknown as El
+    document.body.append(el)
+    expect(el.shrinkIndent).toBe(true)
+    el.setAttribute('shrink-indent', 'false')
+    expect(el.shrinkIndent).toBe(false)
+    el.removeAttribute('shrink-indent')
+    expect(el.shrinkIndent).toBe(true)
+    el.shrinkIndent = false
+    expect(el.shrinkIndent).toBe(false)
+    el.remove()
+  })
+})
+
 describe('layout-history of the element', () => {
   type El = HTMLElement & { layoutHistory: boolean; setLayout(patch: object, options?: object): void; editor: { tiptap: { can(): { undo(): boolean }; commands: { undo(): boolean } } } | null }
 

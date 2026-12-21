@@ -59,6 +59,14 @@ export interface DocumentEditorOptions {
    * them with those of the new document. Read when the editor is created.
    */
   keepExtraKeys?: boolean
+  /**
+   * What happens to a paragraph indent that is larger than the text area of the page, for example 100 mm on paper that was made narrow.
+   * Default true: it is drawn no further than the text area allows (at least 10 mm are left for the text, the same limit as the ruler),
+   * so the text does not break into one character per line or run past the right margin. Only the drawing changes: the indent kept in
+   * the document stays 100 mm, comes back when the paper is wide again, and `getValue()` gives it unchanged. `getParagraphIndent()`, the
+   * ruler and the indent buttons use the indent that is drawn. `false` draws the stored value as it is. Read when the editor is created.
+   */
+  shrinkIndent?: boolean
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
   /** Called when `setSpellcheck` really changes the setting, not for the initial value. */

@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-18 19:42 (Asia/Bangkok) - matches version 0.24.0_
+_Last edited: 2026-12-21 00:10 (Asia/Bangkok) - matches version 0.25.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -52,6 +52,7 @@ How to read the tables:
 | Align left, centre, right, Thai distribute (justify) | ours | yes | Ctrl/Cmd+Shift+L, E, R, J; `setTextAlign()` | yes | unit |
 | Line spacing | ours | yes (menu, custom value) | `setLayout({ lineHeight })` | yes | unit |
 | Tab character and paragraph indent (left, first line, hanging). Every line stays between the left margin and 10 mm before the right margin | ours | indent buttons (left indent; in a list they move the item one level), and the two indent markers on the top ruler (see Rulers). Tab character: no | Tab / Shift+Tab, `insertTab()`, `increaseIndent()`, `setParagraphIndent()`, `getParagraphIndent()` | yes (an indented paragraph; click in it and look at the ruler) | commands + fixtures + unit + browser |
+| A paragraph indent larger than the text area (for example 100 mm on narrow paper) is drawn no further than the text area allows, so the text keeps at least 10 mm; only the drawing changes, the stored value stays (since 0.25.0) | ours | the markers on the ruler and the indent buttons follow the drawn indent | `shrinkIndent` option / prop (default `true`), `shrink-indent` attribute; `false` draws the stored value | yes ("Try it" list: indent a paragraph, then make the paper narrow) | unit + browser |
 | Headings H1-H6, sizes 1.6, 1.35, 1.15, 1.1, 1.05 and 1 times the body size | Tiptap (sizes: ours) | yes (text style menu: Paragraph, Heading 1-6) | Ctrl/Cmd+Alt+1..6, typing `# ` ... `###### `, `toggleHeading()`; CSS `--ddt-h1-size` ... `--ddt-h6-size` | yes (H1-H6) | fixtures + unit + browser |
 | Bullet list and numbered list | Tiptap | yes (two buttons) | Ctrl/Cmd+Shift+8 and 7, typing `- ` or `1. `, Tab / Shift+Tab to change the level, `toggleBulletList()` | yes | fixtures + unit + browser |
 | Block quote | Tiptap | yes | Ctrl/Cmd+Shift+B, typing `> `, `toggleBlockquote()` | yes | fixtures + unit + browser |

@@ -272,6 +272,49 @@ describe('tab stops and indents', () => {
   })
 })
 
+describe('shrinkIndent', () => {
+  const NARROW = 80 // mm: an indent may reach 70
+  const make = (shrinkIndent: boolean | undefined, ...content: ReturnType<typeof para>[]) =>
+    new Editor({ extensions: createExtensions({ contentWidthMm: () => NARROW, shrinkIndent }), content: docOf(...content) })
+
+  it('hands the stored indent to the CSS rule, which keeps the inline margin-left and text-indent as stored', () => {
+    editor = make(undefined, para('abc', { indentLeftMm: 100, indentFirstLineMm: -30 }))
+    const html = editor.getHTML()
+    expect(html).toContain('margin-left: 100mm')
+    expect(html).toContain('--ddt-il: 100mm')
+    expect(html).toContain('text-indent: -30mm')
+    expect(html).toContain('--ddt-if: -30mm')
+  })
+
+  it('writes nothing extra when it is off, and nothing for a paragraph without indent', () => {
+    editor = make(false, para('abc', { indentLeftMm: 100 }))
+    expect(editor.getHTML()).not.toContain('--ddt-')
+    const plain = make(true, para('abc'))
+    expect(plain.getHTML()).not.toContain('--ddt-')
+    plain.destroy()
+  })
+
+  it('keeps the stored value in the JSON and in a round trip', () => {
+    editor = make(true, para('abc', { indentLeftMm: 100, indentFirstLineMm: -30 }))
+    expect(firstBlockAttrs(editor)).toMatchObject({ indentLeftMm: 100, indentFirstLineMm: -30 })
+    const copy = makeEditor(editor.getHTML())
+    expect(firstBlockAttrs(copy)).toMatchObject({ indentLeftMm: 100, indentFirstLineMm: -30 })
+    copy.destroy()
+  })
+
+  it('moves the indent buttons from the drawn indent: 100 mm on an 80 mm text area decreases from 70', () => {
+    editor = make(true, para('abc', { indentLeftMm: 100 }))
+    editor.commands.setTextSelection(1)
+    editor.commands.decreaseIndent()
+    expect(firstBlockAttrs(editor).indentLeftMm).toBe(57.3)
+    const off = make(false, para('abc', { indentLeftMm: 100 }))
+    off.commands.setTextSelection(1)
+    off.commands.decreaseIndent()
+    expect(textBlocks(off.getJSON())[0]?.attrs?.indentLeftMm).toBe(70) // the stored 100 minus a step, then limited to 70
+    off.destroy()
+  })
+})
+
 describe('document survives an editor round trip', () => {
   it('keeps every formatting attribute', () => {
     const input = docOf(

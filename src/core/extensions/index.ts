@@ -37,6 +37,11 @@ export interface CreateExtensionsOptions {
   /** Width of the text area in mm, read each time an indent command runs. Without it the only indent limit is `INDENT_MAX_MM`. */
   contentWidthMm?: () => number
   /**
+   * Draw a paragraph indent no further than the text area allows (text keeps at least 10 mm), so a large indent does not break the
+   * text when the paper gets narrow. Display only, the stored value stays. Default true; `false` draws the stored value as it is.
+   */
+  shrinkIndent?: boolean
+  /**
    * Keep marks the editor does not know (a `link` from another system) on their text and save them again unchanged. Default true.
    * `false` leaves the `UnknownMark` extension out: such a mark is then removed on load and reported as `unknown-mark`.
    */
@@ -57,7 +62,10 @@ export function createExtensions(options: CreateExtensionsOptions = {}): AnyExte
     FontSize,
     TextStyleExtras,
     TabStop.configure({ tabKey: options.tabKey ?? 'tab' }),
-    options.contentWidthMm ? ParagraphIndent.configure({ contentWidthMm: options.contentWidthMm }) : ParagraphIndent,
+    ParagraphIndent.configure({
+      ...(options.contentWidthMm ? { contentWidthMm: options.contentWidthMm } : {}),
+      shrinkIndent: options.shrinkIndent !== false,
+    }),
     ParaId,
     UnknownBlock,
     UnknownInline,
