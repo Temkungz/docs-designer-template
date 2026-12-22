@@ -2,11 +2,8 @@
 // (a Safari 27 print had the copy 1.5px too far left and 2px too high: its top and left lines fell outside the printable area and were cut off).
 // Chromium only (page.pdf, pdftoppm). Run: node tests/browser/qa/repeat-header-print.spec.mjs
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { createQa, makeDoc } from './_qa.mjs'
+import { K, PT, sheetsOf } from './_pdf.mjs'
 import { browserName } from '../_shared/harness.mjs'
 
 const q = await createQa('repeat-header-print')
@@ -41,50 +38,6 @@ const docWith = (before, extra = {}) => {
     ...filler('After', 3),
   ]
   return doc
-}
-
-const PT = 72 / 25.4
-const DPI = 288
-const K = DPI / 72
-
-/** Pixels of the ink of every sheet: [{ w, h, ink(x, y) }], from a PDF of the page as the browser prints it. */
-function sheetsOf(pdf) {
-  const dir = mkdtempSync(join(tmpdir(), 'ddt-rhp-'))
-  try {
-    writeFileSync(join(dir, 'o.pdf'), pdf)
-    execFileSync('pdftoppm', ['-r', String(DPI), '-gray', join(dir, 'o.pdf'), join(dir, 'p')])
-    const bbox = execFileSync('pdftotext', ['-bbox', join(dir, 'o.pdf'), '-'], {
-      encoding: 'utf8',
-    })
-    const words = bbox
-      .split('<page ')
-      .slice(1)
-      .map((s) =>
-        [...s.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map((m) => ({ y0: +m[2], t: m[5] })),
-      )
-    return readdirSync(dir)
-      .filter((f) => f.endsWith('.pgm'))
-      .sort()
-      .map((f, i) => {
-        const buf = readFileSync(join(dir, f))
-        // P5 <w> <h> 255 \n then the bytes
-        const head = buf
-          .subarray(0, 40)
-          .toString('latin1')
-          .match(/^P5\s+(\d+)\s+(\d+)\s+255\s/)
-        const w = +head[1]
-        const h = +head[2]
-        const data = buf.subarray(head[0].length)
-        return {
-          w,
-          h,
-          words: words[i] ?? [],
-          ink: (x, y) => data[y * w + x] < 160,
-        }
-      })
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
 }
 
 /** The leftmost and rightmost ink column (pt) in a band of rows (pt from the sheet top), among columns that are inked on at least `share` of the band. */
