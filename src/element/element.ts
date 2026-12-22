@@ -49,6 +49,7 @@ const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().t
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
  * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
  * `tall-line-overflow` (`clip` (default, like Word) | `visible`: what happens to a line taller than the content area of a page, such as 400 pt on A5),
+ * `page-number-reserve` (on by default; `page-number-reserve="false"` lets the text run to the bottom margin as set even when the page number would lie over it),
  * `shrink-indent` (on by default; `shrink-indent="false"` draws a paragraph indent as stored even when it is larger than the text area of a narrow page),
  * `keep-extra-keys` (on by default; `keep-extra-keys="false"` writes only `version`, `layout` and `content` and drops the other keys of the document JSON),
  * `keep-unknown-marks` (on by default; `keep-unknown-marks="false"` removes marks the editor does not have on load and reports them),
@@ -77,7 +78,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'shrink-indent', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'shrink-indent', 'page-number-reserve', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -103,6 +104,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _keepUnknownMarks = true
   private _keepExtraKeys = true
   private _shrinkIndent = true
+  private _pageNumberReserve = true
   private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
   private _extensions: AnyExtension[] | null = null
   private _tabKey: TabKeyMode = 'tab'
@@ -263,6 +265,21 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const flag = Boolean(next)
     if (flag === this._shrinkIndent) return
     this._shrinkIndent = flag
+    this._rebuildEditor()
+  }
+
+  /**
+   * Whether the text leaves room for the page number at the foot of a page (attribute `page-number-reserve`, default on): with a bottom margin so
+   * small that the number would lie over the last lines, the pages break a little earlier, on screen and in print. The margins as set and the
+   * saved layout stay. `page-number-reserve="false"` lets the text run to the bottom margin. Changing it rebuilds the editor from its content.
+   */
+  get pageNumberReserve(): boolean {
+    return this._pageNumberReserve
+  }
+  set pageNumberReserve(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._pageNumberReserve) return
+    this._pageNumberReserve = flag
     this._rebuildEditor()
   }
 
@@ -522,6 +539,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('keepUnknownMarks')
     this._upgradeProperty('keepExtraKeys')
     this._upgradeProperty('shrinkIndent')
+    this._upgradeProperty('pageNumberReserve')
     this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
@@ -592,6 +610,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'shrink-indent':
         this.shrinkIndent = next === null || !isFalse(next)
+        break
+      case 'page-number-reserve':
+        this.pageNumberReserve = next === null || !isFalse(next)
         break
       case 'keep-extra-keys':
         this.keepExtraKeys = next === null || !isFalse(next)
@@ -758,6 +779,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       keepUnknownMarks: this._keepUnknownMarks,
       keepExtraKeys: this._keepExtraKeys,
       shrinkIndent: this._shrinkIndent,
+      pageNumberReserve: this._pageNumberReserve,
       editorLabel: this._editorLabel ?? undefined,
       onInvalidData: (report) => this._invalidData(report),
       onChange: (value) => this._emit('change', value),

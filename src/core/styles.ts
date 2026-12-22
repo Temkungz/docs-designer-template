@@ -1,6 +1,40 @@
 import { pageSizeMm, type PageLayout } from '../spec/index.js'
 
 /**
+ * A page number sits this far above the bottom edge of the sheet (mm, the default) and its line is this tall (px): on screen and in print.
+ * 15 mm (0.27.0; 10 mm before): Safari Technology Preview with "Print headers and footers" on keeps about 13 mm at the foot of the text area
+ * for its own footer, and a box that stands below the text area is moved to the next sheet, so the number has to stand above that line.
+ * A page changes it with the CSS variable `--ddt-page-number-bottom` (a length: mm, cm, in, pt, px or pc) on the editor or an element around it.
+ */
+export const PAGE_NUMBER_BOTTOM_MM = 15
+export const PAGE_NUMBER_BOTTOM_VAR = '--ddt-page-number-bottom'
+/**
+ * The least distance (mm) at which Safari and Firefox print the number: a box that stands lower than the foot that Safari Technology Preview keeps
+ * for its own footer (13.2 mm measured, "Print headers and footers" on) is moved to the next sheet. A smaller `--ddt-page-number-bottom` is raised to
+ * this when the number is drawn into the document for those browsers (and the developer is told once); the page breaks use it too, so every browser
+ * breaks the pages in the same place.
+ */
+export const PRINT_NUMBER_MIN_BOTTOM_MM = 14
+export const PAGE_NUMBER_LINE_PX = 16
+/**
+ * A browser without page margin boxes (Safari, Firefox) prints the number as a box in the document, and Safari moves a box that stands
+ * below the text area of the sheet to the next sheet (a number that stood 10 mm above the bottom edge, in a 25.4 mm margin, landed on the
+ * next sheet and made a 7th sheet). So for that browser the bottom margin of `@page` is no larger than this (mm), which keeps the box inside
+ * the text area; the lines still break where the editor breaks them, because every page ends at a break of its own.
+ */
+export const PRINT_NUMBER_BOTTOM_MARGIN_MM = 5
+
+const MM_PER_UNIT: Record<string, number> = { mm: 1, cm: 10, in: 25.4, pt: 25.4 / 72, pc: 25.4 / 6, px: 25.4 / 96 }
+/** The value of `--ddt-page-number-bottom` in mm: a plain length (a number with mm, cm, in, pt, px or pc; 0 needs no unit), else `undefined`. */
+export function lengthToMm(text: string): number | undefined {
+  const m = /^\s*(\d*\.?\d+)\s*(mm|cm|in|pt|pc|px)?\s*$/i.exec(text)
+  if (!m) return undefined
+  const n = Number(m[1])
+  if (!m[2]) return n === 0 ? 0 : undefined
+  return n * MM_PER_UNIT[m[2].toLowerCase()]!
+}
+
+/**
  * `printOnly` (default on): when the page is printed, only the editor's pages come out. A root marked `data-ddt-print-only` keeps
  * itself and the elements that contain it; everything else on the host page (header, side panels, the toolbar, other widgets) is
  * not printed. The elements that contain the editor lose their own padding, border, size limits and clipping, so the pages start at
@@ -77,8 +111,22 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror .selectedCell{background-image:none}
 .ddt-cards,.ddt-pagenum,.ddt-rowcuts,.ddt-own-caret{display:none}
+/* The page number of a browser without page margin boxes (set just before printing, see markPrintNumbers in editor.ts): the page break that
+   opens the page moves to the top of the sheet (it has no height) and its number is drawn from there down to the height the screen draws it at, in the bottom margin (--ddt-pn-top),
+   as wide as the text area (--ddt-pn-w, from the left edge of the editor: the break itself is not positioned, so the box is placed against the editor, and
+   stays at its own place from the top, top:auto). A box laid out over the end of the content, not from the top of the sheet,
+   would stand wrong whenever the browser fits a different number of lines on a sheet than the screen does. It takes no room. */
+.ddt-host .ProseMirror [data-ddt-pnb]{break-before:page!important;page-break-before:always!important;break-after:auto!important;page-break-after:auto!important}
+.ddt-host .ProseMirror[data-ddt-pn]{position:relative}
+.ddt-host .ProseMirror [data-ddt-pn]::after,.ddt-host .ProseMirror[data-ddt-pn]::after{content:attr(data-ddt-pn);display:block;position:absolute;left:0;width:var(--ddt-pn-w,auto);height:16px;text-align:right;white-space:nowrap;color:#333;font:10pt/16px system-ui,sans-serif}
+.ddt-host .ProseMirror [data-ddt-pn]::after{top:auto;margin-top:var(--ddt-pn-top,0)}
+.ddt-host .ProseMirror[data-ddt-pn]::after{top:var(--ddt-pn-top,0)}
 .ddt-host .ProseMirror table{-webkit-mask-image:none!important;mask-image:none!important}
 .ddt-host .ProseMirror [data-ddt-clip]{clip-path:none!important}
+/* A table as wide as the page has its right line on the very edge of the printable area, and the printer thins it there (0.5pt of
+   0.75pt, and a preview of it can drop it). One pixel off the width keeps the whole line inside; the text keeps its lines and pages.
+   Only tables that stand on the page itself: one in a cell is not at the edge. A table with a split row has its own rule below. */
+.ddt-host .ProseMirror>table:not([data-ddt-split]){width:calc(100% - 1px)}
 /* A table with a row split over pages: collapsed borders are not closed where the row is cut, separate ones repeated on each part are.
    Every cell draws its right and bottom line, so the lines stay single; the split row also draws its top. The 1px off the width and
    off the first cell's padding give every cell the same text width as with collapsed borders on screen, so the lines wrap alike.
@@ -91,6 +139,19 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror table[data-ddt-split]>tbody>tr>:first-child{border-left-width:1px;padding-left:5px}
 .ddt-host .ProseMirror table[data-ddt-split]>tbody>tr:is(:first-child,[data-ddt-split-row])>*{border-top-width:1px}
 .ddt-host .ProseMirror table[data-ddt-split]>tbody>tr:not([data-ddt-split-row]):has(+tr[data-ddt-split-row])>*{border-bottom-width:0}
+/* The header rows drawn again over the top of the sheet where a split row goes on (.ddt-rh-float). On screen the copy is placed from numbers measured in the
+   screen layout (its left edge, its width, and how far the strip lies under the page top: the row's top border and padding). The printer lays the table out
+   again, and the copy then stood 1.5px too far left and 2px too high in a Safari 27 print (its top and left lines fell outside the printable area and were cut off;
+   Chrome printed its left line missing too). In print the copy is placed from the table itself instead: from its left edge, as wide as it, from the place where
+   the strip stands. The part of the row that goes on a sheet starts with that strip, so the row's own top border and padding are not drawn there: the row above
+   draws the line, and the gap they left is a margin on the first block and on the strip, which keeps every line where it was. */
+.ddt-host .ProseMirror table[data-ddt-split]:has(.ddt-rh-float){position:relative}
+.ddt-host .ProseMirror table[data-ddt-split] .ddt-rh-gap{position:static}
+.ddt-host .ProseMirror table[data-ddt-split] .ddt-rh-float{left:0!important;width:100%!important;top:auto!important}
+.ddt-host .ProseMirror table[data-ddt-split]:has(.ddt-rh-float)>tbody>tr[data-ddt-split-row]:not(:first-child)>:is(td,th){border-top-width:0;padding-top:0}
+.ddt-host .ProseMirror table[data-ddt-split]:has(.ddt-rh-float)>tbody>tr[data-ddt-split-row]:not(:first-child)>:is(td,th)>:first-child{margin-top:2px}
+.ddt-host .ProseMirror table[data-ddt-split]:has(.ddt-rh-float)>tbody>tr[data-ddt-split-row]:not(:first-child)>:is(td,th) .ddt-rh-gap{margin-bottom:3px}
+.ddt-host .ProseMirror table[data-ddt-split]:has(.ddt-rh-float)>tbody>tr:not([data-ddt-split-row]):has(+tr[data-ddt-split-row]:not(:first-child))>*{border-bottom-width:1px}
 }
 ${PRINT_ONLY_CSS}
 `
@@ -118,15 +179,24 @@ export function ensureBaseStyles(doc: Document): void {
  *
  * `ownTotal` is given when the web page holds more than one such editor: `counter(page)` / `counter(pages)` count the whole print job,
  * so the named page then counts its own sheets and prints the editor's page count. An editor that is alone leaves it to the browser.
+ *
+ * `numberInDocument` is true for a browser without page margin boxes: it prints the number as a box in the document (markPrintNumbers).
+ * `numberBottomMm`: how far above the bottom edge of the sheet the number stands (`--ddt-page-number-bottom`, default PAGE_NUMBER_BOTTOM_MM).
+ * `reserveBottomMm` (0 = none): the room the text leaves for the number (see `pageMetricsPx`). A browser with margin boxes prints the number in the bottom margin,
+ * which then is at least this high, or the box would be too small for its padding and the number would be pushed to the edge of the sheet; the text stops
+ * above it anyway, so no line moves. A margin that is larger is kept as it is.
  */
-export function printPageRules(layout: PageLayout, pageNumbers: boolean, id: string, ownTotal?: number): { fallback: string; named: string } {
+export function printPageRules(layout: PageLayout, pageNumbers: boolean, id: string, ownTotal?: number, numberInDocument = false, numberBottomMm: number = PAGE_NUMBER_BOTTOM_MM, reserveBottomMm = 0): { fallback: string; named: string } {
   const m = layout.marginsMm
   const { width, height } = pageSizeMm(layout)
+  // The number is a box in the document (`numberInDocument`: no page margin boxes): the bottom margin leaves room for it, see PRINT_NUMBER_BOTTOM_MARGIN_MM.
+  const bottom = !pageNumbers ? m.bottom : numberInDocument ? Math.min(m.bottom, PRINT_NUMBER_BOTTOM_MARGIN_MM, numberBottomMm) : Math.max(m.bottom, reserveBottomMm)
   // Both lengths written out: it covers every size and landscape with one form, and custom sizes have no name.
-  const sheet = `size:${width}mm ${height}mm;margin:${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;`
-  // Page numbers are printed by the browser into the bottom right corner of the margin ("n / N"); a browser without
-  // support for page margin boxes ignores the rule and prints the page without a number.
-  const box = (content: string): string => `@bottom-right{content:${content};font:10pt system-ui,sans-serif;color:#333;vertical-align:top;padding-top:2mm}`
+  const sheet = `size:${width}mm ${height}mm;margin:${m.top}mm ${m.right}mm ${bottom}mm ${m.left}mm;`
+  // Page numbers are printed by the browser into the bottom right corner of the margin ("n / N"), as high above the bottom edge of the
+  // sheet as on screen (the margin box spans the whole bottom margin: bottom-aligned, padded by the same distance); a browser without
+  // support for page margin boxes ignores the rule, and the editor draws the number into the document instead (markPrintNumbers).
+  const box = (content: string): string => `@bottom-right{content:${content};font:10pt/${PAGE_NUMBER_LINE_PX}px system-ui,sans-serif;color:#333;vertical-align:bottom;padding-bottom:${numberBottomMm}mm}`
   const numbers = pageNumbers ? box('counter(page) " / " counter(pages)') : ''
   const own = pageNumbers && ownTotal !== undefined ? `counter-increment:${id}-page;${box(`counter(${id}-page) " / ${ownTotal}"`)}` : numbers
   return {

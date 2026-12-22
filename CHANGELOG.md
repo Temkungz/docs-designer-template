@@ -11,6 +11,130 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.27.1 - 2026-12-22
+
+The header rows drawn again over a row that goes on at the top of a sheet are printed whole.
+
+### Fixed
+
+- In a Safari 27 print of the demo, the header rows that are drawn again over the next part of a row cut by a page break ("Clause / Terms" on sheet 3) stood about 1.5 px too far left and 2 px too high and were 1.5 px wider than the table: their top line and their left line lay outside the printable area and were cut off. Chrome printed the same header with its left line missing (measured on a PDF of the demo, and on four layouts in a test). Cause: the copy is placed from numbers measured in the screen layout (left edge, width, and how far the strip lies under the page top: the cell's border and padding), and the printer lays the table out again, so the numbers no longer fit. In print the copy now stands against the table itself (left edge, width) at the place of the strip, and the part of the row that goes on a sheet starts with that strip: its own top border and padding are not drawn there (the row above draws the line, and the gap goes to a margin on the first block and the strip), so no other line or text moves. Screen layout, page breaks and the saved document are not changed.
+
+### Changed (tests and docs)
+
+- Tests: `tests/browser/qa/repeat-header-print.spec.mjs` (new, Chromium: a PDF of a table with a repeated header and a row taller than a page, A4 with 25.4, 15 and mixed 30 / 18 / 22 / 12 mm margins and Letter landscape; on every sheet no ink above the top margin or outside the left and right margins, and the header copy's top, left and right lines lie on the printable area and on the lines of the table under it; it fails on 0.27.0 in all four layouts).
+- Docs: USAGE, FEATURES and ARCHITECTURE (the repeated header paragraph).
+- Known: When a split row ends on a sheet, the last part has no left line in Chrome from under the header copy down to the next row (the first cell has no more content there); not new, not fixed. Safari stretches a split row to the bottom of the printable area (the number can touch the table's right line) and one row of the demo ("Work item 25") is printed too tall on sheet 5 in Safari 27; not fixed.
+- Checked: tsc, lint, 662 unit tests, build, test:pack (0.27.1 tarball), Chromium 41/41 browser specs; a PDF of the demo before and after: 6 sheets, no line or word moved (0.5 pt at most), the header copy on sheet 3 now has its left line at the table's left edge.
+- Not checked: the Safari app and Safari Technology Preview print of this version (safaridriver cannot print to PDF; one PDF from each is needed), Firefox (not run).
+
+## 0.27.0 - 2026-12-22
+
+The page number stands 15 mm above the bottom edge of the sheet, the same in every browser, and a page can change the distance.
+
+### Changed
+
+- The page number was 10 mm above the bottom edge (since 0.26.1 in Chrome and Edge, since 0.26.2 in Safari and Firefox) and is now 15 mm, on screen (`.ddt-pagenum`), in the margin box of Chrome and Edge, and in the number that Safari and Firefox get drawn into the document before printing (`PAGE_NUMBER_BOTTOM_MM`, `src/core/styles.ts`). Reason: Safari Technology Preview 259 with "Print headers and footers" on keeps about 13 mm at the foot of the printable area for its own footer (measured in a PDF of the demo: a stretched table row ended 13.2 mm above the bottom edge, 804.5 pt of 842), so a number 10 mm above the edge stood outside it and was pushed to the next sheet (7 sheets for the 6 pages of 0.26.3). At 15 mm the box stands inside, with about 2 mm to spare.
+- Text, tables, page breaks and the saved document are not changed: only the number moves.
+
+### Added
+
+- The CSS variable `--ddt-page-number-bottom` sets the distance (a plain length: mm, cm, in, pt, px or pc; anything else is ignored and 15 mm is used). Set it on the editor or on any element around it; it works in the React and Vue components and in the custom element too, because it is inherited. It is read again at every layout and before printing, and the screen, the `@page` margin box and the drawn number all follow it (`readNumberBottomMm` in `src/core/editor.ts`, `lengthToMm` in `src/core/styles.ts`, a new last parameter `numberBottomMm` of `printPageRules`). The bottom margin that is lowered for Safari and Firefox (0.26.3) is never larger than this distance.
+
+- Room for the number (`pageMetricsPx(layout, reserveBottomMm)`, `src/spec/layout.ts`): with the page numbers on, the text of a page stops at least (the number's distance, not less than 14 mm) + its line (about 4.2 mm) above the bottom edge. A bottom margin that is too small for that (under about 19 mm, the text already stops 3 mm above the margin) makes the pages break a little earlier, on screen and in print the same, so the text never lies under the number. The margins as set, the ruler and the saved layout do not change, and a document with the usual margins (20 mm and more) has the same page breaks as before. Chrome and Edge raise the bottom margin of `@page` to that room, because the margin box would else be too small for its padding and the number landed at the edge of the sheet (found while testing; the text does not move).
+- The option `pageNumberReserve` (default `true`; element attribute `page-number-reserve`, React and Vue prop `pageNumberReserve`) turns the room off: the text then runs to the bottom margin as set and the number can lie over it. Read when the editor is created; the element rebuilds the editor from its content when it changes. Switching the page numbers on or off with `setShowPageNumbers` asks for a new layout, because it can move the breaks.
+- A distance lower than 14 mm (`PRINT_NUMBER_MIN_BOTTOM_MM`: Safari Technology Preview keeps about 13.2 mm at the foot for its own footer) is printed at 14 mm in Safari and Firefox, where the number is drawn into the document; the screen and Chrome / Edge keep the distance that was set, and the console says so once. The page breaks use 14 mm too, so every browser breaks the pages in the same place. The distance is at most a third of the sheet.
+
+### Changed (tests and docs)
+
+- Tests: `tests/browser/qa/page-number-reserve.spec.mjs` (new: usual margins give the same breaks with numbers on, off and the option off; A4 10 mm and 5 mm, A5 8 mm and Letter landscape 6 mm stop above the number; margins and saved layout as set; switching the numbers; a table with a repeated header and cut rows; the CSS variable; real PDFs of Chromium with margin boxes and as a browser without them: one number per sheet, 15 mm, no text under it); unit tests for `pageMetricsPx`, `printPageRules`, the 14 mm raise and its single warning, and the element attribute; `tests/unit/print-numbers.test.ts` (the 15 mm height, the variable on screen, in the rule and in the drawn number, `lengthToMm`, the margin never above the distance); `tests/browser/qa/print-numbers.spec.mjs` checks the number at 15 mm in a real PDF, in a run where the browser keeps 13.2 mm at the foot for its own footer (the number stays on its sheet; a number at 10 mm is pushed, which shows the simulation works), with the variable, on A5, Letter and A4 landscape, and with the numbers off.
+- Docs: USAGE (printing and the options table), FEATURES, ARCHITECTURE, README, the demo's "Try it" list.
+- Known: When a table row is cut at the end of a page, Safari stretches the part on that sheet to the end of the printable area, so the number can stand inside the table, against its right line; the margins cannot avoid it (a number below the printable area goes to the next sheet).
+- Not checked: the Safari app and Safari Technology Preview with this build (a PDF from each: sheets, the number, the right line of the table on pages 4 and 5), Firefox (not run), STP with "Print headers and footers" off.
+
+## 0.26.4 - 2026-12-22
+
+The right line of a table as wide as the page is printed whole.
+
+### Fixed
+
+- A table as wide as the page (collapsed borders, `width: 100%`) had its right line on the very edge of the printable area, and the printer drew it thinner there: 0.53 pt instead of the 0.75 pt of the left line. It was measured on the pages of the demo that hold the long table (the repeated-header table; pages 4 and 5) in a PDF from Safari 27.0.1, from Safari Technology Preview, and from Chromium; the pages of the table with a split row already drew their line whole. At the size of a print preview the thinner line is dropped, which is how it looked missing. In print a table that stands on the page itself (a child of the editor, not one with a split row) is now `calc(100% - 1px)` wide (`src/core/styles.ts`), and the right line is drawn whole (0.75 pt in Chromium: before 0.53 pt, 0.5 px off the width was not enough). The lines and pages of the text are the same as before (the words of the demo print on the same lines and pages; the position of a word moves by at most 0.6 pt). A table in a cell is not changed. Screen: not changed.
+
+### Changed
+
+- Tests: `tests/browser/print.spec.mjs` checks the width of a table as wide as the page (the page minus 1 px in print, the page on screen) and that a table in a cell keeps the width of its cell in print.
+- Docs: ARCHITECTURE (printing step), USAGE (printing), FEATURES.
+- Not checked: the Safari app and Safari Technology Preview with the final build (a PDF from either shows whether the right line is 0.75 pt on pages 4 and 5 of the demo), Firefox (not run).
+- Known, not changed: with Safari Technology Preview (release 259) and "Print headers and footers" on, the browser keeps about 13 mm at the foot of the text area for its own footer, so the printed page number (10 mm above the bottom edge) falls outside it and moves to the next sheet (7 sheets for the 6 pages of the demo). Safari 27.0.1 does not do this. Not changed here: the position of the number is still to be decided.
+
+## 0.26.3 - 2026-12-22
+
+The printed page number in Safari stays on its own sheet.
+
+### Fixed
+
+- 0.26.2 put the number 10 mm above the bottom edge of the sheet, which is below the text area of the browser's own 25.4 mm margin. The Safari app (not the WebKit print engine that was used to check 0.26.2) moves a box that stands below the text area to the next sheet, like Chrome does: the owner's Safari PDF had 7 sheets, no number on sheet 1, "1 / 6" on sheet 2 and "6 / 6" alone on a blank 7th sheet. The WebKit print engine printed 0.26.2 correctly, so it cannot stand in for Safari for this.
+- For a browser without page margin boxes (Safari, Firefox) with page numbers on, the bottom margin of the `@page` rule is now at most 5 mm (`PRINT_NUMBER_BOTTOM_MARGIN_MM`, `printPageRules(…, numberInDocument)` in `src/core/styles.ts`; `editor.ts` passes `numberInDocument` when `CSSMarginRule` is missing). The number's box (10 mm above the bottom edge) then stands inside the text area of the sheet. The lines break where they broke before, because every page ends at a page break of the editor's own, not at the margin; a margin of 5 mm leaves more room, not less. Chrome and Edge keep the margin of the layout. With page numbers off the margin is the layout's too.
+- Checked in the real Safari 27.0.1 app on macOS 27 (A4, 25.4 mm margins, the demo of 6 pages; PDF from the print dialog, "Print headers and footers" off) with the same margin set from a test page: 6 sheets, one "n / 6" on each sheet, 10 mm above the bottom edge (bottom of the glyphs at 27.3 pt), at the right edge of the text area; with a bottom margin of 0, 5 and 9 mm alike. The text of sheets 1 to 4 and 6 is where it was in 0.26.1 (within 0.6 pt).
+
+### Changed
+
+- Tests: `tests/browser/qa/print-numbers.spec.mjs` now checks the number on a real PDF at 10 mm above the bottom edge (the Chromium run that stands in for a browser without margin boxes can hold the box there now that the margin is lowered) and the `@page` rule; `tests/unit/print-numbers.test.ts` has a test for the lowered margin (also with a margin under 5 mm, with margin boxes and with the numbers off).
+- Docs: USAGE (printing), FEATURES, ARCHITECTURE (printing step).
+- Not changed: Safari's own header and footer ("Print headers and footers") are the user's setting; a page cannot switch them on or off.
+- Not checked: Firefox (not run; it may behave like Chromium and Safari here), paper sizes and margins other than A4 with 25.4 mm in the real Safari, the Safari app with the final library build (the test page used the margin that the library now writes), several editors with different margins on one page.
+- Known, from before: on sheet 5 of the demo in Safari one table row has extra blank space inside it (a row cut where the sheet changes in print); it was on row 27 in 0.26.1 and is on row 25 with the lowered margin. It is not caused by the number and is not fixed here.
+
+## 0.26.2 - 2026-12-22
+
+The printed page number in Safari and Firefox stands where the screen draws it.
+
+### Fixed
+
+- Safari and Firefox (no page margin boxes) printed the number at the foot of the text area, which with 25.4 mm margins is about 15 mm higher than the screen draws it (10 mm above the bottom edge of the sheet), and on a full page it printed over the last line or the bottom border of a table. `markPrintNumbers` now puts the number's box as far above the bottom edge of the sheet as the screen does (`PAGE_NUMBER_BOTTOM_MM`), from the top of the text area: `--ddt-pn-top = pageHeight - 10 mm - 16 px - marginTop`. The right edge was already the same.
+
+### Changed
+
+- Tests: `tests/browser/qa/print-numbers.spec.mjs` has two new checks (every browser engine) that the box ends 10 mm above the sheet's bottom edge, for A4 and for a landscape Letter sheet with other margins; `tests/unit/print-numbers.test.ts` has one more. The Chromium PDF checks stand in for a browser without margin boxes and keep the number at the foot of the text area in that run, because Chromium sends a box that ends below the text area to the next sheet (Safari does not, see below), so they check one number per sheet, not the height.
+- Docs: USAGE (printing), FEATURES, ARCHITECTURE (printing step).
+- Not changed: Safari's own header and footer ("print headers and footers") are the user's setting in the print dialog; a page cannot switch them on or off. Chrome and Edge are unchanged.
+- Not checked: a real print from Safari and Firefox. The WebKit print engine (the macOS system web view, not the Safari app) printed the demo with the number in the margin on 6 sheets, one number per sheet, no extra sheet. Firefox has not been run (a real print is needed: it may send a box below the text area to the next sheet, as Chromium does).
+
+## 0.26.1 - 2026-12-21
+
+The printed page number in Chrome and Edge stands where the screen draws it.
+
+### Fixed
+
+- The page number printed through the page margin box (Chrome, Edge) stood about 20 mm above the bottom edge of the sheet (2 mm below the text area, `vertical-align:top;padding-top:2mm`), while the screen draws it 10 mm above the bottom edge (`PAGE_NUMBER_BOTTOM_MM`), so a number seemed to move when the page was printed. The margin box is now bottom-aligned and padded by the same distance (`vertical-align:bottom;padding-bottom:10mm`) with the same line height (16 px), so the printed number has the same height as on screen (with the margins of the demo: 10 mm instead of about 20 mm above the edge). The right edge was already the same.
+
+### Changed
+
+- The two constants of the number's place (`PAGE_NUMBER_BOTTOM_MM`, `PAGE_NUMBER_LINE_PX`) now live in `src/core/styles.ts` and are used by the screen and the print rule alike.
+- Tests: `tests/browser/qa/print-numbers.spec.mjs` has a new check on a real PDF with margin boxes: the number is as far above the foot and from the right edge of the sheet as the screen number (it failed on the old rule: 46.2 pt against 34.4 pt).
+- Docs: USAGE (printing), FEATURES, ARCHITECTURE (printing step).
+- Not changed: Safari and Firefox still draw the number at the foot of the text area (a box in the margin would be pushed to the next sheet), so it is higher than on screen there; Safari's own header and footer ("print headers and footers") are the user's setting in the print dialog.
+
+## 0.26.0 - 2026-12-21
+
+Printed page numbers now also come out in Safari and Firefox.
+
+### Fixed
+
+- Printed page numbers (`showPageNumbers`) were missing from the printout of Safari and Firefox. They were printed into the bottom right corner of the paper margin (`@page { @bottom-right }`, the "page margin boxes"), which only Chrome and Edge support; the other browsers skipped the rule without a message, so their sheets had no number (apart from the browser's own "print headers and footers", which is not the library's).
+
+### Added
+
+- In a browser without page margin boxes (it has no `CSSMarginRule`: Firefox, Safari) the library draws the numbers into the document instead. Just before printing (`beforeprint`) it gives each page its number (`data-ddt-pn`): the editor for the first page, and for each later page the page break that opens it, which is moved to the top of its sheet (`data-ddt-pnb`). The number is the same text as on screen (`pageNumberFormat` applies). A rule in the built-in print styles draws it from the top of the sheet to the foot of the text area, at the right, in a box that takes no room, so it cannot move a page break. After printing (`afterprint`) the marks are removed. Chrome and Edge are not changed: they keep printing the number in the margin.
+- With this, the numbers also start again at 1 for each editor in Safari and Firefox when several editors are on one web page, like on screen (and the total is that editor's page count).
+- No new option: `showPageNumbers` / `show-page-numbers`, `pageNumberFormat` and the toolbar button work as before.
+
+### Changed
+
+- The number stands on the bottom edge of the text area, a little higher than the margin box number of Chrome. It is placed from the top of its own sheet, not from the end of the page's content, so it stays at the foot of the sheet even when the browser lays out a sheet differently from the screen (Safari's sheets can hold a line more or less; a first version placed it from the end of the content and, in Safari, missed one page and drew a stray number on a spare sheet). If a page spills onto an extra sheet, the number stands on the first sheet of that page.
+- Tests: `tests/browser/qa/print-numbers.spec.mjs` (new, Chromium, margin boxes hidden so the library's own numbers are the only ones: sheets = pages, one "n / N" per sheet at the right foot, landscape, a table cut between rows, `pageNumberFormat`, numbers off, marks removed after printing, none drawn where margin boxes exist, and sheets taller than the screen pages: every page keeps one number; in WebKit and Firefox only the marking before printing is checked) and `tests/unit/print-numbers.test.ts` (new).
+- Docs: USAGE (printing), README (known limits), FEATURES, ARCHITECTURE (printing step), and the demo tip.
+- Not tried: a real print from Firefox and Safari (this version was checked in Chromium with margin boxes hidden and in the print engine of WebKit through the system WebKit, not in Safari's print dialog).
+
 ## 0.25.0 - 2026-12-21
 
 A paragraph indent that is larger than the text area is drawn no further than the text area allows, so narrow paper no longer breaks the text (minor: the default changes).

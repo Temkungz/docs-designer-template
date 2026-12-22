@@ -42,6 +42,8 @@ export interface DocsDesignerProps {
   /** Whether the keys of the document JSON next to `version`, `layout` and `content` (a title, an id) are kept and given back by `getValue()` and `onChange`. Default true. Changing it rebuilds the editor. */
   keepExtraKeys?: boolean
   shrinkIndent?: boolean
+  /** The text leaves room for the page number at the foot of the page (default true; see `DocumentEditorOptions.pageNumberReserve`). */
+  pageNumberReserve?: boolean
   /** Thai input sequence check: `'strict'` (default), `'basic'`, `false`, or `{ mode, typing, paste }`. Changing it rebuilds the editor. */
   thaiInputCheck?: boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>
   /** `'tab'` (default, like Word) or `'focus'`. Changing it rebuilds the editor. */
@@ -89,6 +91,7 @@ const component = defineComponent({
     keepUnknownMarks: { type: Boolean, default: true },
     keepExtraKeys: { type: Boolean, default: true },
     shrinkIndent: { type: Boolean, default: true },
+    pageNumberReserve: { type: Boolean, default: true },
     thaiInputCheck: { type: [Boolean, String, Object] as PropType<boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>>, default: 'strict' },
     tabKey: { type: String as PropType<TabKeyMode>, default: 'tab' },
     tallLineOverflow: { type: String as PropType<'clip' | 'visible'>, default: 'clip' },
@@ -173,6 +176,7 @@ const component = defineComponent({
       el.keepUnknownMarks = props.keepUnknownMarks
       el.keepExtraKeys = props.keepExtraKeys
       el.shrinkIndent = props.shrinkIndent
+      el.pageNumberReserve = props.pageNumberReserve
       el.thaiInputCheck = raw(props.thaiInputCheck)
       el.tabKey = props.tabKey
       el.tallLineOverflow = props.tallLineOverflow
@@ -237,6 +241,7 @@ const component = defineComponent({
     watch(() => props.keepUnknownMarks, (value) => element && (element.keepUnknownMarks = value))
     watch(() => props.keepExtraKeys, (value) => element && (element.keepExtraKeys = value))
     watch(() => props.shrinkIndent, (value) => element && (element.shrinkIndent = value))
+    watch(() => props.pageNumberReserve, (value) => element && (element.pageNumberReserve = value))
     watch(() => props.tabKey, (value) => element && (element.tabKey = value))
     watch(() => props.tallLineOverflow, (value) => element && (element.tallLineOverflow = value))
     watch(() => props.editorLabel, (value) => element && (element.editorLabel = value))

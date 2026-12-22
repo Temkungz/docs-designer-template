@@ -46,6 +46,14 @@ export interface DocumentEditorOptions {
    */
   layoutHistory?: boolean
   /**
+   * Whether the text leaves room for the page number at the foot of every page while page numbers are on. Default true: the number stands
+   * 15 mm above the bottom edge (CSS variable `--ddt-page-number-bottom`), and when the bottom margin is so small that the number would lie
+   * over the last lines, the pages break a little earlier (on screen and in print alike) so that it does not. The margins you set and the
+   * saved layout do not change, and a margin that is large enough (the usual case) does not change the page breaks at all. `false` lets the
+   * text run to the bottom margin as set (the number can then lie over it). Read when the editor is created.
+   */
+  pageNumberReserve?: boolean
+  /**
    * What happens to a mark in the loaded JSON that this editor does not have (a `link` or `highlight` from another system). Default
    * true: it stays on its text, draws nothing, and is saved again unchanged, so a document passes through without losing it. `false`
    * removes it on load (the text stays) and reports each one as `unknown-mark`, as before 0.22.3. Marks of your own `extensions` count as

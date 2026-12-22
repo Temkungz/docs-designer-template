@@ -142,6 +142,47 @@ try {
   console.log('  FAIL- page numbers in the PDF\n      ', e.message)
 }
 
+// A table as wide as the page keeps its right line inside the printable area: one pixel narrower in print, the same on screen; a table
+// in a cell is not touched (it is not at the edge). The pages and lines of the text stay the ones of the screen (parity above).
+try {
+  const cell = (t, tag = 'tableCell') => ({ type: tag, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })
+  const row = (...c) => ({ type: 'tableRow', content: c })
+  const inner = { type: 'table', content: [row(cell('in1'), cell('in2'))] }
+  const doc = makeDoc([
+    { type: 'table', content: [row(cell('a', 'tableHeader'), cell('b', 'tableHeader')), row(cell('1'), cell('2'))] },
+    { type: 'table', content: [row({ type: 'tableCell', content: [inner, { type: 'paragraph' }] }, cell('x'))] },
+  ])
+  await page.emulateMedia({ media: 'screen' })
+  await page.evaluate((doc) => {
+    window.ed?.destroy()
+    window.ed = DDT.createDocumentEditor({ element: document.getElementById('app'), value: doc })
+    window.ed.layoutNow()
+  }, doc)
+  const widths = () =>
+    page.evaluate(() => {
+      const pm = document.querySelector('.ProseMirror')
+      const cs = getComputedStyle(pm)
+      const content = pm.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      const top = [...pm.querySelectorAll(':scope>table')].map((t) => t.getBoundingClientRect().width)
+      const nested = pm.querySelector('td table')
+      const td = nested.closest('td')
+      const tcs = getComputedStyle(td)
+      return { content, top, nested: nested.getBoundingClientRect().width, cellContent: td.clientWidth - parseFloat(tcs.paddingLeft) - parseFloat(tcs.paddingRight) }
+    })
+  const screen = await widths()
+  await page.emulateMedia({ media: 'print' })
+  await page.waitForTimeout(100)
+  const printed = await widths()
+  await page.emulateMedia({ media: 'screen' })
+  for (const w of screen.top) assert.ok(Math.abs(w - screen.content) < 0.5, `on screen a table is as wide as the page (${w} of ${screen.content})`)
+  for (const w of printed.top) assert.ok(Math.abs(w - (printed.content - 1)) < 0.5, `in print a table is 1px narrower than the page (${w} of ${printed.content})`)
+  assert.ok(Math.abs(printed.nested - printed.cellContent) < 0.5, `a table in a cell keeps the width of its cell in print (${printed.nested} of ${printed.cellContent})`)
+  console.log('  ok  - a table as wide as the page is 1px narrower in print (its right line stays inside)')
+} catch (e) {
+  failures++
+  console.log('  FAIL- table right line inside the printable area\n      ', e.message)
+}
+
 await browser.close()
 if (failures) {
   console.log(`\n${failures} failing`)

@@ -13,6 +13,7 @@ import {
   normalizeLayout,
   normalizeParagraphIndent,
   pageMetricsPx,
+  pxToMm,
   type DocumentJson,
   type InvalidDataIssue,
   type InvalidDataReport,
@@ -26,15 +27,11 @@ import { LayoutStep } from './layout-step.js'
 import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
-import { ensureBaseStyles, printPageRules } from './styles.js'
+import { ensureBaseStyles, lengthToMm, PAGE_NUMBER_BOTTOM_MM, PAGE_NUMBER_BOTTOM_VAR, PAGE_NUMBER_LINE_PX, printPageRules, PRINT_NUMBER_MIN_BOTTOM_MM } from './styles.js'
 import type { DocumentEditor, DocumentEditorOptions } from './types.js'
 import { DOCUMENT_VERSION } from '../spec/index.js'
 
 let instanceCounter = 0
-
-/** A page number sits this far above the bottom edge of the sheet (mm) and is this tall (px). */
-const PAGE_NUMBER_BOTTOM_MM = 10
-const PAGE_NUMBER_LINE_PX = 16
 
 /** The accessible name of the page when the `editorLabel` option is not given. */
 const DEFAULT_EDITOR_LABEL = 'Document editor'
@@ -99,6 +96,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const clipTallLines = (checked.tallLineOverflow ?? 'clip') === 'clip'
   const repeatTableHeaders = options.repeatTableHeaders !== false
   const layoutHistory = options.layoutHistory !== false
+  const pageNumberReserve = options.pageNumberReserve !== false
   const editorLabel = options.editorLabel?.trim() || DEFAULT_EDITOR_LABEL
   const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
@@ -139,8 +137,29 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
 
   const peers = printEditors.get(doc) ?? new Set<() => void>()
   printEditors.set(doc, peers)
+  // A browser with page margin boxes (Chrome, Edge) prints the page numbers by itself; the others get them drawn into the document (markPrintNumbers).
+  const marginBoxes = !!doc.defaultView && 'CSSMarginRule' in doc.defaultView
+  // How far above the bottom edge of the sheet the page number stands: the CSS variable `--ddt-page-number-bottom` (set on the editor or an
+  // element around it), else the default. Read again at every layout and before printing.
+  let numberBottomMm = PAGE_NUMBER_BOTTOM_MM
+  const readNumberBottomMm = (): number => {
+    const value = doc.defaultView?.getComputedStyle(root).getPropertyValue(PAGE_NUMBER_BOTTOM_VAR) ?? ''
+    // never higher than a third of the sheet, so a wrong value cannot throw the number (and the room kept for it) out of the page
+    return Math.min(lengthToMm(value) ?? PAGE_NUMBER_BOTTOM_MM, pageSizeMm(layout).height / 3)
+  }
+  /** Where the number is printed: a browser that has to draw it into the document keeps it above the foot that Safari keeps for its own footer. */
+  const printedBottomMm = (): number => (marginBoxes ? numberBottomMm : Math.max(numberBottomMm, PRINT_NUMBER_MIN_BOTTOM_MM))
+  /**
+   * The room the text leaves for the page number at the foot of every page (mm from the bottom edge): the number's distance (not lower than
+   * what Safari prints, so every browser breaks the pages in the same place) and its line. Only while the numbers are on and
+   * `pageNumberReserve` is not false; with a bottom margin that is large enough (the usual case) the page breaks do not change.
+   */
+  const numberReserveMm = (): number =>
+    showPageNumbers && pageNumberReserve ? Math.max(numberBottomMm, PRINT_NUMBER_MIN_BOTTOM_MM) + pxToMm(PAGE_NUMBER_LINE_PX) : 0
+  const metrics = () => pageMetricsPx(layout, numberReserveMm())
   const applyPrintRules = (): void => {
-    const rules = printPageRules(layout, showPageNumbers, id, printOnly && peers.size > 1 ? pageCount : undefined)
+    numberBottomMm = readNumberBottomMm()
+    const rules = printPageRules(layout, showPageNumbers, id, printOnly && peers.size > 1 ? pageCount : undefined, !marginBoxes, printedBottomMm(), numberReserveMm())
     fallbackStyle.textContent = rules.fallback
     printStyle.textContent = rules.named
   }
@@ -156,7 +175,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   }
 
   const applyLayout = (): void => {
-    const m = pageMetricsPx(layout)
+    numberBottomMm = readNumberBottomMm()
+    const m = metrics()
     const paperHeight = pageCount * m.pitch - PAGE_GAP_PX
     paper.style.width = `${m.pageWidth}px`
     paper.style.height = `${paperHeight}px`
@@ -179,7 +199,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
 
   /** One white sheet with a soft shadow per page, behind the text. */
   const renderCards = (): void => {
-    const m = pageMetricsPx(layout)
+    const m = metrics()
     cards.textContent = ''
     for (let p = 0; p < pageCount; p++) {
       const card = doc.createElement('div')
@@ -193,16 +213,82 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const renderPageNumbers = (): void => {
     overlay.textContent = ''
     if (!showPageNumbers) return
-    const m = pageMetricsPx(layout)
+    const m = metrics()
     for (let p = 0; p < pageCount; p++) {
       const n = doc.createElement('div')
       n.className = 'ddt-pagenum'
       n.textContent = pageNumberFormat(p + 1, pageCount)
-      n.style.top = `${p * m.pitch + m.pageHeight - mmToPx(PAGE_NUMBER_BOTTOM_MM) - PAGE_NUMBER_LINE_PX}px`
+      n.style.top = `${p * m.pitch + m.pageHeight - mmToPx(numberBottomMm) - PAGE_NUMBER_LINE_PX}px`
       n.style.right = `${m.marginRight}px`
       overlay.appendChild(n)
     }
   }
+
+  /**
+   * Printed page numbers in a browser without page margin boxes (Firefox, Safari): they cannot print into `@page { @bottom-right }`, so
+   * just before printing each page gets its number on the box that opens it: the editor itself for the first page, the page break
+   * that closes the page before for the others (`data-ddt-pn`; the rule is in BASE_CSS). That box is the first thing on its sheet, because
+   * the break is moved to the top of the next sheet (`data-ddt-pnb`), so the number is placed from the top of the sheet, at the height
+   * the screen draws it (`numberBottomMm` above the bottom edge of the sheet), whatever the browser puts on the sheet (its lines are not always the lines of the screen). A browser with margin boxes
+   * (`CSSMarginRule`) prints them by itself and none of this is done.
+   */
+  const clearPrintNumbers = (): void => {
+    const pm = getPm()
+    if (!pm) return
+    for (const el of [pm, ...pm.querySelectorAll<HTMLElement>('[data-ddt-pn],[data-ddt-pnb]')]) {
+      el.removeAttribute('data-ddt-pn')
+      el.removeAttribute('data-ddt-pnb')
+      el.style.removeProperty('--ddt-pn-top')
+      el.style.removeProperty('--ddt-pn-w')
+    }
+  }
+  let warnedLowNumber = false
+  const markPrintNumbers = (): void => {
+    clearPrintNumbers()
+    // the variable may have changed since the last layout: the rules of the sheet follow it (the browser reads them for the print job after this)
+    if (readNumberBottomMm() !== numberBottomMm) {
+      applyPrintRules()
+      renderPageNumbers()
+    }
+    const pm = getPm()
+    if (!pm || !showPageNumbers || marginBoxes) return
+    if (numberBottomMm < PRINT_NUMBER_MIN_BOTTOM_MM && !warnedLowNumber) {
+      warnedLowNumber = true
+      printWindow?.console.warn(
+        `docs-designer: ${PAGE_NUMBER_BOTTOM_VAR} is ${numberBottomMm.toFixed(1)} mm; this browser prints the page number at ${PRINT_NUMBER_MIN_BOTTOM_MM} mm, ` +
+          'because Safari moves a number that stands lower than the foot it keeps for its own footer to the next sheet.',
+      )
+    }
+    const m = metrics()
+    // from the top of the text area (where the box that opens the sheet stands, see the CSS) to where the number stands: as far above
+    // the bottom edge of the sheet as on screen. That is below the text area that the margin of the layout leaves, so printPageRules lowers the
+    // bottom margin of `@page` for this browser (PRINT_NUMBER_BOTTOM_MARGIN_MM): Safari sends a box that stands below the text area to the next sheet.
+    const top = Math.max(0, Math.floor(m.pageHeight - mmToPx(printedBottomMm()) - PAGE_NUMBER_LINE_PX - m.marginTop))
+    const put = (el: HTMLElement, number: number): void => {
+      el.setAttribute('data-ddt-pn', pageNumberFormat(number, pageCount))
+      el.style.setProperty('--ddt-pn-top', `${top}px`)
+      // the box is as wide as the text area and is placed against the left edge of the editor, so its text ends at the right edge of the text area
+      el.style.setProperty('--ddt-pn-w', `${Math.floor(m.pageWidth - m.marginLeft - m.marginRight)}px`)
+    }
+    put(pm, 1)
+    // A break that opens a page: at the top level, or (a row split between pages) in a cell, where the cells all open the page.
+    const opening = new Map<number, { el: HTMLElement; inCell: boolean }>()
+    for (const el of pm.querySelectorAll<HTMLElement>('.ddt-pagebreak[data-ddt-page]')) {
+      const page = Number(el.getAttribute('data-ddt-page')) + 1
+      const inCell = !!el.closest('td,th')
+      const had = opening.get(page)
+      if (!had || (had.inCell && !inCell)) opening.set(page, { el, inCell })
+    }
+    for (const [page, { el }] of opening) {
+      if (page > pageCount) continue
+      el.setAttribute('data-ddt-pnb', '')
+      // a table row that opens the page has one cell, drawn as a row of its own
+      put(el.tagName === 'TR' ? (el.firstElementChild as HTMLElement) : el, page)
+    }
+  }
+  const printWindow = doc.defaultView
+  printWindow?.addEventListener('beforeprint', markPrintNumbers)
+  printWindow?.addEventListener('afterprint', clearPrintNumbers)
 
   const shrinkIndent = options.shrinkIndent !== false
   const extensions = [
@@ -215,7 +301,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       shrinkIndent,
     }),
     Pagination.configure({
-      getMetrics: () => pageMetricsPx(layout),
+      getMetrics: metrics,
       onPages: (count) => {
         pageCount = count
         applyLayout()
@@ -351,8 +437,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       const next = Boolean(show)
       if (next === showPageNumbers) return
       showPageNumbers = next
-      // The numbers are overlays and a print rule: no re-pagination is needed.
+      // The numbers are overlays and a print rule; only the room kept for them at the foot of a page can move the page breaks.
       applyLayout()
+      if (pageNumberReserve) requestRelayout(tiptap.view)
       options.onShowPageNumbersChange?.(next)
     },
     getSpellcheck: () => spellcheck,
@@ -397,6 +484,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     destroy() {
       if (destroyed) return
       destroyed = true
+      printWindow?.removeEventListener('beforeprint', markPrintNumbers)
+      printWindow?.removeEventListener('afterprint', clearPrintNumbers)
       tiptap.destroy()
       peers.delete(applyPrintRules)
       peers.forEach((apply) => apply())

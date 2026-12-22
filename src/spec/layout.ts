@@ -218,7 +218,13 @@ export interface PageMetricsPx {
   pitch: number
 }
 
-export function pageMetricsPx(layout: PageLayout): PageMetricsPx {
+/**
+ * `reserveBottomMm` (0 = none): the text of a page stops at least this far above the bottom edge of the sheet, whatever the bottom margin is.
+ * The editor passes the room of the page number (its distance from the edge plus its line) while page numbers are on, so a small bottom margin
+ * does not put the number over the last lines. Only the page breaks follow it: `marginBottom` and the saved layout are the margins as set, and a
+ * margin that is large enough (the usual case) is not affected, because the margin plus the safe distance is already beyond the number.
+ */
+export function pageMetricsPx(layout: PageLayout, reserveBottomMm = 0): PageMetricsPx {
   const { width, height } = pageSizeMm(layout)
   const m = layout.marginsMm
   const pageWidth = mmToPx(width)
@@ -231,7 +237,7 @@ export function pageMetricsPx(layout: PageLayout): PageMetricsPx {
     pageWidth,
     pageHeight,
     contentWidth: Math.max(1, pageWidth - marginLeft - marginRight),
-    contentHeight: Math.max(1, pageHeight - marginTop - marginBottom - mmToPx(PAGE_SAFE_BOTTOM_MM)),
+    contentHeight: Math.max(1, pageHeight - marginTop - Math.max(marginBottom + mmToPx(PAGE_SAFE_BOTTOM_MM), mmToPx(reserveBottomMm))),
     marginTop,
     marginRight,
     marginBottom,

@@ -177,6 +177,20 @@ describe('layout, page numbers, events', () => {
     expect(el.getLayout().lineHeight).toBe(1.5)
   })
 
+  it('--ddt-page-number-bottom on the element or a parent moves the page number (inherited, so it works for the element as for a plain editor)', () => {
+    const wrap = document.createElement('div')
+    wrap.style.setProperty('--ddt-page-number-bottom', '20mm')
+    document.body.append(wrap)
+    const el = create()
+    el.value = doc('x')
+    el.setAttribute('show-page-numbers', '')
+    wrap.append(el)
+    const px = 96 / 25.4
+    const pageHeight = 297 * px
+    expect(parseFloat(el.querySelector<HTMLElement>('.ddt-pagenum')!.style.top) + 16).toBeCloseTo(pageHeight - 20 * px, 0)
+    wrap.remove()
+  })
+
   it('page numbers are off by default; the show-page-numbers attribute turns them on (as "n / N") and off again, keeping the content', () => {
     const el = create()
     el.value = doc('keep me')
@@ -559,6 +573,20 @@ describe('keep-extra-keys of the element', () => {
     el.keepExtraKeys = false
     el.setValue(titled)
     expect(el.getValue().title).toBeUndefined()
+    el.remove()
+  })
+})
+
+describe('page-number-reserve of the element', () => {
+  type El = HTMLElement & { pageNumberReserve: boolean }
+  it('is on by default; the attribute turns it off and on again', () => {
+    const el = document.createElement('docs-designer-template') as El
+    document.body.append(el)
+    expect(el.pageNumberReserve).toBe(true)
+    el.setAttribute('page-number-reserve', 'false')
+    expect(el.pageNumberReserve).toBe(false)
+    el.removeAttribute('page-number-reserve')
+    expect(el.pageNumberReserve).toBe(true)
     el.remove()
   })
 })
