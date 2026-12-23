@@ -211,6 +211,7 @@ describe('codes of the reported problems', () => {
     'margin-too-large': () => heard((report) => void normalizeLayout({ size: 'custom', widthMm: 100, heightMm: 100, marginsMm: { top: 20, right: 60, bottom: 20, left: 60 } }, report)),
     'not-a-boolean': () => heard((report) => void normalizeLayout({ widowControl: 1 as never }, report)),
     'unknown-option-value': () => created({ tabKey: 'nope' }),
+    'header-footer-unsupported': () => inDocument([p()], { headerFooter: { header: { default: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'image' }] }] } } } }),
   }
 
   it.each(Object.entries(TRIGGERS))('%s', (code, run) => {

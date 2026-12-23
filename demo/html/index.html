@@ -41,7 +41,7 @@
       textarea { display: block; width: 100%; height: 220px; box-sizing: border-box; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace;
         background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
       textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-      #load { margin-top: 8px; height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--accent-soft); color: var(--fg); font: inherit; cursor: pointer; }
+      #load, #hf { margin-top: 8px; height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--accent-soft); color: var(--fg); font: inherit; cursor: pointer; }
       #status { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
       #os-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
       #keys { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 16px; }
@@ -90,6 +90,7 @@
           <li>Other keys of the document JSON (a title, an id, your own data) are kept. In the JSON below add <code>"title":"My contract"</code> next to <code>"version"</code>, press &ldquo;Load JSON&rdquo;, type in the page and look at the JSON again: the title is still there. The <code>keep-extra-keys="false"</code> attribute writes only <code>version</code>, <code>layout</code> and <code>content</code>.</li>
           <li>Tab inserts a tab. To leave the editor with the keyboard, press Escape and then Tab (Shift+Tab goes backward). The <code>tab-key="focus"</code> attribute makes a plain Tab leave it.</li>
           <li>The vertical ruler beside the page stays on the page you are editing and moves to another page when you click there; drag its handles to change the top and bottom margins.</li>
+          <li>The page header and footer: press &ldquo;Add sample header and footer&rdquo; below. Every page gets the header at the top and the footer at the foot, and the text of the page keeps clear of them (a taller header pushes the text down, like in Word). The footer stands at least 24 mm above the bottom edge, in every browser (the <code>headerFooterOptions</code> property changes that); its <code>pageNumber</code> and <code>pageCount</code> fields show the page number and the number of pages, and the old page number button is then switched off. The JSON below holds them under <code>headerFooter</code>. They are read only in this version and are not printed yet; editing them with the toolbar comes next. <code>header-footer="false"</code> switches the feature off.</li>
           <li>Break the JSON below on purpose (for example a top margin of <code>-5</code>) and press &ldquo;Load JSON&rdquo;: the line under the button names what was wrong, with a code in brackets that your own page can use to show it in another language. A value with no document in it, such as <code>"oops"</code>, is refused and your text stays.</li>
         </ul>
         <h2>Keyboard shortcuts</h2>
@@ -98,6 +99,7 @@
         <h2>Saved JSON (live)</h2>
         <textarea id="json" spellcheck="false" aria-label="Document JSON"></textarea>
         <button id="load" type="button">Load JSON</button>
+        <button id="hf" type="button">Add sample header and footer</button>
         <p id="status"></p>
       </aside>
     </main>
@@ -216,6 +218,20 @@
       // The editor is created as soon as the script above upgrades the element, so `ready` may already have fired.
       if (el.editor) init()
       else el.addEventListener('ready', init, { once: true })
+      // The sample header and footer of the pages (0.29.0). A header and footer is part of the document JSON (`headerFooter`): two sets of paragraphs,
+      // with the fields `pageNumber` and `pageCount`. `setHeaderFooter(null)` takes them off again.
+      const para = (align, ...content) => ({ type: 'paragraph', attrs: { textAlign: align }, content })
+      const SAMPLE_HEADER_FOOTER = {
+        header: { default: { type: 'doc', content: [para('right', T('Docs Designer Template: sample header', [{ type: 'italic' }]))] } },
+        footer: { default: { type: 'doc', content: [para('center', T('Page '), { type: 'pageNumber' }, T(' of '), { type: 'pageCount' })] } },
+      }
+      const hfButton = document.getElementById('hf')
+      const hfLabel = () => (hfButton.textContent = el.getHeaderFooter() ? 'Remove header and footer' : 'Add sample header and footer')
+      hfButton.addEventListener('click', () => el.setHeaderFooter(el.getHeaderFooter() ? null : SAMPLE_HEADER_FOOTER))
+      el.addEventListener('headerfooterchange', () => {
+        hfLabel()
+        show()
+      })
       el.addEventListener('change', show)
       el.addEventListener('layoutchange', show)
       el.addEventListener('pageschange', (e) => (document.getElementById('pages').textContent = 'Pages: ' + e.detail))

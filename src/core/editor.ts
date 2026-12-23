@@ -8,13 +8,19 @@ import {
   mergeLayoutPatch,
   pageSizeMm,
   contentSizeMm,
+  cloneHeaderFooter,
   documentExtras,
+  hasFooterContent,
   mmToPx,
+  normalizeHeaderFooter,
   normalizeLayout,
   normalizeParagraphIndent,
+  resolveHeaderFooterOptions,
   pageMetricsPx,
   pxToMm,
   type DocumentJson,
+  type HeaderFooterJson,
+  type HeaderFooterReserve,
   type InvalidDataIssue,
   type InvalidDataReport,
   type PageLayout,
@@ -26,6 +32,7 @@ import { createExtensions } from './extensions/index.js'
 import { LayoutStep } from './layout-step.js'
 import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
+import { createHeaderFooterView } from './header-footer-view.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
 import { buildPrintCopy, removePrintCopy } from './print-copy.js'
 import { ensureBaseStyles, lengthToMm, PAGE_NUMBER_BOTTOM_MM, PAGE_NUMBER_BOTTOM_VAR, PAGE_NUMBER_LINE_PX, printPageRules, PRINT_NUMBER_MIN_BOTTOM_MM } from './styles.js'
@@ -98,6 +105,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const repeatTableHeaders = options.repeatTableHeaders !== false
   const layoutHistory = options.layoutHistory !== false
   const pageNumberReserve = options.pageNumberReserve !== false
+  // The header and footer of the pages (0.29.0). `headerFooter: false` switches the whole feature off: the key of the document passes through untouched.
+  const headerFooterOn = options.headerFooter !== false
+  const headerFooterSettings = resolveHeaderFooterOptions(options.headerFooterOptions, (_message, issue) => optionIssues.push(prefixIssue('options.', issue)))
   const editorLabel = options.editorLabel?.trim() || DEFAULT_EDITOR_LABEL
   const pageNumberFormat = options.pageNumberFormat ?? ((page: number, total: number) => `${page} / ${total}`)
   const id = `ddt-${++instanceCounter}`
@@ -122,7 +132,11 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const rowCuts = doc.createElement('div')
   rowCuts.className = 'ddt-rowcuts'
   rowCuts.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:2'
-  paper.append(cards, host, overlay, rowCuts)
+  // the header and the footer of every page: above the white sheets, below the text (read only, so nothing in it takes a click)
+  const headerFooterLayer = doc.createElement('div')
+  headerFooterLayer.className = 'ddt-hf-layer'
+  headerFooterLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none'
+  paper.append(cards, headerFooterLayer, host, overlay, rowCuts)
   root.append(paper)
   element.append(root)
 
@@ -157,7 +171,25 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
    */
   const numberReserveMm = (): number =>
     showPageNumbers && pageNumberReserve ? Math.max(numberBottomMm, PRINT_NUMBER_MIN_BOTTOM_MM) + pxToMm(PAGE_NUMBER_LINE_PX) : 0
-  const metrics = () => pageMetricsPx(layout, numberReserveMm())
+  // The room of the header and of the footer for the layout as it is now (null: nothing to draw). Measured in applyLayout() and in refreshHeaderFooter().
+  let headerFooter: HeaderFooterJson | undefined
+  let headerFooterReserve: HeaderFooterReserve | null = null
+  const headerFooterView = createHeaderFooterView({
+    doc,
+    layer: headerFooterLayer,
+    options: headerFooterSettings,
+    onResize: () => refreshHeaderFooter(),
+  })
+  /** Measures the header and the footer again; true when the room they take is another than before. */
+  const measureHeaderFooter = (): boolean => {
+    const next = headerFooterOn ? headerFooterView.measure(layout, headerFooter) : null
+    const same = next === headerFooterReserve || (!!next && !!headerFooterReserve && JSON.stringify(next) === JSON.stringify(headerFooterReserve))
+    headerFooterReserve = next
+    return !same
+  }
+  /** A header or footer that is not drawn does not count: the old page number then stays what it was. */
+  const footerShown = (): boolean => headerFooterOn && hasFooterContent(headerFooter, layout)
+  const metrics = () => pageMetricsPx(layout, Math.max(numberReserveMm(), headerFooterReserve?.bottomMm ?? 0), headerFooterReserve?.topMm ?? 0)
   const applyPrintRules = (): void => {
     numberBottomMm = readNumberBottomMm()
     const rules = printPageRules(layout, showPageNumbers, id, printOnly && peers.size > 1 ? pageCount : undefined, !marginBoxes, printedBottomMm(), numberReserveMm())
@@ -177,6 +209,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
 
   const applyLayout = (): void => {
     numberBottomMm = readNumberBottomMm()
+    // The width of the text area may have changed, and with it the height of the header and footer, so they are measured before the metrics are read.
+    measureHeaderFooter()
     const m = metrics()
     const paperHeight = pageCount * m.pitch - PAGE_GAP_PX
     paper.style.width = `${m.pageWidth}px`
@@ -196,6 +230,15 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     applyPrintRules()
     renderCards()
     renderPageNumbers()
+    headerFooterView.render(layout, headerFooter, m, pageCount, headerFooterReserve)
+  }
+
+  /** The header or footer changed its size (a font arrived) or its content: the text is laid out again if the room they take is another. */
+  function refreshHeaderFooter(): void {
+    if (destroyed) return
+    const moved = measureHeaderFooter()
+    applyLayout()
+    if (moved) requestRelayout(tiptap.view)
   }
 
   /** One white sheet with a soft shadow per page, behind the text. */
@@ -213,7 +256,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
 
   const renderPageNumbers = (): void => {
     overlay.textContent = ''
-    if (!showPageNumbers) return
+    // A footer with content has the number as a field in it: the number of the old kind is not drawn next to it.
+    if (!showPageNumbers || footerShown()) return
     const m = metrics()
     for (let p = 0; p < pageCount; p++) {
       const n = doc.createElement('div')
@@ -337,9 +381,12 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     }),
   ]
   const keepExtraKeys = options.keepExtraKeys !== false
-  const initial = loadDocument(options.value, getSchema(extensions), { keepExtraKeys })
-  let extraKeys = documentExtras(initial.document)
+  const initial = loadDocument(options.value, getSchema(extensions), { keepExtraKeys, headerFooter: headerFooterOn })
+  let extraKeys = documentExtras(initial.document, { headerFooter: headerFooterOn })
   layout = mergeLayout(initial.document.layout, options.layout ?? {}, (_message, issue) => optionIssues.push(prefixIssue('options.', issue)))
+  headerFooter = headerFooterOn ? initial.document.headerFooter : undefined
+  // Measured before the editor exists, so its first layout of the pages already leaves the room.
+  measureHeaderFooter()
 
   const tiptap = new Editor({
     element: host,
@@ -364,10 +411,12 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
 
   const getValue = (): DocumentJson => ({
     // A fresh copy each time, so a host that changes what it was given cannot change the editor's.
-    ...documentExtras(extraKeys),
+    ...documentExtras(extraKeys, { headerFooter: headerFooterOn }),
     version: DOCUMENT_VERSION,
     layout: { ...layout, marginsMm: { ...layout.marginsMm } },
     content: contentFromEditor(tiptap.getJSON() as DocumentJson['content']),
+    // Only there when the document has one, so a document without a header and footer is saved as it always was.
+    ...(headerFooter ? { headerFooter: cloneHeaderFooter(headerFooter) } : {}),
   })
 
   applyLayout()
@@ -386,7 +435,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const api: DocumentEditor = {
     getValue,
     setValue(value) {
-      const next = loadDocument(value, tiptap.schema, { keepExtraKeys })
+      const next = loadDocument(value, tiptap.schema, { keepExtraKeys, headerFooter: headerFooterOn })
       const rejected = (cause?: unknown): Error =>
         Object.assign(new Error('docs-designer-template: setValue() was rejected, the document is unchanged', { cause }), { name: 'InvalidDataError' })
       // A value that holds no document must not replace the current one by an empty page.
@@ -396,8 +445,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       }
       const previousLayout = layout
       layout = next.document.layout
+      const previousHeaderFooter = headerFooter
+      headerFooter = headerFooterOn ? next.document.headerFooter : undefined
       const previousExtraKeys = extraKeys
-      extraKeys = documentExtras(next.document)
+      extraKeys = documentExtras(next.document, { headerFooter: headerFooterOn })
       const previousEpoch = layoutEpoch++
       previewBase = null
       // Loading a document is not an edit: it must not be undoable (Ctrl+Z would blank the page).
@@ -406,6 +457,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
         ok = tiptap.chain().setMeta('addToHistory', false).setContent(next.content, false, undefined, { errorOnInvalidContent: true }).run()
       } catch (error) {
         layout = previousLayout
+        headerFooter = previousHeaderFooter
         extraKeys = previousExtraKeys
         layoutEpoch = previousEpoch
         reportInvalid(invalidDataReport('rejected', [invalidDataIssue('load-failed', 'content')]))
@@ -413,6 +465,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       }
       if (!ok) {
         layout = previousLayout
+        headerFooter = previousHeaderFooter
         extraKeys = previousExtraKeys
         layoutEpoch = previousEpoch
       }
@@ -420,7 +473,23 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       requestRelayout(tiptap.view)
       getPaginationController(tiptap.view)?.flush()
       if (next.report) reportInvalid(next.report)
+      options.onHeaderFooterChange?.(cloneHeaderFooter(headerFooter) ?? null)
     },
+    getHeaderFooter: () => cloneHeaderFooter(headerFooter) ?? null,
+    setHeaderFooter(value) {
+      // Switched off: the stored key is not this editor's to change.
+      if (!headerFooterOn) return
+      const issues: InvalidDataIssue[] = []
+      const next = normalizeHeaderFooter(value, (_message, issue) => issues.push(issue))
+      if (JSON.stringify(next ?? null) !== JSON.stringify(headerFooter ?? null)) {
+        headerFooter = next
+        refreshHeaderFooter()
+        options.onHeaderFooterChange?.(cloneHeaderFooter(headerFooter) ?? null)
+      }
+      if (issues.length > 0) reportInvalid(invalidDataReport('repaired', issues))
+    },
+    hasFooterContent: () => footerShown(),
+    getHeaderFooterReserveMm: () => ({ topMm: headerFooterReserve?.topMm ?? 0, bottomMm: headerFooterReserve?.bottomMm ?? 0 }),
     getLayout: () => ({ ...layout, marginsMm: { ...layout.marginsMm } }),
     setLayout(patch, layoutOptions) {
       const issues: InvalidDataIssue[] = []
@@ -503,6 +572,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       printWindow?.removeEventListener('beforeprint', beforePrint)
       printWindow?.removeEventListener('afterprint', afterPrint)
       tiptap.destroy()
+      headerFooterView.destroy()
       peers.delete(applyPrintRules)
       peers.forEach((apply) => apply())
       printStyle.remove()

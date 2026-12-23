@@ -1,7 +1,7 @@
 // The API a framework adapter (React, Vue) hands to the host through its component ref.
 import type { Editor } from '@tiptap/core'
 import type { DocumentEditor, SetLayoutOptions } from '../core/index.js'
-import type { DocumentJson, PageLayout, ParagraphIndentMm } from '../spec/index.js'
+import type { DocumentJson, HeaderFooterJson, PageLayout, ParagraphIndentMm } from '../spec/index.js'
 
 /** What the component `ref` gives you: the `DocumentEditor` API, safe to call before the editor is mounted. */
 export interface DocsDesignerHandle {
@@ -11,6 +11,10 @@ export interface DocsDesignerHandle {
   /** Merges into the layout. `{ undoable: true }` makes it one undo step (the toolbar and the rulers do that). */
   setLayout(patch: Partial<PageLayout>, options?: SetLayoutOptions): void
   getPageCount(): number
+  /** The header and footer of the document (a copy), or `null` before mount / when the document has none / when the feature is off. */
+  getHeaderFooter(): HeaderFooterJson | null
+  /** Replaces the header and the footer (`null` removes them). Not an edit of the text: `onChange` is not called, `onHeaderFooterChange` is. */
+  setHeaderFooter(headerFooter: HeaderFooterJson | null): void
   /** The indent (mm) of the paragraph the caret is in, or `null` before mount / when the caret is not in a paragraph or heading. */
   getParagraphIndent(): ParagraphIndentMm | null
   /** Sets that indent on every paragraph and heading in the selection (the ruler's indent markers do the same). */

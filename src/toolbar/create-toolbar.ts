@@ -1253,6 +1253,10 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         controls.push({
           update: () => {
             button.setAttribute('aria-pressed', String(editor.getShowPageNumbers()))
+            // A footer with content shows the number with its own field, so this button has nothing to do until the footer is empty again.
+            const inFooter = editor.hasFooterContent()
+            button.disabled = inFooter
+            button.title = inFooter ? labels.pageNumbersInFooter : labels.pageNumbers
           },
         })
         return

@@ -66,7 +66,7 @@ export interface LoadedDocument {
 }
 
 /** The one way a value gets into the editor, at creation and in `setValue`. Never throws; `null` / `undefined` give an empty page. */
-export function loadDocument(input: unknown, schema: Schema, options: { keepExtraKeys?: boolean } = {}): LoadedDocument {
+export function loadDocument(input: unknown, schema: Schema, options: { keepExtraKeys?: boolean; headerFooter?: boolean } = {}): LoadedDocument {
   const unreadable = unreadableIssue(input)
   if (unreadable) {
     const document = emptyDocument()

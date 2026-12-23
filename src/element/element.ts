@@ -1,7 +1,7 @@
 import type { AnyExtension } from '@tiptap/core'
 import { createDocumentEditor, warnInvalidData, type DocumentEditor, type SetLayoutOptions, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
 import { invalidDataIssue, invalidDataReport } from '../spec/invalid-data.js'
-import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, type HeaderFooterJson, type HeaderFooterOptions, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
 import { createSideRuler, sideRulerCss, type SideRuler } from './side-ruler.js'
 import { createIndentRuler } from './indent-ruler.js'
@@ -14,6 +14,8 @@ export interface DocsDesignerEventMap {
   /** `detail` is the whole document, the same object `getValue()` returns. */
   change: CustomEvent<DocumentJson>
   layoutchange: CustomEvent<PageLayout>
+  /** The header and footer were changed with `setHeaderFooter` or by a new value. `detail` is the new header and footer (`null`: none). */
+  headerfooterchange: CustomEvent<HeaderFooterJson | null>
   /** The user pressed the view / edit switch of the toolbar; the element has already applied the mode. */
   modechange: CustomEvent<DocsDesignerMode>
   pageschange: CustomEvent<number>
@@ -49,6 +51,7 @@ const isFalse = (attr: string | null): boolean => attr !== null && attr.trim().t
  * `thai-input-check` (`strict` (default) | `basic` | `off`: refuses repeated or stacked Thai tone marks and vowels, see docs/THAI-INPUT.md),
  * `tab-key` (`tab` (default, like Word) | `focus`: what the Tab key does; Escape then Tab always leaves the editor),
  * `tall-line-overflow` (`clip` (default, like Word) | `visible`: what happens to a line taller than the content area of a page, such as 400 pt on A5),
+ * `header-footer` (on by default; `header-footer="false"` switches the header and footer of the pages off: nothing is drawn, no room is kept, and the `headerFooter` key of the document passes through),
  * `page-number-reserve` (on by default; `page-number-reserve="false"` lets the text run to the bottom margin as set even when the page number would lie over it),
  * `shrink-indent` (on by default; `shrink-indent="false"` draws a paragraph indent as stored even when it is larger than the text area of a narrow page),
  * `keep-extra-keys` (on by default; `keep-extra-keys="false"` writes only `version`, `layout` and `content` and drops the other keys of the document JSON),
@@ -78,7 +81,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'shrink-indent', 'page-number-reserve', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'shrink-indent', 'page-number-reserve', 'header-footer', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -105,6 +108,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _keepExtraKeys = true
   private _shrinkIndent = true
   private _pageNumberReserve = true
+  private _headerFooter = true
+  private _headerFooterOptions: HeaderFooterOptions | null = null
   private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
   private _extensions: AnyExtension[] | null = null
   private _tabKey: TabKeyMode = 'tab'
@@ -280,6 +285,32 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const flag = Boolean(next)
     if (flag === this._pageNumberReserve) return
     this._pageNumberReserve = flag
+    this._rebuildEditor()
+  }
+
+  /**
+   * Whether the header and footer of the pages are drawn (attribute `header-footer`, default on): the text of a header and a footer on every page, and the
+   * text of the page kept clear of them. `header-footer="false"` switches it off; the `headerFooter` key of the document then passes through unchanged.
+   * Changing it rebuilds the editor from its content.
+   */
+  get headerFooter(): boolean {
+    return this._headerFooter
+  }
+  set headerFooter(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._headerFooter) return
+    this._headerFooter = flag
+    this._rebuildEditor()
+  }
+
+  /** Where the header and footer are drawn (`HeaderFooterOptions`: the footer's least distance from the bottom edge, the gap to the text). Property only. Changing it rebuilds the editor from its content. */
+  get headerFooterOptions(): HeaderFooterOptions | null {
+    return this._headerFooterOptions
+  }
+  set headerFooterOptions(next: HeaderFooterOptions | null | undefined) {
+    const value = next ?? null
+    if (deepEqual(value, this._headerFooterOptions)) return
+    this._headerFooterOptions = value
     this._rebuildEditor()
   }
 
@@ -512,6 +543,22 @@ export class DocsDesignerTemplateElement extends BaseElement {
     return this._showPageNumbers
   }
 
+  /** The header and footer of the document (a copy), or `null` when it has none or the feature is off. */
+  getHeaderFooter(): HeaderFooterJson | null {
+    return this._editor ? this._editor.getHeaderFooter() : ((this._pendingValue?.headerFooter as HeaderFooterJson | undefined) ?? null)
+  }
+
+  /** Replaces the header and the footer (`null` removes them); the pages are laid out again. Fires `headerfooterchange`, not `change`. */
+  setHeaderFooter(headerFooter: HeaderFooterJson | null): void {
+    if (this._editor) this._editor.setHeaderFooter(headerFooter)
+    else if (this._pendingValue) {
+      const next = { ...this._pendingValue }
+      if (headerFooter) next.headerFooter = headerFooter
+      else delete next.headerFooter
+      this._pendingValue = next
+    }
+  }
+
   setShowPageNumbers(show: boolean): void {
     this.showPageNumbers = show
   }
@@ -540,6 +587,8 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('keepExtraKeys')
     this._upgradeProperty('shrinkIndent')
     this._upgradeProperty('pageNumberReserve')
+    this._upgradeProperty('headerFooter')
+    this._upgradeProperty('headerFooterOptions')
     this._upgradeProperty('editorLabel')
     this._upgradeProperty('rulerUnit')
     this._upgradeProperty('rulerParts')
@@ -613,6 +662,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'page-number-reserve':
         this.pageNumberReserve = next === null || !isFalse(next)
+        break
+      case 'header-footer':
+        this.headerFooter = next === null || !isFalse(next)
         break
       case 'keep-extra-keys':
         this.keepExtraKeys = next === null || !isFalse(next)
@@ -780,12 +832,20 @@ export class DocsDesignerTemplateElement extends BaseElement {
       keepExtraKeys: this._keepExtraKeys,
       shrinkIndent: this._shrinkIndent,
       pageNumberReserve: this._pageNumberReserve,
+      headerFooter: this._headerFooter,
+      ...(this._headerFooterOptions ? { headerFooterOptions: this._headerFooterOptions } : {}),
       editorLabel: this._editorLabel ?? undefined,
       onInvalidData: (report) => this._invalidData(report),
       onChange: (value) => this._emit('change', value),
       onLayoutChange: (layout) => {
         this._syncRuler()
         this._emit('layoutchange', layout)
+      },
+      onHeaderFooterChange: (headerFooter) => {
+        // The page number button follows the footer, and the side ruler shades as far as the header and footer keep the text from the edge.
+        this._toolbar?.update()
+        this._sideRuler?.update()
+        this._emit('headerfooterchange', headerFooter)
       },
       onShowPageNumbersChange: (show) => {
         if (this._editor === editor) this._syncPageNumbers(show)

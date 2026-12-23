@@ -1,5 +1,5 @@
 import type { AnyExtension, Editor } from '@tiptap/core'
-import type { DocumentJson, InvalidDataReport, PageLayout, ParagraphIndentMm, ThaiInputMode } from '../spec/index.js'
+import type { DocumentJson, HeaderFooterJson, HeaderFooterOptions, InvalidDataReport, PageLayout, ParagraphIndentMm, ThaiInputMode } from '../spec/index.js'
 import type { ThaiInputCheckOptions } from './extensions/thaiInputCheck.js'
 import type { TabKeyMode } from './extensions/tabStops.js'
 
@@ -75,6 +75,17 @@ export interface DocumentEditorOptions {
    * ruler and the indent buttons use the indent that is drawn. `false` draws the stored value as it is. Read when the editor is created.
    */
   shrinkIndent?: boolean
+  /**
+   * The header and footer of the pages (`headerFooter` of the document JSON, since 0.29.0). Default true: the text of a header and of a footer is drawn
+   * on every page, read only for now, and the text of the page starts below the header and ends above the footer, like in Word. A document without a
+   * header and footer is laid out exactly as before. `false` switches the feature off: nothing is drawn, no room is kept, and the `headerFooter` key of
+   * the document passes through unchanged (or is dropped with `keepExtraKeys: false`). Read when the editor is created.
+   */
+  headerFooter?: boolean
+  /** Where and how the header and footer are drawn: the footer's least distance from the bottom edge (default 24 mm) and the gap to the text (default 3 mm). Read when the editor is created. */
+  headerFooterOptions?: HeaderFooterOptions
+  /** Called when `setHeaderFooter` or `setValue` changes the header and footer (`null`: the document has none). Not called for the initial value. */
+  onHeaderFooterChange?: (headerFooter: HeaderFooterJson | null) => void
   /** Browser spell checking, auto-correct and auto-capitalise inside the page. Default false (a form-like document editor, not a mail client). */
   spellcheck?: boolean
   /** Called when `setSpellcheck` really changes the setting, not for the initial value. */
@@ -118,6 +129,25 @@ export interface DocumentEditor {
    * no document at all (not an object, no `content`) is reported, leaves the current document and throws `InvalidDataError`.
    */
   setValue(value: DocumentJson): void
+  /** The header and footer of the document (a copy), or `null` when it has none or the feature is off (`headerFooter: false`). */
+  getHeaderFooter(): HeaderFooterJson | null
+  /**
+   * Replaces the header and the footer (`null` removes them): the text of the pages moves to leave the room they need, and the pages are laid out
+   * again. Parts that cannot be used are reported (`onInvalidData`). Not an edit of the text: it does not fire `onChange` (like `setValue`) and
+   * is not part of the undo history; `onHeaderFooterChange` hears it. Does nothing when the feature is off.
+   */
+  setHeaderFooter(headerFooter: HeaderFooterJson | null): void
+  /**
+   * Whether a footer with content is drawn. The page number of the old kind (`setShowPageNumbers`, the toolbar button) is then not drawn,
+   * because a footer shows the number with its own `pageNumber` field; the button is disabled while this is true.
+   */
+  hasFooterContent(): boolean
+  /**
+   * How far from the top and from the bottom edge of the sheet the header and the footer push the text (mm; 0 = no header or footer). The text starts
+   * below the larger of the top margin and `topMm`, and ends above the larger of the bottom margin and `bottomMm`. The side ruler shades the page down
+   * to where the text starts with it.
+   */
+  getHeaderFooterReserveMm(): { topMm: number; bottomMm: number }
   getLayout(): PageLayout
   /**
    * Merges into the layout and re-paginates; fires onLayoutChange when the layout is different afterwards. The change is not part of

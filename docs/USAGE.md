@@ -399,6 +399,40 @@ The simple rules for the backend:
 3. When sending it back: return the same string.
 4. If you want detailed validation, do it in the frontend (`validateDocument` from `docs-designer-template`), not in the backend.
 
+### Header and footer
+
+Since 0.29.0 a document can have a header and a footer: text at the top and at the foot of every page, like Word. They are stored next to `layout` and `content`, and shown read only in this version
+(there is no toolbar for them yet, and they are not printed yet; both come next):
+
+```json
+{
+  "version": "doc@1",
+  "layout": { "size": "A4", "marginsMm": { "top": 25.4, "right": 25.4, "bottom": 25.4, "left": 25.4 }, "lineHeight": 1.3, "differentFirstPage": true, "footerDistanceMm": 30 },
+  "content": { "type": "doc", "content": [ ... ] },
+  "headerFooter": {
+    "header": {
+      "default": { "type": "doc", "content": [ { "type": "paragraph", "attrs": { "textAlign": "right" }, "content": [ { "type": "text", "text": "Annual report" } ] } ] },
+      "first":   { "type": "doc", "content": [ { "type": "paragraph" } ] }
+    },
+    "footer": {
+      "default": { "type": "doc", "content": [ { "type": "paragraph", "attrs": { "textAlign": "center" }, "content": [ { "type": "text", "text": "Page " }, { "type": "pageNumber" }, { "type": "text", "text": " of " }, { "type": "pageCount" } ] } ] }
+    }
+  }
+}
+```
+
+- `header` and `footer` each have up to three sets: `default` (every page), `first` (page 1, used when `layout.differentFirstPage` is `true`; a page without a set draws nothing there) and `even` (kept in the document, not drawn yet).
+  A set is a `doc` of paragraphs. Text may be bold, italic, underlined, struck through, coloured, sized (`textStyle` mark) and aligned (`textAlign`). `pageNumber` and `pageCount` are fields that show the number of the page and the number of pages.
+- The heights are never stored: a header grows with its content. The text of a page starts below the header and ends above the footer. The margins are least distances (like Word): a small header does not move the text.
+  A header or footer with nothing in it takes no room, and a document without them is laid out exactly as before.
+- `layout.headerDistanceMm` (default 12.7) is the distance of the header from the top edge, `layout.footerDistanceMm` (default 12.7) the distance of the footer from the bottom edge, but the footer never stands closer than
+  `headerFooterOptions.footerMinDistanceMm` (default **24 mm**, on screen and in print, in every browser: Safari keeps 14 to 23 mm at the foot of the sheet for its own footer and a footer there would be moved to the next sheet).
+  Set `footerMinDistanceMm: 0` to let the footer stand at `footerDistanceMm`. `gapMm` (default 3) is the clear space to the text. If a header and a footer together would leave less than 20 mm for the text, they are drawn smaller (the content is kept).
+- Change them at run time with `setHeaderFooter(value)` (`null` removes them) and read them with `getHeaderFooter()`. Neither is an edit of the text: `onChange` is not called, `onHeaderFooterChange` (the `headerfooterchange` event) is. They are not part of the undo history yet.
+- While a footer has content the page number of the old kind (`show-page-numbers`, the toolbar button) is not drawn and its button is switched off: put the `pageNumber` field in the footer instead. When the footer is empty again the old number comes back.
+- Look: the CSS variables `--ddt-hf-font-size` (10pt), `--ddt-hf-color`, `--ddt-hf-font-family`, `--ddt-hf-line-height` on the editor or an element around it. `header-footer="false"` (`headerFooter: false`) switches all of it off and the `headerFooter` key of the document passes through unchanged.
+- A node that a header or footer does not draw (an image from a later version, say) is kept as it came and reported once as `header-footer-unsupported`.
+
 ### When the data is wrong
 
 If a value, a layout or an option cannot be used as given, you get a report (one exception: unknown attributes are dropped without one, and an unknown mark is kept without one unless `keepUnknownMarks` is `false`, see below):
@@ -541,6 +575,8 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `tab-key="tab\|focus"` | `tabKey` (`'tab' \| 'focus'`) | What the Tab key does in the page. `tab` (default, like Word): Tab inserts a tab stop (in a list it indents the item, in a table it moves to the next cell). `focus`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, **Escape then Tab** (or Shift+Tab) leaves the editor, so a keyboard user is never trapped (WCAG 2.1.2). Changing it rebuilds the editor from its content. |
 | `repeat-table-headers="false"` | `repeatTableHeaders` (default `true`) | `false` never draws the copy of a table's header row at the top of the next pages, whatever the tables say (section 10, "Repeating the header row"). Changing it rebuilds the editor from its content. |
 | `page-number-reserve="false"` | `pageNumberReserve` (default `true`) | `false` lets the text run down to the bottom margin as set even when the page number (15 mm above the bottom edge, `--ddt-page-number-bottom`) would lie over it. On by default: with the page numbers on and a bottom margin that is too small for the number, the pages break a little earlier (screen and print alike); the margins and the saved layout do not change, and usual margins change nothing. Changing it rebuilds the editor from its content. |
+| `header-footer="false"` | `headerFooter` (default `true`) | `false` switches the header and footer of the pages off: nothing is drawn, no room is kept, and the `headerFooter` key of the document passes through unchanged. On by default (see "Header and footer" in section 8). Changing it rebuilds the editor from its content. |
+| (none) | `headerFooterOptions` | `{ footerMinDistanceMm, gapMm }`: how close to the bottom edge the footer may stand (default 24 mm) and the clear space between a header or footer and the text (default 3 mm). Changing it rebuilds the editor. |
 | `shrink-indent="false"` | `shrinkIndent` (default `true`) | `false` draws a paragraph indent as stored even when it is larger than the text area of the page (on narrow paper the text then breaks into one character per line). On by default: the indent is drawn no further than the text area allows, at least 10 mm are left for the text; the value in the document does not change. Changing it rebuilds the editor from its content. |
 | `keep-extra-keys="false"` | `keepExtraKeys` (default `true`) | `false` writes only `version`, `layout` and `content`: other keys of the document JSON (a title, an id) are not kept. On by default: they are kept and given back by `getValue()`, `onChange` and the `change` event. Changing it rebuilds the editor from its content. |
 | `keep-unknown-marks="false"` | `keepUnknownMarks` (default `true`) | `false` removes a mark the editor does not have (a `link` or `highlight` from another system) on load and reports it as `unknown-mark`. On by default: such a mark stays on its text and is saved again unchanged. Changing it rebuilds the editor from its content. |
@@ -550,9 +586,9 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`; also takes `true` or `{ mode, typing, paste }`, reading gives the mode) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 | (none) | `extensions` | Your own Tiptap extensions. Set it before the tag is in the page; setting it later rebuilds the editor. |
 
-Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch, options?)`, `getPageCount()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
+Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch, options?)`, `getPageCount()`, `getHeaderFooter()`, `setHeaderFooter(value | null)`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
-Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `pageschange` (`detail` = the page count), `modechange` (`detail` = `'view'` or `'edit'`; the view / edit switch of the toolbar), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
+Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `headerfooterchange` (`detail` = the header and footer, or `null`; from `setHeaderFooter` and a new value), `pageschange` (`detail` = the page count), `modechange` (`detail` = `'view'` or `'edit'`; the view / edit switch of the toolbar), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
 The `change` of the element is only its own: the browser's `change` of a form control inside it (a toolbar number field, a control drawn by one of your extensions) stops inside the element and reaches listeners on that control, not on the element or above it.
 
 Lifecycle: removing the element from the DOM destroys the editor (no leaked listeners or `<style>`); putting it back creates a new editor from the latest content.
@@ -569,9 +605,9 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `headerFooter`, `headerFooterOptions`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
-Ref: `getValue setValue getLayout setLayout getPageCount getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
+Ref: `getValue setValue getLayout setLayout getPageCount getHeaderFooter setHeaderFooter getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
 ### `<DocsDesigner>` (Vue)
 
@@ -586,7 +622,7 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 // ed.getValue() / ed.setValue() / ed.setLayout() / ed.destroy() ...
 ```
 
-Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
+Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `headerFooter`, `headerFooterOptions`, `onHeaderFooterChange`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
 
 ---
 

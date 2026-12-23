@@ -37,6 +37,8 @@ export interface RulerHookOptions extends RulerTextOptions {
 
 export interface RulerHookInstance {
   setLayout(layout: PageLayout): void
+  /** Shades the ends of the ruler as far as a header and a footer keep the text from the edges (an older ruler implementation may not have this). */
+  setBodyReserve?(reserve: { topMm: number; bottomMm: number }): void
   /** Only a ruler built with `indent: true` has indent markers; an older ruler implementation may not have this at all. */
   setIndent?(indent: ParagraphIndentMm | null): void
   destroy(): void

@@ -141,6 +141,8 @@ export function createRuler(options: RulerOptions): Ruler {
 
   const page = (): PageDimensionsMm => pageSizeMm(layout)
   const margins = (): PageMarginsMm => layout.marginsMm
+  /** Room a header and a footer take from the text (mm from the top and bottom edge); the grey end zones of the vertical ruler reach at least that far. */
+  let bodyReserve = { topMm: 0, bottomMm: 0 }
 
   function createView(axis: RulerAxis): AxisView {
     const rootEl = el(doc, `ddt-ruler ddt-ruler--${axis}`)
@@ -241,10 +243,13 @@ export function createRuler(options: RulerOptions): Ruler {
         view.zoneEnd.style.left = `${endPx}px`
         view.zoneEnd.style.width = `${Math.max(0, lengthPx - endPx)}px`
       } else {
-        view.zoneStart.style.height = `${startPx}px`
+        // Where the text really starts and ends: the handle of a margin stays on the margin, the grey zone reaches the header or footer when that is further.
+        const zoneStartPx = Math.max(startPx, mmToRulerPx(bodyReserve.topMm, zoom))
+        const zoneEndPx = Math.min(endPx, lengthPx - mmToRulerPx(bodyReserve.bottomMm, zoom))
+        view.zoneStart.style.height = `${zoneStartPx}px`
         view.zoneStart.style.top = '0px'
-        view.zoneEnd.style.top = `${endPx}px`
-        view.zoneEnd.style.height = `${Math.max(0, lengthPx - endPx)}px`
+        view.zoneEnd.style.top = `${zoneEndPx}px`
+        view.zoneEnd.style.height = `${Math.max(0, lengthPx - zoneEndPx)}px`
       }
       for (const edge of EDGES[view.axis]) {
         const h = view.handles.get(edge)
@@ -717,6 +722,13 @@ export function createRuler(options: RulerOptions): Ruler {
     setLayout(next) {
       if (destroyed) return
       layout = normalizeLayout(next)
+      render()
+    },
+    setBodyReserve(next) {
+      if (destroyed) return
+      const clean = { topMm: Math.max(0, Number(next.topMm) || 0), bottomMm: Math.max(0, Number(next.bottomMm) || 0) }
+      if (clean.topMm === bodyReserve.topMm && clean.bottomMm === bodyReserve.bottomMm) return
+      bodyReserve = clean
       render()
     },
     setZoom(next) {

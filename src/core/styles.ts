@@ -53,6 +53,12 @@ export const BASE_CSS = `
 .ddt-paper{position:relative;flex:none;margin:0 auto}
 .ddt-pagecard{position:absolute;left:0;right:0;background:#fff;box-shadow:0 10px 28px rgba(15,23,42,.14)}
 .ddt-host{position:relative;z-index:1}
+/* The header and the footer of the pages (src/core/header-footer-view.ts): drawn read only between the white sheets and the text. Look: --ddt-hf-font-family,
+   --ddt-hf-font-size (10pt), --ddt-hf-line-height (1.3), --ddt-hf-color (#333). Not printed yet. */
+.ddt-hf-layer{z-index:0}
+.ddt-hf-box{overflow:hidden;font-family:var(--ddt-hf-font-family,'TH Sarabun New','THSarabunNew','Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif);font-size:var(--ddt-hf-font-size,10pt);line-height:var(--ddt-hf-line-height,1.3);color:var(--ddt-hf-color,#333);white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;user-select:none;-webkit-user-select:none}
+.ddt-hf-box p{margin:0;min-height:1em}
+.ddt-hf-box.ddt-footer{display:flex;flex-direction:column;justify-content:flex-end}
 .ddt-host .ProseMirror{outline:none;color:#111;background:transparent;font-family:'TH Sarabun New','THSarabunNew','Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif;font-size:16pt;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;font-variant-ligatures:none;-webkit-font-smoothing:antialiased}
 .ddt-host .ProseMirror p,.ddt-host .ProseMirror h1,.ddt-host .ProseMirror h2,.ddt-host .ProseMirror h3,.ddt-host .ProseMirror h4,.ddt-host .ProseMirror h5,.ddt-host .ProseMirror h6,.ddt-host .ProseMirror li{margin:0}
 .ddt-host .ProseMirror p{min-height:1em}
@@ -114,7 +120,7 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 .ddt-pb-line[data-ddt-gap]{display:inline!important;width:auto!important}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror .selectedCell{background-image:none}
-.ddt-cards,.ddt-pagenum,.ddt-rowcuts,.ddt-own-caret{display:none}
+.ddt-cards,.ddt-pagenum,.ddt-rowcuts,.ddt-own-caret,.ddt-hf-layer{display:none}
 /* The page number of a browser without page margin boxes (set just before printing, see markPrintNumbers in editor.ts): the page break that
    opens the page moves to the top of the sheet (it has no height) and its number is drawn from there down to the height the screen draws it at, in the bottom margin (--ddt-pn-top),
    as wide as the text area (--ddt-pn-w, from the left edge of the editor: the break itself is not positioned, so the box is placed against the editor, and

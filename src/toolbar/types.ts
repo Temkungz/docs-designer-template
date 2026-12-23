@@ -164,6 +164,8 @@ export interface ToolbarLabels {
   pageHeight: string
   /** Switch for the page numbers at the foot of every page. */
   pageNumbers: string
+  /** Tooltip of the page number button while the document has a footer (the number is then a field in the footer, see `DocumentEditor.hasFooterContent`). */
+  pageNumbersInFooter: string
   fontSize: string
   fontFamily: string
   /** The menu entry that removes the font again. */
@@ -236,6 +238,7 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   pageWidth: 'Width (mm)',
   pageHeight: 'Height (mm)',
   pageNumbers: 'Page numbers',
+  pageNumbersInFooter: 'The page number is in the footer: put or remove the page number field there',
   fontSize: 'Font size',
   fontFamily: 'Font',
   defaultValue: 'Default',

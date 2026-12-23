@@ -20,6 +20,8 @@ export interface DocumentJson {
   version: typeof DOCUMENT_VERSION
   layout: import('./layout.js').PageLayout
   content: JsonNode
+  /** The header and footer of the pages (since 0.29.0). Left out when the document has none. */
+  headerFooter?: import('./header-footer.js').HeaderFooterJson
   /** Other keys of the wrapper (a title, an id, your own data). Kept as they came since 0.24.0, unless `keepExtraKeys` is false. */
   [extra: string]: unknown
 }

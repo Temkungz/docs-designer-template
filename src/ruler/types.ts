@@ -60,6 +60,11 @@ export interface RulerOptions {
 export interface Ruler {
   /** Shows new margins / page size. Safe to call from `onMarginsChange` (even mid-drag). */
   setLayout(layout: PageLayout): void
+  /**
+   * How far the text of a page is kept from the top and from the bottom edge by a header and a footer (mm; 0 = none). The grey zone at the ends of the
+   * vertical ruler reaches that far when it is more than the margin; the margin handles stay where the margins are.
+   */
+  setBodyReserve(reserve: { topMm: number; bottomMm: number }): void
   setZoom(zoom: number): void
   setUnit(unit: RulerUnit): void
   /**

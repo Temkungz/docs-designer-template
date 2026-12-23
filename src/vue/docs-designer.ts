@@ -4,7 +4,7 @@ import { defineComponent, getCurrentInstance, h, onBeforeUnmount, onMounted, sha
 import type { DefineComponent, PropType } from 'vue'
 import type { AnyExtension } from '@tiptap/core'
 import type { TabKeyMode, ThaiInputCheckOptions } from '../core/index.js'
-import type { DocumentJson, InvalidDataReport, PageLayout, RulerParts, RulerUnit, ThaiInputMode } from '../spec/index.js'
+import type { DocumentJson, HeaderFooterJson, HeaderFooterOptions, InvalidDataReport, PageLayout, RulerParts, RulerUnit, ThaiInputMode } from '../spec/index.js'
 import { isSubsetOf } from '../element/deep-equal.js'
 import { DEFAULT_TAG_NAME, defineDocsDesignerTemplate, type DocsDesignerMode, type DocsDesignerTemplateElement } from '../element/element.js'
 import type { DocsDesignerHandle } from '../element/handle.js'
@@ -44,6 +44,10 @@ export interface DocsDesignerProps {
   shrinkIndent?: boolean
   /** The text leaves room for the page number at the foot of the page (default true; see `DocumentEditorOptions.pageNumberReserve`). */
   pageNumberReserve?: boolean
+  /** The header and footer of the pages (default true; `false` switches the feature off and the stored `headerFooter` passes through). Changing it rebuilds the editor. */
+  headerFooter?: boolean
+  /** Where the header and footer are drawn (see `HeaderFooterOptions`). Changing it rebuilds the editor. */
+  headerFooterOptions?: HeaderFooterOptions
   /** Thai input sequence check: `'strict'` (default), `'basic'`, `false`, or `{ mode, typing, paste }`. Changing it rebuilds the editor. */
   thaiInputCheck?: boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>
   /** `'tab'` (default, like Word) or `'focus'`. Changing it rebuilds the editor. */
@@ -69,6 +73,8 @@ export interface DocsDesignerProps {
   onChange?: (value: DocumentJson) => void
   'onUpdate:value'?: (value: DocumentJson) => void
   onLayoutChange?: (layout: PageLayout) => void
+  /** The header and footer changed with `ref.setHeaderFooter` or a new value (`null`: none). */
+  onHeaderFooterChange?: (headerFooter: HeaderFooterJson | null) => void
   onPagesChange?: (pageCount: number) => void
   onReady?: () => void
   /** The user pressed the view / edit switch of the toolbar; the component has already applied the mode. */
@@ -92,6 +98,8 @@ const component = defineComponent({
     keepExtraKeys: { type: Boolean, default: true },
     shrinkIndent: { type: Boolean, default: true },
     pageNumberReserve: { type: Boolean, default: true },
+    headerFooter: { type: Boolean, default: true },
+    headerFooterOptions: { type: Object as PropType<HeaderFooterOptions>, default: undefined },
     thaiInputCheck: { type: [Boolean, String, Object] as PropType<boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>>, default: 'strict' },
     tabKey: { type: String as PropType<TabKeyMode>, default: 'tab' },
     tallLineOverflow: { type: String as PropType<'clip' | 'visible'>, default: 'clip' },
@@ -111,6 +119,7 @@ const component = defineComponent({
     change: (value: DocumentJson) => value !== undefined,
     'update:value': (value: DocumentJson) => value !== undefined,
     layoutChange: (layout: PageLayout) => layout !== undefined,
+    headerFooterChange: (headerFooter: HeaderFooterJson | null) => headerFooter !== undefined,
     pagesChange: (pageCount: number) => pageCount !== undefined,
     ready: () => true,
     modeChange: (mode: DocsDesignerMode) => mode !== undefined,
@@ -158,6 +167,7 @@ const component = defineComponent({
         emit('update:value', value)
       })
       on<PageLayout>('layoutchange', (layout) => emit('layoutChange', layout))
+      on<HeaderFooterJson | null>('headerfooterchange', (headerFooter) => emit('headerFooterChange', headerFooter))
       on<number>('pageschange', (count) => emit('pagesChange', count))
       on<undefined>('ready', () => emit('ready'))
       on<DocsDesignerMode>('modechange', (mode) => emit('modeChange', mode))
@@ -177,6 +187,8 @@ const component = defineComponent({
       el.keepExtraKeys = props.keepExtraKeys
       el.shrinkIndent = props.shrinkIndent
       el.pageNumberReserve = props.pageNumberReserve
+      el.headerFooter = props.headerFooter
+      el.headerFooterOptions = raw(props.headerFooterOptions)
       el.thaiInputCheck = raw(props.thaiInputCheck)
       el.tabKey = props.tabKey
       el.tallLineOverflow = props.tallLineOverflow
@@ -242,6 +254,8 @@ const component = defineComponent({
     watch(() => props.keepExtraKeys, (value) => element && (element.keepExtraKeys = value))
     watch(() => props.shrinkIndent, (value) => element && (element.shrinkIndent = value))
     watch(() => props.pageNumberReserve, (value) => element && (element.pageNumberReserve = value))
+    watch(() => props.headerFooter, (value) => element && (element.headerFooter = value))
+    watch(() => props.headerFooterOptions, (value) => element && (element.headerFooterOptions = raw(value)), { deep: true })
     watch(() => props.tabKey, (value) => element && (element.tabKey = value))
     watch(() => props.tallLineOverflow, (value) => element && (element.tallLineOverflow = value))
     watch(() => props.editorLabel, (value) => element && (element.editorLabel = value))
@@ -256,6 +270,8 @@ const component = defineComponent({
       getLayout: () => current().getLayout(),
       setLayout: (patch, options) => current().setLayout(patch, options),
       getPageCount: () => current().getPageCount(),
+      getHeaderFooter: () => current().getHeaderFooter(),
+      setHeaderFooter: (value) => current().setHeaderFooter(value),
       getParagraphIndent: () => current().getParagraphIndent(),
       setParagraphIndent: (indent) => current().setParagraphIndent(indent),
       getSpellcheck: () => current().getSpellcheck(),

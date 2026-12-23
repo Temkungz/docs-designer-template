@@ -31,6 +31,7 @@ export const INVALID_DATA_MESSAGES = {
   'unknown-option-value': 'must be {allowed}, used {used}',
   'attribute-not-an-object': 'must be a JSON object, ignored',
   'invalid-json': 'not valid JSON, ignored ({detail})',
+  'header-footer-unsupported': 'a "{node}" is not drawn in a header or footer, kept as it is',
 } as const
 
 export type InvalidDataIssueCode = keyof typeof INVALID_DATA_MESSAGES

@@ -4,6 +4,7 @@ export { INVALID_DATA_MESSAGES, formatInvalidDataIssue } from './invalid-data.js
 export type { InvalidDataIssue, InvalidDataIssueCode, InvalidDataReport, ReportProblem } from './invalid-data.js'
 export * from './layout.js'
 export * from './document.js'
+export * from './header-footer.js'
 export * from './ruler.js'
 export {
   KNOWN_MARK_TYPES,

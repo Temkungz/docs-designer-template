@@ -2,7 +2,7 @@ import { createElement, forwardRef, Fragment, useEffect, useImperativeHandle, us
 import type { CSSProperties, ForwardRefExoticComponent, RefAttributes } from 'react'
 import type { AnyExtension } from '@tiptap/core'
 import { createDocumentEditor, warnInvalidData, type DocumentEditor, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
-import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type HeaderFooterJson, type HeaderFooterOptions, type InvalidDataReport, type PageLayout, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual, isSubsetOf } from '../element/deep-equal.js'
 import { createRuler } from '../ruler/index.js'
 import { createIndentRuler } from '../element/indent-ruler.js'
@@ -44,6 +44,15 @@ export interface DocsDesignerProps {
   shrinkIndent?: boolean
   /** The text leaves room for the page number at the foot of the page (default true; see `DocumentEditorOptions.pageNumberReserve`). */
   pageNumberReserve?: boolean
+  /**
+   * The header and footer of the pages (the `headerFooter` of the document): drawn on every page, and the text of the page kept clear of them.
+   * Default true; `false` switches the feature off (the stored key passes through). Changing it rebuilds the editor from its current content.
+   */
+  headerFooter?: boolean
+  /** Where the header and footer are drawn (see `HeaderFooterOptions`). Compared by content, so an object written inline does not rebuild the editor on every render. */
+  headerFooterOptions?: HeaderFooterOptions
+  /** Called when `ref.setHeaderFooter` or a new `value` changes the header and footer (`null`: none). Not called for the first value. */
+  onHeaderFooterChange?: (headerFooter: HeaderFooterJson | null) => void
   /**
    * Thai input sequence check (WTT 2.0): refuses repeated or stacked tone marks and vowels. Default `'strict'`; `'basic'` is milder,
    * `false` turns it off. An object (`{ mode, typing, paste }`) sets every option. Changing its content rebuilds the editor from its
@@ -121,9 +130,10 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', repeatTableHeaders = true, layoutHistory = true, keepUnknownMarks = true, keepExtraKeys = true, shrinkIndent = true, pageNumberReserve = true, editorLabel } = props
+  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', repeatTableHeaders = true, layoutHistory = true, keepUnknownMarks = true, keepExtraKeys = true, shrinkIndent = true, pageNumberReserve = true, headerFooter = true, headerFooterOptions, editorLabel } = props
   // By content: an object written inline is new on every render and must not rebuild the editor (that would lose the caret).
   const thaiKey = JSON.stringify(thaiInputCheck)
+  const headerFooterKey = JSON.stringify(headerFooterOptions ?? null)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const rulerHostRef = useRef<HTMLDivElement | null>(null)
@@ -176,6 +186,8 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout(mergeLayoutPatch(propsRef.current.value?.layout ?? {}, propsRef.current.layout ?? {})),
       setLayout: (patch, options) => editorRef.current?.setLayout(patch, options),
       getPageCount: () => editorRef.current?.getPageCount() ?? 1,
+      getHeaderFooter: () => editorRef.current?.getHeaderFooter() ?? null,
+      setHeaderFooter: (value) => editorRef.current?.setHeaderFooter(value),
       getParagraphIndent: () => editorRef.current?.getParagraphIndent() ?? null,
       setParagraphIndent: (indent) => editorRef.current?.setParagraphIndent(indent),
       getSpellcheck: () => editorRef.current?.getSpellcheck() ?? spellcheckRef.current,
@@ -238,6 +250,13 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       keepExtraKeys,
       shrinkIndent,
       pageNumberReserve,
+      headerFooter,
+      ...(headerFooterOptions ? { headerFooterOptions: JSON.parse(headerFooterKey) as HeaderFooterOptions } : {}),
+      onHeaderFooterChange: (value) => {
+        toolbarApiRef.current?.update()
+        sideRulerRef.current?.update()
+        propsRef.current.onHeaderFooterChange?.(value)
+      },
       editorLabel,
       extensions: initial.extensions,
       onInvalidData: (report) => {
@@ -271,7 +290,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, editorLabel])
+  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, headerFooter, headerFooterKey, editorLabel])
 
   const { value, layout, editable } = props
 
@@ -342,7 +361,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       toolbarApiRef.current = null
       toolbar.destroy()
     }
-  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, editorLabel])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, headerFooter, headerFooterKey, editorLabel])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
   const wantRuler = Boolean(props.ruler) && editableNow
@@ -387,7 +406,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, editorLabel])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, headerFooter, headerFooterKey, editorLabel])
 
   return createElement(
     Fragment,

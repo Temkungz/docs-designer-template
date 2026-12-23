@@ -1,6 +1,6 @@
 # Architecture
 
-_Last edited: 2026-12-22 18:50 (Asia/Bangkok)_
+_Last edited: 2026-12-23 14:40 (Asia/Bangkok)_
 
 Goal: a Word-like page + ruler editor (A4 by default) that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
@@ -37,6 +37,18 @@ Limit: unknown *attributes* on known nodes are dropped (the text stays).
 The other keys of the document wrapper (next to `version`, `layout`, `content`: a title, an id, the host's own data) are kept since 0.24.0: `normalizeDocument` copies them (`documentExtras`,
 `src/spec/document-io.ts`; a key called `__proto__` is never copied), the editor holds them in `getValue()`'s closure, gives a fresh copy with every `getValue()` / `onChange`, and `setValue`
 replaces them with those of the new document. The editor never reads them. The editor option `keepExtraKeys: false` writes only the three keys, as before.
+
+Header and footer (since 0.29.0): the optional wrapper key `headerFooter` holds `{ header, footer }`, each with up to three sets (`default`, `first`, `even`; only the first two are drawn), each set a small
+`doc` of paragraphs with text and the two inline fields `pageNumber` / `pageCount` (`src/spec/header-footer.ts`: `normalizeHeaderFooter`, `isHeaderFooterSetEmpty`, `headerFooterReserveMm`; the plain-JSON checks
+shared with the document are in `src/spec/sanitize.ts`). A node of another kind is kept as it came and not drawn (it is reported once, `header-footer-unsupported`). The layout gains `headerDistanceMm`,
+`footerDistanceMm` and `differentFirstPage`, written only when used. Heights are never stored: `src/core/header-footer-view.ts` measures the tallest shown set of the header and of the footer in a hidden copy at
+the width of the text area (a `ResizeObserver` measures again when a web font arrives), `headerFooterReserveMm` turns that into the room they take (the text starts below `distance + height + gap`, ends above
+`footerDistance + height + gap`, the footer distance not less than `footerMinDistanceMm` = 24 mm, and when both leave less than 20 mm for the text the heights are drawn smaller in proportion), and the editor passes
+it to `pageMetricsPx(layout, reserveBottomMm, reserveTopMm)`: `marginTop` becomes `max(top margin, reserveTopMm)` (the text area is padded with it) and `contentHeight` follows, so pagination, the line cap, the cards
+and the print copy all see the same geometry. One geometry for every page (the tallest set), so every page breaks at the same height. A document without a header and footer passes 0 and gets the metrics it had. The
+boxes are drawn per page into `.ddt-hf-layer` (above the white sheets, below the text, read only) and are hidden in print until 0.31.0. While a footer has content the page number of the old kind is not drawn
+(`hasFooterContent()`), and the side ruler shades down to where the text starts (`getHeaderFooterReserveMm()`, `Ruler.setBodyReserve`). `headerFooter: false` switches the feature off and the key passes through
+(`documentExtras(input, { headerFooter: false })`).
 
 A value gets into the editor in one place, `loadDocument` (`src/core/content-io.ts`), at creation and in `setValue`:
 `unreadableIssue` (is there a document at all?), then `normalizeDocument` with a collector for what it had to change, then `toEditorContent` with the types of the editor schema, then a check against that schema.

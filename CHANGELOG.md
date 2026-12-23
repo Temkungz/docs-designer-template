@@ -11,6 +11,40 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.29.0 - 2026-12-23
+
+A document can have a header and a footer: text at the top and at the foot of every page, shown on screen, with the text of the page kept clear of them like in Word. Read only in this version: there is no toolbar to edit them yet, and they are **not printed yet** (the printed page leaves their place empty; printing comes in a later version).
+
+### Added
+
+- Document JSON: the optional top-level key `headerFooter` (`doc@1` is unchanged, a document without the key is laid out exactly as before). It holds `header` and `footer`, each with up to three sets `default`, `first` and `even`; a set is a `doc` of paragraphs with text, the marks bold, italic, underline, strike and `textStyle` (colour, size, font), `textAlign`, `hardBreak`, and the inline fields `pageNumber` and `pageCount`. Heights are never stored.
+- Layout fields `headerDistanceMm` and `footerDistanceMm` (0 to 60, default 12.7) and `differentFirstPage`, written only when given.
+- The text of a page starts below the header and ends above the footer (the margin is a least distance, like Word); a header or footer with nothing in it takes no room. The footer stands at least 24 mm above the bottom edge (`headerFooterOptions.footerMinDistanceMm`), the clear space to the text is 3 mm (`gapMm`). If both together would leave less than 20 mm for the text they are drawn smaller. One geometry for every page (the tallest shown set). With `differentFirstPage` page 1 shows the `first` set; a first page without a `first` set shows nothing there but keeps the room.
+- API: `getHeaderFooter()`, `setHeaderFooter(value | null)`, `hasFooterContent()`, `getHeaderFooterReserveMm()`; option `headerFooter` (`false` switches the feature off and the key passes through), `headerFooterOptions`, `onHeaderFooterChange`; element attribute `header-footer`, properties, methods and the `headerfooterchange` event; React props `headerFooter`, `headerFooterOptions`, `onHeaderFooterChange`; Vue props and the `headerFooterChange` event.
+- Invalid-data code `header-footer-unsupported` (a node that a header or footer does not draw is kept as it came and reported once).
+- Look: CSS variables `--ddt-hf-font-size`, `--ddt-hf-color`, `--ddt-hf-font-family`, `--ddt-hf-line-height`.
+- Demo: the button "Add sample header and footer" (and "Remove ...").
+- New files: `src/spec/header-footer.ts`, `src/spec/sanitize.ts` (the plain-JSON helpers moved out of `document-io.ts`), `src/core/header-footer-view.ts`, `tests/unit/header-footer.test.ts`, `tests/browser/qa/header-footer.spec.mjs`.
+
+### Changed
+
+- `pageMetricsPx(layout, reserveBottomMm = 0, reserveTopMm = 0)` has a third optional parameter; with 0 it returns what it returned before.
+- While a footer has content the page number of the old kind (`showPageNumbers`) is not drawn on screen and its toolbar button is switched off (new label `pageNumbersInFooter`); put the `pageNumber` field in the footer. Printing still uses the old number in this version.
+- The side ruler shades the vertical zones down to where the text starts (`Ruler.setBodyReserve`, called by the element).
+- `documentExtras` knows the new key; `headerFooter` is a library-owned key and is kept even with `keepExtraKeys: false` unless the feature is off.
+
+### Known limits (documented, not changed)
+
+- Not printed yet; not editable yet; no undo for `setHeaderFooter`; `onChange` is not called by it (`onHeaderFooterChange` is).
+- The `even` set is stored and checked but not drawn; images, odd and even pages, sections and tables in a header or footer are not part of the first version.
+
+### Changed (tests and docs)
+
+- Tests: 46 new unit tests (709 in all, with one new trigger in the own-extensions test) and a browser spec with 11 checks (empty or switched-off feature breaks pages exactly like plain; header and footer places; tall header and footer push the text on every page; distances and `footerMinDistanceMm`; different first page; fields while typing; `setHeaderFooter` and removing them restore the old breaks; narrow wrap and font-size re-measure; hidden in print; saved keys).
+- Docs: FEATURES (new row, not-included line), ARCHITECTURE (header and footer model and formulas), USAGE (attribute and property rows, methods, events, a section), README (Known limits).
+- Checked: tsc, lint, build, test:pack, unit tests, the whole Chromium browser suite (44 of 44 specs), `test:perf` (300 pages, median layout 279 ms), the demo in Chromium with the sample header and footer (the page number button is switched off, no old page numbers, the saved JSON holds the key).
+- Not checked: Firefox and WebKit with this build, a printed page (headers and footers are not printed yet).
+
 ## 0.28.1 - 2026-12-22
 
 The left line of a table printed from the print copy is whole in Safari.

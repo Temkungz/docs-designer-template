@@ -18,6 +18,8 @@ import {
   type PageLayout,
 } from './layout.js'
 import { PAGE_SIZES_MM } from './units.js'
+import { normalizeHeaderFooter, HEADER_FOOTER_DISTANCE_MAX_MM, HEADER_FOOTER_DISTANCE_MIN_MM } from './header-footer.js'
+import { MAX_DEPTH, cloneJson, isPlainObject, sanitizeNode, type Mark } from './sanitize.js'
 
 /** Node type names of the editor schema built by `createExtensions()` (a unit test keeps this in sync). */
 export const KNOWN_NODE_TYPES: ReadonlySet<string> = new Set([
@@ -71,27 +73,8 @@ const STRICT_CHILDREN: Readonly<Record<string, ReadonlySet<string>>> = {
   tableRow: new Set(['tableCell', 'tableHeader']),
 }
 
-const MAX_DEPTH = 200
 const MAX_REPORTED_ERRORS = 50
 
-type Mark = NonNullable<JsonNode['marks']>[number]
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-/** Deep clone of JSON-compatible data. `undefined` values are dropped like JSON.stringify does. */
-function cloneJson<T>(value: T): T {
-  if (Array.isArray(value)) return value.map((item) => cloneJson(item)) as T
-  if (isPlainObject(value)) {
-    // fromEntries defines own properties, so a key called `__proto__` in parsed JSON stays data and does not become the prototype.
-    return Object.fromEntries(
-      Object.keys(value)
-        .filter((key) => value[key] !== undefined)
-        .map((key) => [key, cloneJson(value[key])]),
-    ) as T
-  }
-  return value
-}
 
 function opaqueNode(original: JsonNode, inline: boolean): JsonNode {
   return {
@@ -231,58 +214,6 @@ function emptyContent(): JsonNode {
   return { type: 'doc', content: [{ type: 'paragraph' }] }
 }
 
-/** Keeps only structurally valid nodes (string `type`, array `content`, string `text`, object `attrs`). */
-function sanitizeNode(value: unknown, depth: number, path: string, report?: ReportProblem): JsonNode | null {
-  if (!isPlainObject(value) || typeof value.type !== 'string' || value.type === '') {
-    tell(report, 'not-a-node', path)
-    return null
-  }
-  if (depth > MAX_DEPTH) {
-    tell(report, 'too-deep', path, { max: MAX_DEPTH })
-    return null
-  }
-  const out: JsonNode = { type: value.type }
-  for (const key of Object.keys(value)) {
-    const v = value[key]
-    if (key === 'type' || v === undefined) continue
-    if (key === 'content') {
-      if (Array.isArray(v)) {
-        const children: JsonNode[] = []
-        v.forEach((child, i) => {
-          const clean = sanitizeNode(child, depth + 1, `${path}.content[${i}]`, report)
-          if (clean) children.push(clean)
-        })
-        out.content = children
-      } else if (v !== null) tell(report, 'not-an-array', `${path}.content`)
-    } else if (key === 'attrs') {
-      if (isPlainObject(v)) out.attrs = cloneJson(v)
-      else if (v !== null) tell(report, 'attrs-not-an-object', `${path}.attrs`)
-    } else if (key === 'marks') {
-      if (Array.isArray(v)) {
-        const marks: Mark[] = []
-        for (const m of v) {
-          if (isPlainObject(m) && typeof m.type === 'string' && m.type !== '') {
-            const mark: Mark = { type: m.type }
-            if (isPlainObject(m.attrs)) mark.attrs = cloneJson(m.attrs)
-            marks.push(mark)
-          } else tell(report, 'mark-without-type', `${path}.marks`)
-        }
-        if (marks.length > 0) out.marks = marks
-      } else if (v !== null) tell(report, 'not-an-array', `${path}.marks`)
-    } else if (key === 'text') {
-      if (typeof v === 'string') out.text = v
-    } else {
-      out[key] = cloneJson(v)
-    }
-  }
-  // ProseMirror refuses empty text nodes (and would throw away the whole document), so drop them here.
-  if (out.type === 'text' && (typeof out.text !== 'string' || out.text === '')) {
-    if (value.text !== '') tell(report, 'text-not-a-string', `${path}.text`)
-    return null
-  }
-  return out
-}
-
 function normalizeContent(value: unknown, report?: ReportProblem): JsonNode {
   try {
     if (Array.isArray(value)) value = { type: 'doc', content: value }
@@ -325,15 +256,17 @@ export function unreadableReason(input: unknown): string | null {
  * `report` hears about everything that was given but could not be kept as it is.
  */
 /** The keys of the wrapper that this library owns; every other key is the host's. */
-const WRAPPER_KEYS: ReadonlySet<string> = new Set(['version', 'layout', 'content'])
+const WRAPPER_KEYS: ReadonlySet<string> = new Set(['version', 'layout', 'content', 'headerFooter'])
 
 /**
  * The host's own keys next to `version` / `layout` / `content`, copied (JSON data only). `__proto__` is never copied, whatever the input says.
  */
-export function documentExtras(input: Record<string, unknown>): Record<string, unknown> {
+export function documentExtras(input: Record<string, unknown>, options: { headerFooter?: boolean } = {}): Record<string, unknown> {
+  // With the header and footer switched off (`headerFooter: false`) the editor does not read `headerFooter`, so it passes through like any key of the host.
+  const owned = options.headerFooter === false ? [...WRAPPER_KEYS].filter((key) => key !== 'headerFooter') : [...WRAPPER_KEYS]
   return Object.fromEntries(
     Object.keys(input)
-      .filter((key) => !WRAPPER_KEYS.has(key) && key !== '__proto__' && input[key] !== undefined)
+      .filter((key) => !owned.includes(key) && key !== '__proto__' && input[key] !== undefined)
       .map((key) => [key, cloneJson(input[key])]),
   )
 }
@@ -341,6 +274,11 @@ export function documentExtras(input: Record<string, unknown>): Record<string, u
 export interface NormalizeDocumentOptions {
   /** Keep the keys next to `version` / `layout` / `content` (default true). `false` writes only those three, as before 0.24.0. */
   keepExtraKeys?: boolean
+  /**
+   * Read `headerFooter` as the header and footer of the pages (default true): it is checked and written back in its valid form. `false` does not
+   * read it; the key then passes through like any other key of the host (and is left out with `keepExtraKeys: false`).
+   */
+  headerFooter?: boolean
 }
 
 export function normalizeDocument(input: unknown, report?: ReportProblem, options: NormalizeDocumentOptions = {}): DocumentJson {
@@ -348,6 +286,7 @@ export function normalizeDocument(input: unknown, report?: ReportProblem, option
     if (input !== null && input !== undefined) tell(report, 'document-not-an-object', 'document')
     return { version: DOCUMENT_VERSION, layout: normalizeLayout(), content: emptyContent() }
   }
+  const readHeaderFooter = options.headerFooter !== false
   if (isBareDoc(input)) {
     return { version: DOCUMENT_VERSION, layout: normalizeLayout(), content: normalizeContent(input, report) }
   }
@@ -355,11 +294,14 @@ export function normalizeDocument(input: unknown, report?: ReportProblem, option
     tell(report, 'wrong-version', 'version', { expected: DOCUMENT_VERSION })
   }
   if (input.layout !== undefined && !isPlainObject(input.layout)) tell(report, 'not-an-object', 'layout')
+  const headerFooter = readHeaderFooter ? normalizeHeaderFooter(input.headerFooter, report) : undefined
   return {
-    ...(options.keepExtraKeys === false ? {} : documentExtras(input)),
+    ...(options.keepExtraKeys === false ? {} : documentExtras(input, { headerFooter: readHeaderFooter })),
     version: DOCUMENT_VERSION,
     layout: normalizeLayout(isPlainObject(input.layout) ? (input.layout as Partial<PageLayout>) : {}, report),
     content: normalizeContent(input.content, report),
+    // Only there when the document has one, so a document without a header and footer is written as it always was.
+    ...(headerFooter ? { headerFooter } : {}),
   }
 }
 
@@ -406,6 +348,13 @@ export function validateDocument(input: unknown): { ok: boolean; errors: string[
   } else {
     const l = input.layout
     if (l.widowControl !== undefined && typeof l.widowControl !== 'boolean') errors.push('layout.widowControl: must be true or false')
+    if (l.differentFirstPage !== undefined && typeof l.differentFirstPage !== 'boolean') errors.push('layout.differentFirstPage: must be true or false')
+    for (const name of ['headerDistanceMm', 'footerDistanceMm'] as const) {
+      const v = l[name]
+      if (v !== undefined && (!isFiniteNumber(v) || v < HEADER_FOOTER_DISTANCE_MIN_MM || v > HEADER_FOOTER_DISTANCE_MAX_MM)) {
+        errors.push(`layout.${name}: must be a number from ${HEADER_FOOTER_DISTANCE_MIN_MM} to ${HEADER_FOOTER_DISTANCE_MAX_MM}`)
+      }
+    }
     if (!isPageSize(l.size)) errors.push(`layout.size: must be one of ${[...Object.keys(PAGE_SIZES_MM), 'custom'].join(', ')}`)
     if (l.orientation !== undefined && l.orientation !== 'portrait' && l.orientation !== 'landscape') errors.push('layout.orientation: must be "portrait" or "landscape"')
     for (const name of ['widthMm', 'heightMm'] as const) {
@@ -437,6 +386,21 @@ export function validateDocument(input: unknown): { ok: boolean; errors: string[
         }
       }
     }
+  }
+
+  if (input.headerFooter !== undefined) {
+    if (!isPlainObject(input.headerFooter)) errors.push('headerFooter: must be an object')
+    else
+      for (const kind of ['header', 'footer'] as const) {
+        const sets = input.headerFooter[kind]
+        if (sets === undefined) continue
+        if (!isPlainObject(sets)) errors.push(`headerFooter.${kind}: must be an object`)
+        else
+          for (const slot of Object.keys(sets)) {
+            if (slot !== 'default' && slot !== 'first' && slot !== 'even') errors.push(`headerFooter.${kind}.${slot}: must be default, first or even`)
+            else validateNode(sets[slot], `headerFooter.${kind}.${slot}`, 0, errors)
+          }
+      }
   }
 
   if (input.content === undefined) {

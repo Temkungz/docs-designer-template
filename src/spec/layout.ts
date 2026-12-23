@@ -16,6 +16,8 @@ export const PAGE_LINE_HEIGHT_MAX = 3
  * a page can sit right at the margin edge and be clipped by a printer that rounds the page a little differently.
  */
 export const PAGE_SAFE_BOTTOM_MM = 3
+/** Allowed range of the distance of a header from the top edge and of a footer from the bottom edge of the sheet, in millimetres. */
+export const HEADER_FOOTER_DISTANCE_RANGE_MM = { min: 0, max: 60 } as const
 /** Gap drawn between two pages on screen, in CSS pixels (1 cm). */
 export const PAGE_GAP_PX = 38
 
@@ -45,6 +47,18 @@ export interface PageLayout {
    * On unless `false`. While it is on, a line that wraps past the end of a page takes the line before it along.
    */
   widowControl?: boolean
+  /**
+   * How far the header stands below the top edge of the sheet (mm, default 12.7, 0 to 60). The text of the page starts below the header when the header
+   * reaches further than the top margin. Only used when the document has a header; left out of the document unless it was given.
+   */
+  headerDistanceMm?: number
+  /**
+   * How far the footer stands above the bottom edge of the sheet (mm, default 12.7, 0 to 60), but not closer than the option
+   * `headerFooterOptions.footerMinDistanceMm` (24 mm). Left out of the document unless it was given.
+   */
+  footerDistanceMm?: number
+  /** Page 1 has a header and a footer of its own (the `first` sets of `headerFooter`) and the other pages the `default` ones. Off unless `true`. */
+  differentFirstPage?: boolean
 }
 
 export const PAGE_MARGIN_PRESETS = {
@@ -192,6 +206,18 @@ export function normalizeLayout(
     if (typeof input.widowControl === 'boolean') widowControl = input.widowControl
     else tell(report, 'not-a-boolean', 'layout.widowControl')
   }
+  // The header and footer settings: like widowControl they stay out of the document unless they were given (or came from the fallback).
+  const distance = (name: 'headerDistanceMm' | 'footerDistanceMm'): number | undefined =>
+    input[name] === undefined
+      ? fallback[name]
+      : number(`layout.${name}`, input[name], HEADER_FOOTER_DISTANCE_RANGE_MM.min, HEADER_FOOTER_DISTANCE_RANGE_MM.max, fallback[name] ?? HEADER_FOOTER_DISTANCE_RANGE_MM.min)
+  const headerDistanceMm = distance('headerDistanceMm')
+  const footerDistanceMm = distance('footerDistanceMm')
+  let differentFirstPage = fallback.differentFirstPage
+  if (input.differentFirstPage !== undefined) {
+    if (typeof input.differentFirstPage === 'boolean') differentFirstPage = input.differentFirstPage
+    else tell(report, 'not-a-boolean', 'layout.differentFirstPage')
+  }
   const page = pageSizeMm({ size, orientation, ...custom })
   return {
     size,
@@ -202,6 +228,9 @@ export function normalizeLayout(
     lineHeight: number('layout.lineHeight', input.lineHeight, PAGE_LINE_HEIGHT_MIN, PAGE_LINE_HEIGHT_MAX, fallback.lineHeight),
     // Left out of the document unless it was given, so saved documents that never used it stay as they are.
     ...(widowControl === undefined ? {} : { widowControl }),
+    ...(headerDistanceMm === undefined ? {} : { headerDistanceMm }),
+    ...(footerDistanceMm === undefined ? {} : { footerDistanceMm }),
+    ...(differentFirstPage === undefined ? {} : { differentFirstPage }),
   }
 }
 
@@ -223,13 +252,18 @@ export interface PageMetricsPx {
  * The editor passes the room of the page number (its distance from the edge plus its line) while page numbers are on, so a small bottom margin
  * does not put the number over the last lines. Only the page breaks follow it: `marginBottom` and the saved layout are the margins as set, and a
  * margin that is large enough (the usual case) is not affected, because the margin plus the safe distance is already beyond the number.
+ * `reserveTopMm` (0 = none) is the same for the top: the text starts below `max(top margin, reserveTopMm)`, and `marginTop` is that distance (the editor pads
+ * the text area with it). The editor passes the room of the header and of the footer (`headerFooterReserveMm`) as `reserveTopMm` and as the larger of
+ * `reserveBottomMm` and the footer's room, so a document without a header or footer gets exactly the metrics it had before 0.29.0.
  */
-export function pageMetricsPx(layout: PageLayout, reserveBottomMm = 0): PageMetricsPx {
+export function pageMetricsPx(layout: PageLayout, reserveBottomMm = 0, reserveTopMm = 0): PageMetricsPx {
   const { width, height } = pageSizeMm(layout)
   const m = layout.marginsMm
   const pageWidth = mmToPx(width)
   const pageHeight = mmToPx(height)
-  const marginTop = mmToPx(m.top)
+  // `reserveTopMm` (0 = none): the text starts at least this far below the top edge, like the margin of the page, so a header that is taller than
+  // the top margin pushes the text down (0.29.0). It is the margin that the text is laid out with, `marginTop`, so every consumer of the metrics agrees.
+  const marginTop = mmToPx(Math.max(m.top, reserveTopMm))
   const marginRight = mmToPx(m.right)
   const marginBottom = mmToPx(m.bottom)
   const marginLeft = mmToPx(m.left)

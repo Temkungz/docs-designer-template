@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-23 14:09 (Asia/Bangkok) - matches version 0.28.1_
+_Last edited: 2026-12-23 14:40 (Asia/Bangkok) - matches version 0.29.0_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -17,6 +17,7 @@ How to read the tables:
 | Feature | Source | Button | Without a button | Demo | Tests |
 | --- | --- | --- | --- | --- | --- |
 | Paper size: A4 (default), A5, A3, Letter, Legal or custom, portrait or landscape (`layout.size`, `orientation`, `widthMm`, `heightMm`) | ours | yes (page with two arrows) | `setLayout()`, `layout` attribute / prop; `pageSizes` toolbar option for your own list | yes (the button, a sample paragraph, a "Try it" line) | unit + browser |
+| Header and footer of the pages, read only (since 0.29.0): the text of a header and of a footer on every page, with the fields `pageNumber` and `pageCount`; a different first page; the text of the page starts below the header and ends above the footer, like Word (the margin is a least distance), and a header or footer with nothing in it takes no room. The footer stands at least 24 mm above the bottom edge in every browser (`footerMinDistanceMm`), the header 12.7 mm below the top edge (`layout.headerDistanceMm`, `footerDistanceMm`). Not printed yet, not editable yet; a footer with content replaces the old page number | ours | no (the old page number button is switched off while a footer has content) | `headerFooter` in the document JSON; `setHeaderFooter()` / `getHeaderFooter()`; `layout.differentFirstPage`; `headerFooter` option / prop (`header-footer="false"` switches it off) and `headerFooterOptions`; CSS variables `--ddt-hf-font-size`, `--ddt-hf-color`, `--ddt-hf-font-family`, `--ddt-hf-line-height` | yes (the button "Add sample header and footer") | unit + browser |
 | Page, margins, line height (`layout`) | ours | margins and line spacing menus | `setLayout()`, `layout` attribute; the `layoutchange` event fires only when the layout really changes | yes | unit + browser |
 | Automatic page breaks (headings kept whole and with the next line, a table row, also one tied to others by a merged cell, is split over pages wherever a page ends, breaks inside long paragraphs; a table as wide as the page prints one pixel narrower so its right line stays whole, since 0.26.4) | ours | - | automatic | yes | unit + browser |
 | Prevent single lines at page breaks (widow / orphan control, on by default) | ours | in the line spacing menu | `setLayout({ widowControl: false })` to switch it off, `layout` attribute / prop | yes (the menu, and a "Try it" line) | unit + browser |
@@ -145,7 +146,7 @@ Page breaks and tables: a table row that crosses the end of a page is split over
 
 ## Not included
 
-These are not part of the editor today: images, links, code blocks, headers and footers, footnotes, columns, text highlight, subscript and superscript, a different paper size or orientation per section.
+These are not part of the editor today: images, links, code blocks, editing and printing of headers and footers (they are shown read only since 0.29.0; images, odd and even pages and sections in them are not planned for the first version), footnotes, columns, text highlight, subscript and superscript, a different paper size or orientation per section.
 Template variables, signatures and anything tied to a database are out of scope for this library (see "Scope" in the README).
 
 ## Making it your own

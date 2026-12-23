@@ -88,6 +88,7 @@ export function createSideRuler(options: {
     const layout = editor.getLayout()
     const next = Math.min(wanted, pageCount() - 1)
     ruler.setLayout(layout)
+    ruler.setBodyReserve?.(editor.getHeaderFooterReserveMm())
     // Written every time: the same page starts at another height when the paper size changes.
     rail.style.top = `${next * pageMetricsPx(layout).pitch}px`
     if (next !== shown) {
