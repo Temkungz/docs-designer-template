@@ -1,7 +1,8 @@
 // QA: every line of a table survives the print, on every sheet the table passes: the lines above and below the part of the table on the sheet, its left and
 // right lines and the lines between its columns each run unbroken from the first line to the last (read from a PDF of the page; the cases are a table with a
 // repeated header or without one, a row cut once, a row cut over many sheets, merged cells, a table in a cell, A4 with two margins).
-// One case is a known defect (Chrome): a cut row over many sheets whose first cell ends long before the other cell loses the lines of that cell on the last sheet.
+// Two cases are the defects of a browser that cuts the rows itself (Chrome): a cut row over eight sheets whose first cell is one line lost its lines on the last sheet, and a tall merged cell
+// cut at a page end had the next row printed over its last lines. The print copy (src/core/print-copy.ts) cuts the rows, so both are checks that must pass.
 // Chromium only (page.pdf, pdftoppm). Run: node tests/browser/qa/table-lines-print.spec.mjs
 import assert from 'node:assert/strict'
 import { createQa, makeDoc } from './_qa.mjs'
@@ -9,7 +10,7 @@ import { K, PT, sheetsOf } from './_pdf.mjs'
 import { browserName } from '../_shared/harness.mjs'
 
 const q = await createQa('table-lines-print')
-const { page, check, knownDefect } = q
+const { page, check } = q
 
 const text = (t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })
 const cell = (content, header = false, attrs) => ({ type: header ? 'tableHeader' : 'tableCell', content, ...(attrs ? { attrs } : {}) })
@@ -186,8 +187,41 @@ if (browserName === 'chromium') {
     }
   }
 
-  await knownDefect(
-    'Chrome, a row cut over eight sheets whose first cell is one line: its lines are missing on the last sheet (it ends before the other cell)',
+  await check(
+    'merged cells (a cell over two rows) cut at a page end: no text is printed over other text (the next row stays under the last lines of the tall cell)',
+    async () => {
+      const rows = [
+        head(),
+        row(cell([text('Both columns')], false, { colspan: 2 })),
+        row(cell(sentences(30), false, { rowspan: 2 }), cell(sentences(12))),
+        row(cell(sentences(16, 20))),
+        ...shortRows(3),
+      ]
+      await page.evaluate(
+        ({ doc, layout }) => {
+          window.ed?.destroy()
+          window.ed = DDT.createDocumentEditor({ element: document.getElementById('app'), value: doc, layout })
+          window.ed.layoutNow()
+        },
+        { doc: docOf(3, table(rows, false)), layout: layouts[1].layout },
+      )
+      const overlaps = []
+      sheetsOf(await page.pdf({ preferCSSPageSize: true })).forEach((s, i) => {
+        const w = s.words
+        for (let a = 0; a < w.length; a++) {
+          for (let b = a + 1; b < w.length; b++) {
+            const x = Math.min(w[a].x1, w[b].x1) - Math.max(w[a].x0, w[b].x0)
+            const y = Math.min(w[a].y1, w[b].y1) - Math.max(w[a].y0, w[b].y0)
+            if (x > 1 && y > 3) overlaps.push(`sheet ${i + 1}: "${w[a].t}" over "${w[b].t}"`)
+          }
+        }
+      })
+      assert.deepEqual(overlaps, [])
+    },
+  )
+
+  await check(
+    'a row cut over eight sheets whose first cell is one line: its lines are still there on the last sheet (the cell ends before the other cell)',
     async () => {
       const doc = docOf(4, table([head(), row(cell([text('Scope')]), cell(sentences(56))), ...shortRows(6)], true))
       assert.deepEqual(await lineProblems(doc, layouts[0].layout), [])

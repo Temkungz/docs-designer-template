@@ -102,7 +102,11 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 .ddt-rh-float{position:absolute;z-index:1;margin:0;padding:0;background:var(--ddt-page-bg,#fff);pointer-events:none;user-select:none;-webkit-user-select:none}
 .ddt-host .ProseMirror .ddt-rh-float table{margin:0;width:100%;border-collapse:collapse;table-layout:fixed}
 .ddt-pagenum{position:absolute;left:0;text-align:right;color:#333;font:10pt/16px system-ui,sans-serif;pointer-events:none;user-select:none}
+.ddt-pcdoc{display:none}
 @media print{
+/* The print copy (print-copy.ts) stands in the place of the editor while it exists: only it is printed. */
+.ddt-paper:has(>.ddt-pcdoc)>.ddt-host:not(.ddt-pcdoc){display:none!important}
+.ddt-paper>.ddt-pcdoc{display:block}
 .ddt-root{background:none;padding:0;overflow:visible;display:block}
 .ddt-paper{width:auto!important;height:auto!important;background:none!important;margin:0}
 .ddt-host .ProseMirror{padding:0!important;min-height:0!important}

@@ -11,6 +11,62 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.28.1 - 2026-12-22
+
+The left line of a table printed from the print copy is whole in Safari.
+
+### Fixed
+
+- Safari printed the left line of a table cut in boxes (0.28.0) at about half its thickness (0.36 pt instead of 0.75 pt: its ink ran from 71.63 to 72.37 pt on a sheet whose printable area starts at 72 pt, and Safari clips at that edge). 0.28.0 had moved the table half a pixel to the left to keep the right line thick in Chrome, which pushed the left line out. The table in each box is now drawn half a pixel in from both edges with a transform (`translateX(0.5px) scaleX((width - 1) / width)`), so neither line stands on the edge; the layout is not touched, so the lines still break as on the screen (the text is 0.15 % narrower on the paper, which no line wrap can see because the box is squeezed with it).
+
+### Changed (tests and docs)
+
+- Tests: `tests/browser/qa/print-copy.spec.mjs` has two new checks (10 now): the table stands 0.5 px inside its box on both sides (DOM, every engine), and the left and right lines are at least 0.41 pt of ink (a whole line is 0.55 pt, a line cut in half 0.27 pt) on every full sheet of the table, measured at 600 dpi after cutting the sheet at the printable area, for margins of 15 and 25.4 mm (Chromium).
+- Docs: ARCHITECTURE (the transform replaces the half-pixel shift); README (Known limits) and FEATURES (the print-only row) tell about the Safari print preview and its cause.
+- Checked: tsc, lint, build, test:pack, unit tests, Chromium browser specs (see the 0.28.0 entry for what each covers). In Chromium the demo prints the same words at the same places with and without the copy on the sheets that hold no table (0 differences on 4 of 6 sheets; the two sheets with the table differ by 0.3 to 1.1 pt sideways: the fallback rules draw its first column with separate borders and 1 px less padding, the copy keeps the screen's).
+- Checked in Safari 27.0.1 on macOS (the PDF saved from the demo page, the table copy printed): 6 A4 sheets, the first line of text at 72 pt, the page number at the same height on every sheet, the left and right lines of the table 0.53 pt of ink on all four table sheets (0.28.0: left 0.36 pt; a whole line measures 0.55 pt the same way), the row "Work item 25" at its normal height at the top of the next sheet under the repeated header, the quote line on sheet 1 on one line.
+- Not checked: Firefox with this build, and a sheet printed on paper from any browser. Chromium cannot show the left-line fault of 0.28.0 itself: it does not clip at the printable area, so the test would also have passed for 0.28.0 in its PDF part; the DOM check is what fails for it.
+
+### Known limit found while checking (documented, not changed)
+
+- The Cmd+P preview of Safari 27.0.1 does not match the PDF it saves (details in the README, Known limits). The PDF is right. The preview, on first open, draws the demo about 0.84 times its size, starting at about 63 mm from the top instead of 25.4 mm. A plain page without this library, with the same `@page` margins, is also drawn in the wrong place (the content frame starts at 16.4 mm instead of 25.4 mm with margins 25.4 / 25.4 / 5 / 25.4 mm, and at 36.6 mm with 25.4 mm all round) and about 7 % too large. Measured later with a test tool on the same WebKit, the cause is a bug of Safari 27.0.1: the preview places the pages with the top and bottom margins of the printer instead of the `@page` margins. Apple has fixed it in Safari Technology Preview 259, where the preview of the demo matches the PDF; when regular Safari gets the fix is not known. No change to the library came out of it, and the omitted-bottom-margin workaround was not taken: it makes the preview right, but the sheets of Safari get shorter by the foot of the printer and a document with a small bottom margin then prints extra sheets (9 instead of 5 in the test). Only partly explained: why the text is drawn smaller on first open. Not tried: a sheet printed on paper, a second printer.
+- Checked in Safari Technology Preview 259 (the demo from a local server, PDF saved with "Print headers and footers" ticked): 6 A4 sheets, the numbers 1 / 6 to 6 / 6 each on its own sheet at the same height, clear of Safari's own footer line. A test tool predicted the number on the next sheet with the box ticked; the real application did not do that, so the page number code is unchanged.
+
+## 0.28.0 - 2026-12-22
+
+A table with a row cut between two pages is printed from a copy that the library makes, so the browser has no row to cut and the print follows the screen.
+
+### Added
+
+- `src/core/print-copy.ts` (new): just before printing (`beforeprint`, after the page numbers are marked) the editor puts a copy of its document next to the real one (`div.ddt-host.ddt-pcdoc` inside the paper, hidden on screen). In the copy each table that has a row cut between pages (`table[data-ddt-split]`) is replaced by one box for each page it stands on: a window as high as its part of the table (never higher than the text area of a page, one sheet each) with the table laid out as on the screen behind it, the spacers of the page breaks frozen to their screen size, the print rules of a split table taken off the copy, and the lines that close and open the cut row (`.ddt-rowcuts`) drawn on the edges of the windows. In print only the copy is shown (`.ddt-paper:has(>.ddt-pcdoc)>.ddt-host:not(.ddt-pcdoc)` is hidden); `afterprint` and `destroy()` take it away. The table box is moved half a pixel to the left so the right line of the table is as thick as before. In a browser without page margin boxes (Safari, Firefox) each box after the first is opened by a zero-height `.ddt-pagebreak` that carries the page number, in the same place as before.
+- The copy is not made when the page is already in print media (the screen layout is gone, the browser lays the document out as in 0.27.1, the old print rules are kept for that case and for printers that do not fire `beforeprint`), when no table has a cut row, or when `beforeprint` comes twice (the first copy is replaced). The document, the selection and the undo history are never touched: the copy is outside the editable area.
+
+### Fixed
+
+- Chrome and Edge: a tall merged cell cut at a page end no longer has the text of the next row printed over its last lines (a Chrome fragmentation bug that also shows in a plain HTML table; it came back at 2 to 7 places for every position of the page end, and now at none).
+- Chrome and Edge: a row cut over eight sheets whose first cell is one line keeps its left line and the line between the columns on the last sheet.
+- A cut row has the line that closes it at the foot of every sheet (before, a sheet could end without it).
+
+### Changed (tests and docs)
+
+- Tests: `tests/browser/qa/table-lines-print.spec.mjs`: the two known defects are normal checks now (20 checks, 0 known defects). `tests/browser/qa/print-copy.spec.mjs` (new, 8 checks, the PDF ones Chromium only): the copy is made for a table with a cut row and for no other, one box for each page and none higher than the text area, the DOM, the document JSON, the selection and the undo state are the same while the copy stands and after it is taken away, two `beforeprint` leave one copy, no copy in print media, every sentence of a row cut over many sheets is printed once and the sheets are the pages of the screen, no word is printed over another at 7 positions of the page end, Thai text with stacked marks is whole, and with the page numbers drawn into the document every sheet has its own "n / N" once.
+- Docs: USAGE, FEATURES, ARCHITECTURE.
+- Measured (Chromium, outside the test suite): the copy takes 4 to 6 ms to make for a table of 100 to 400 rows over 5 to 19 sheets and 58 ms for 1500 rows over 56 sheets; the PDF of the 400-row table took 0.33 s with the copy and 0.05 s without, the 1500-row table 2.9 s against 0.1 s (the copy holds the whole table once for each sheet it stands on, 430 000 nodes in that case). A copy that holds only the rows each box shows was tried and moved the text by 0.8 pt, so it was not kept.
+- Checked: tsc, lint, build, test:pack, 662 unit tests, Chromium 42/42 browser specs (43 with the new one).
+- Not checked: the Safari app, Safari Technology Preview and Firefox. They have no PDF export that a test can read, and they now print this copy too instead of cutting the row themselves, so the Safari print (the "2 / 6" number and the row "Work item 25" of the demo) needs one new PDF from each before anything is said about it.
+
+## 0.27.2 - 2026-12-22
+
+The print specs check every line of a table on every sheet, and two open Chromium print defects are recorded.
+
+### Changed (tests and docs)
+
+- Tests: `tests/browser/qa/table-lines-print.spec.mjs` (new, Chromium: a PDF of 9 table shapes in A4 with 25.4 and 15 mm margins, 18 checks: a table that fits a sheet, a long table of short rows with and without the repeated header, a row cut once and over three sheets with and without it, merged cells, a table in a cell of a long row). On every sheet the table passes it checks that the left line, the right line and the lines between the columns are inked from the first to the last line across the table (a header copy may stand a pixel off). The spec fails in all 18 checks when the cells' right lines are removed. The PDF reading code moved to `tests/browser/qa/_pdf.mjs`, shared with `repeat-header-print.spec.mjs`.
+- Known defects kept in that spec (Chrome, not fixed, no change to the library): (1) a row cut over eight sheets whose first cell is one line loses the left line and the line between the columns on the last sheet (the cell ends before the row does; `height: 100%`, `min-height`, `empty-cells: show`, no `box-decoration-break`, a zero-width character in the cell and padding did not bring the lines back; drawing the left line on the table brings only that line back and would need the line colour of the cells copied to the table; the Safari 27 PDF of the demo does not show this); (2) a tall merged cell cut at a page end has the text of the next row ("Row 0") printed over its last lines on sheet 3 of the test table, with or without the header repeat (not caused by 0.27.1: the 0.27.1 rules are not active without the header copy). Cause: Chrome 159 prints the same overlap for a plain HTML table with none of the library's CSS (collapsed or separate borders). When a cell that spans rows has more content than the rows it spans and a page end cuts it, the last fragment of the last spanned row is sized by its own content only, so the next row is printed over the cell's remaining lines. It does not happen on screen (the rows are stretched there), when the table fits a sheet, or when the other cells hold more text, and whether it shows depends on where the page end falls. `break-inside: avoid` on the rows removes it but moves whole rows and changes the page breaks; `height: 100%`, `contain: layout`, explicit row heights and extra padding in the last spanned row did not remove it (the padding cut 12 overlapping words to 2 over six break positions). Not fixed.
+- Docs: USAGE, FEATURES, ARCHITECTURE (known limits and the new spec).
+- Checked: tsc, lint, build, test:pack (0.27.2 tarball), Chromium 42/42 browser specs (the unit tests were not run again: no source file changed since 0.27.1). The library code is the same as 0.27.1.
+- Not checked: the Safari app and Safari Technology Preview print of 0.27.1 (one PDF from each is needed), Firefox.
+
 ## 0.27.1 - 2026-12-22
 
 The header rows drawn again over a row that goes on at the top of a sheet are printed whole.

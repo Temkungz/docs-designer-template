@@ -21,7 +21,13 @@ export function sheetsOf(pdf) {
       .split('<page ')
       .slice(1)
       .map((s) =>
-        [...s.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map((m) => ({ y0: +m[2], t: m[5] })),
+        [...s.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)].map((m) => ({
+          x0: +m[1],
+          y0: +m[2],
+          x1: +m[3],
+          y1: +m[4],
+          t: m[5],
+        })),
       )
     return readdirSync(dir)
       .filter((f) => f.endsWith('.pgm'))

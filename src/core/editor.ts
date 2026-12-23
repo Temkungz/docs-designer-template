@@ -27,6 +27,7 @@ import { LayoutStep } from './layout-step.js'
 import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
+import { buildPrintCopy, removePrintCopy } from './print-copy.js'
 import { ensureBaseStyles, lengthToMm, PAGE_NUMBER_BOTTOM_MM, PAGE_NUMBER_BOTTOM_VAR, PAGE_NUMBER_LINE_PX, printPageRules, PRINT_NUMBER_MIN_BOTTOM_MM } from './styles.js'
 import type { DocumentEditor, DocumentEditorOptions } from './types.js'
 import { DOCUMENT_VERSION } from '../spec/index.js'
@@ -243,7 +244,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     }
   }
   let warnedLowNumber = false
-  const markPrintNumbers = (): void => {
+  /** Marks the pages for their numbers (browsers without margin boxes); returns what puts a number on the box that opens a page, or nothing when no number is drawn. */
+  const markPrintNumbers = (): ((el: HTMLElement, page: number) => void) | undefined => {
     clearPrintNumbers()
     // the variable may have changed since the last layout: the rules of the sheet follow it (the browser reads them for the print job after this)
     if (readNumberBottomMm() !== numberBottomMm) {
@@ -251,7 +253,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       renderPageNumbers()
     }
     const pm = getPm()
-    if (!pm || !showPageNumbers || marginBoxes) return
+    if (!pm || !showPageNumbers || marginBoxes) return undefined
     if (numberBottomMm < PRINT_NUMBER_MIN_BOTTOM_MM && !warnedLowNumber) {
       warnedLowNumber = true
       printWindow?.console.warn(
@@ -285,10 +287,24 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       // a table row that opens the page has one cell, drawn as a row of its own
       put(el.tagName === 'TR' ? (el.firstElementChild as HTMLElement) : el, page)
     }
+    return put
+  }
+  /**
+   * Just before printing: the numbers are marked, then a table with a row cut between pages gets a print copy (print-copy.ts), so the browser has no row to cut itself.
+   * The page is in print media only when a script switched it: the layout of the screen is gone then, and nothing is copied.
+   */
+  const beforePrint = (): void => {
+    const putNumber = markPrintNumbers()
+    const pm = getPm()
+    if (pm) buildPrintCopy({ paper, pm, rowCuts, metrics: metrics(), putNumber })
+  }
+  const afterPrint = (): void => {
+    removePrintCopy(paper)
+    clearPrintNumbers()
   }
   const printWindow = doc.defaultView
-  printWindow?.addEventListener('beforeprint', markPrintNumbers)
-  printWindow?.addEventListener('afterprint', clearPrintNumbers)
+  printWindow?.addEventListener('beforeprint', beforePrint)
+  printWindow?.addEventListener('afterprint', afterPrint)
 
   const shrinkIndent = options.shrinkIndent !== false
   const extensions = [
@@ -484,8 +500,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     destroy() {
       if (destroyed) return
       destroyed = true
-      printWindow?.removeEventListener('beforeprint', markPrintNumbers)
-      printWindow?.removeEventListener('afterprint', clearPrintNumbers)
+      printWindow?.removeEventListener('beforeprint', beforePrint)
+      printWindow?.removeEventListener('afterprint', afterPrint)
       tiptap.destroy()
       peers.delete(applyPrintRules)
       peers.forEach((apply) => apply())
