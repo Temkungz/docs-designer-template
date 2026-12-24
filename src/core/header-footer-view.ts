@@ -94,10 +94,10 @@ export interface HeaderFooterView {
    */
   measure(layout: PageLayout, headerFooter: HeaderFooterJson | undefined): HeaderFooterReserve | null
   /**
-   * Draws the header and the footer of every page into the layer. `reserve` is what `measure` gave. `skip` is the box that is being edited (its page and
-   * its kind): the editor stands there, so that copy is not drawn.
+   * Draws the header and the footer of every page into the layer. `reserve` is what `measure` gave. `skip` is the page whose header and footer are being edited
+   * (they are open together): the editors stand there, so those copies are not drawn.
    */
-  render(layout: PageLayout, headerFooter: HeaderFooterJson | undefined, metrics: PageMetricsPx, pageCount: number, reserve: HeaderFooterReserve | null, skip?: { kind: 'header' | 'footer'; page: number } | null): void
+  render(layout: PageLayout, headerFooter: HeaderFooterJson | undefined, metrics: PageMetricsPx, pageCount: number, reserve: HeaderFooterReserve | null, skip?: { page: number } | null): void
   destroy(): void
 }
 
@@ -184,7 +184,7 @@ export function createHeaderFooterView(options: { doc: Document; layer: HTMLElem
         const top = page * metrics.pitch
         const place = (kind: 'header' | 'footer', set: JsonNode | undefined, heightMmValue: number, y: number): void => {
           if (heightMmValue <= 0 || isHeaderFooterSetEmpty(set)) return
-          if (skip && skip.kind === kind && skip.page === page) return
+          if (skip && skip.page === page) return
           const box = doc.createElement('div')
           box.className = `ddt-hf-box ddt-${kind}`
           box.setAttribute('data-ddt-hf', kind)

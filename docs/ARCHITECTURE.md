@@ -1,6 +1,6 @@
 # Architecture
 
-_Last edited: 2026-12-23 14:40 (Asia/Bangkok)_
+_Last edited: 2026-12-24 12:10 (Asia/Bangkok)_
 
 Goal: a Word-like page + ruler editor (A4 by default) that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
@@ -46,20 +46,27 @@ the width of the text area (a `ResizeObserver` measures again when a web font ar
 `footerDistance + height + gap`, the footer distance not less than `footerMinDistanceMm` = 24 mm, and when both leave less than 20 mm for the text the heights are drawn smaller in proportion), and the editor passes
 it to `pageMetricsPx(layout, reserveBottomMm, reserveTopMm)`: `marginTop` becomes `max(top margin, reserveTopMm)` (the text area is padded with it) and `contentHeight` follows, so pagination, the line cap, the cards
 and the print copy all see the same geometry. One geometry for every page (the tallest set), so every page breaks at the same height. A document without a header and footer passes 0 and gets the metrics it had. The
-boxes are drawn per page into `.ddt-hf-layer` (above the white sheets, below the text, read only) and are hidden in print until 0.31.0. While a footer has content the page number of the old kind is not drawn
+boxes are drawn per page into `.ddt-hf-layer` (above the white sheets, below the text, read only) and are hidden in print until the print version (0.32.0). While a footer has content the page number of the old kind is not drawn
 (`hasFooterContent()`), and the side ruler shades down to where the text starts (`getHeaderFooterReserveMm()`, `Ruler.setBodyReserve`). `headerFooter: false` switches the feature off and the key passes through
 (`documentExtras(input, { headerFooter: false })`).
 
-Editing a header or footer on the page (since 0.30.0): `src/core/header-footer-edit.ts` (`createHeaderFooterEditor`). A double click (or a double tap, or `editHeaderFooter()`) opens a **second, small Tiptap editor**
-(`createHeaderFooterExtensions` in `src/core/extensions/index.ts`: the text extension set without tables, lists, headings, quote, tab stops and indents, plus the inline atoms `PageNumberField` / `PageCountField` of
-`src/core/extensions/headerFooterFields.ts`) inside `.ddt-hf-live` in the header and footer layer, in the box of the page that was opened; the read only copy of that one box is skipped by `header-footer-view.ts` (`render(..., skip)`).
-The body gets the class `ddt-hf-editing` (dimmed with `--ddt-hf-body-dim`) and `inert`. Every keystroke of the small editor is written into the editor's `headerFooter` state (`replaceHeaderFooterSet` removes an emptied set), the
-other pages redraw their copies and the pages are laid out again (`refreshHeaderFooter`), so `onHeaderFooterChange` and `onChange` hear it live. When the box closes, one **quiet `HeaderFooterStep`**
-(`src/core/header-footer-step.ts`, a ProseMirror step that changes no node, like `LayoutStep`) is put into the body's history, carrying the header and footer before and after, so Ctrl/Cmd+Z in the text undoes the whole
-edit (the inverse step is not quiet, so `onChange` hears the undo). `setHeaderFooter(value, { undoable: true })` pushes the same step. `getActiveEditor()` returns the small editor while a box is open and the text editor
-otherwise, `onActiveEditorChange` tells when that changes; the toolbar reads the editor only through it (so its buttons act on the box), listens to both editors, disables the items that only the text has
-(`BODY_ONLY` in `create-toolbar.ts`) and shows the buttons of the box (`hidden` attribute); the indent ruler hides its markers and the side ruler stands on the page of the box. The slot being edited is `first` for page 1
-when `layout.differentFirstPage` is on, else `default` (`headerFooterSlotForPage`); switching the layout option while a box is open moves the box to the other set. Tiptap's `commands.focus()` is delayed by an animation frame
+Editing a header or footer on the page (since 0.30.0, both at once since 0.31.0): `src/core/header-footer-edit.ts` (`createHeaderFooterEditor`). A double click (or a double tap, or `editHeaderFooter()`) opens
+**two small Tiptap editors**, one for the header and one for the footer of that page, as one mode. The state is `page`, the `active` side and a `Side` (`{ kind, slot, box, mini, dirty }`) for each. Each editor is built from
+`createHeaderFooterExtensions` (`src/core/extensions/index.ts`: the text extension set without tables, lists, headings, quote, tab stops and indents, plus the inline atoms `PageNumberField` / `PageCountField` of
+`src/core/extensions/headerFooterFields.ts`) and stands in a `.ddt-hf-live[data-ddt-hf-live="header|footer"]` box in the header and footer layer, on the page that was opened; the read only copies of that page are skipped by
+`header-footer-view.ts` (`render(..., skip)` skips both kinds of the page). `active` is the side that has the caret (a `focusin` on a box sets it), `kind` of `getHeaderFooterEditing()` is that side, and `getActiveEditor()` is its editor.
+A mousedown outside the boxes opens the pair of another page, moves the caret to the other side of this page, or (in the dimmed text) does nothing; a double click in the text closes both. The area of a double click is taken from
+its first click (`firstClick`), because that click puts the caret in the text and the browser may scroll to it before the second one.
+The body gets the class `ddt-hf-editing` (dimmed with `--ddt-hf-body-dim`) and `inert`. Every keystroke of a small editor marks its side `dirty` and is written into the editor's `headerFooter` state (`replaceHeaderFooterSet`
+removes an emptied set), the other pages redraw their copies and the pages are laid out again (`refreshHeaderFooter`), so `onHeaderFooterChange` and `onChange` hear it live. Only a `dirty` side is written back when the
+mode closes or moves to another page (an editor writes a set a little differently from the stored one, and that must not count as an edit). When the mode closes, one **quiet `HeaderFooterStep`**
+(`src/core/header-footer-step.ts`, a ProseMirror step that changes no node, like `LayoutStep`) is put into the body's history if the header and footer differ from what they were when it opened, carrying both before and after, so
+Ctrl/Cmd+Z in the text undoes the whole edit of both sides (the inverse step is not quiet, so `onChange` hears the undo). `setHeaderFooter(value, { undoable: true })` pushes the same step.
+`onActiveEditorChange` tells when the active editor changes; the toolbar reads the editor only through `getActiveEditor()` (so its buttons act on the box that has the caret), listens to both editors, disables the items that
+only the text has (`BODY_ONLY` in `create-toolbar.ts`) and shows the buttons of the boxes (`hidden` attribute); the indent ruler hides its markers and the side ruler stands on the page of the boxes.
+The marks (`.ddt-hf-marks`) hold a line (`.ddt-hf-rule`, `left: 0`, the width of the paper) and a tab (`.ddt-hf-tag`, at the left margin) for the header and the footer of **every** page; on the open page they follow the boxes,
+on the others they stand at the edge of the text area. Their look is `--ddt-hf-rule`, `--ddt-hf-rule-style`, `--ddt-hf-rule-width`. The slot being edited is `first` for page 1
+when `layout.differentFirstPage` is on, else `default` (`headerFooterSlotForPage`); switching the layout option while the boxes are open moves both to the other sets. Tiptap's `commands.focus()` is delayed by an animation frame
 and would lose the first keystroke, so the controller focuses with `view.focus()`.
 
 A value gets into the editor in one place, `loadDocument` (`src/core/content-io.ts`), at creation and in `setValue`:

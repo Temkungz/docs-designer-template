@@ -11,9 +11,38 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
-## 0.30.0 - 2026-12-23
+## 0.31.0 - 2026-12-24
 
-The header and the footer can be edited on the page, like in Word: double click in the header or footer area of a page (or use the toolbar menu "Header & footer"), type, and leave with Esc. They are still **not printed** (that is the next version).
+Editing the header and the footer is now one mode, like in Word: opening either one opens both, and the lines that mark them run from one edge of the paper to the other. Printing a header and a footer moves from this version to **0.32.0** (it was planned here); they are still not printed.
+
+### Added
+
+- CSS variables `--ddt-hf-rule-style` (default `dashed`) and `--ddt-hf-rule-width` (default `1px`) next to `--ddt-hf-rule` (the colour): a developer sets the look of the boundary lines the same way as every other part of the editor.
+- Every page shows the line and the tab ("Header", "Footer", "First page header", "First page footer") of its header and its footer while the mode is on, so the whole document shows where the areas are, not only the page being edited.
+
+### Changed
+
+- **One mode for both.** A double click (a double tap on a touch screen) in the header area or in the footer area, the toolbar menu "Header & footer" (Edit header, Edit footer), and `editHeaderFooter(kind, { page })` all open the header **and** the footer of that page together. The caret goes to the side that was asked for (the one that was double clicked). One click in the other box moves the caret there, and the toolbar follows it (`getActiveEditor()` and `onActiveEditorChange` report the box that has the caret; `getHeaderFooterEditing()` is still `{ kind, slot, page }` and now names that side). A click in the area of another page opens that page's pair. The text of the pages stays dimmed and cannot be reached; Esc in either box, the close button, or a double click in the text closes both. Calling `editHeaderFooter` again for the other side of the same page only moves the caret.
+- **One undo step for both sides.** Everything typed in the header and in the footer between opening and closing is one step of the history of the text, as before for one side. A pair that is opened and closed without typing changes nothing: no `onChange`, no `onHeaderFooterChange`, no undo step (a side is written back only when something was typed in it; the editor writes its text a little differently from the stored one, which used to count as an edit).
+- **The boundary lines run from the left edge of the paper to the right edge** on every paper size, in portrait and in landscape (before, they stopped at the margins). The text of the boxes stays inside its margins. The tab stays at the left margin. The footer line stands above the footer box (which keeps its least distance from the bottom edge) and the header line below the header box, on every page.
+- The toolbar button `pageNumberField` (puts the page number in) now shows a page with a **"1"**, as the old page number button did, and stands beside the "N" of `pageCountField` (the number of pages). The two read as a pair and neither is the same picture as another button that is shown at the same time. (The old `pageNumbers` button, a page with two lines of text and a small "1", only appears when a developer lists it or turns the feature off.)
+- Double click in the footer area of a page whose last paragraph goes on to the next page opened the header of the next page: the first click of the double click moved the caret to the end of that paragraph and the browser scrolled there, so the second click landed elsewhere. The area is now taken from the first click.
+- Docs: the printing of a header and a footer is planned for **0.32.0** (it was 0.31.0 in FEATURES, ARCHITECTURE, the README and the demo text); the date of 0.30.0 below is the date of its commit.
+
+### Known limits (documented, not changed)
+
+- Not printed yet (0.32.0).
+- Same as 0.30.0: no lists, tables, headings, tab stops, indents or images in a header or footer; the `even` set is stored but not shown; no keyboard shortcut opens a header and no screen sets the distance of the header or footer from the edge.
+- Not checked: Safari / WebKit with this build, a real Thai input method (IME) when the caret moves between the two boxes, a real touch screen.
+
+### Changed (tests and docs)
+
+- Tests: `header-footer-edit.spec.mjs` now has 25 checks (11 new or rewritten: both boxes open from the header, from the footer and from the menu; the caret and the toolbar editor follow a click; typing goes to the side that has the caret; open and close without typing changes nothing; one undo step for both sides; Esc and a double click close both; a tab and a line on every page; the lines touch both paper edges on A4, A5, A3 landscape, Letter, Legal landscape and a custom size, and the boxes keep the margins; the CSS variables; different first page for both sides; empty header and footer; Thai text in both boxes). The browser specs ran in Chromium (46 of 46 specs) and the three header and footer specs in Firefox 162 (the one check that needs print media only fails in the test driver); unit tests 726.
+- Docs: FEATURES (the row, "not part of the editor today"), USAGE (section "Editing them"), ARCHITECTURE (editing on the page), README (Known limits), the demo text and `src/core/styles.ts` (the variables).
+
+## 0.30.0 - 2026-12-24
+
+The header and the footer can be edited on the page, like in Word: double click in the header or footer area of a page (or use the toolbar menu "Header & footer"), type, and leave with Esc. They are still **not printed** (printing is planned for 0.32.0).
 
 ### Added
 
@@ -37,7 +66,7 @@ The header and the footer can be edited on the page, like in Word: double click 
 
 ### Known limits (documented, not changed)
 
-- Not printed yet (next version).
+- Not printed yet (planned for 0.32.0).
 - No lists, tables, headings, tab stops, indents or images in a header or footer; the indent markers of the ruler rest while one is open.
 - The `even` set is stored but not shown or edited; there is no keyboard shortcut that opens a header (the menu, `editHeaderFooter()` and the double click do), and no screen to set the distance of the header or footer from the edge (the layout fields `headerDistanceMm` and `footerDistanceMm` exist).
 

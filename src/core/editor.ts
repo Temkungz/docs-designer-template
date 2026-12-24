@@ -238,7 +238,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     renderCards()
     renderPageNumbers()
     const editing = hfEditor?.editing()
-    headerFooterView.render(layout, headerFooter, m, pageCount, headerFooterReserve, editing ? { kind: editing.kind, page: editing.page } : null)
+    headerFooterView.render(layout, headerFooter, m, pageCount, headerFooterReserve, editing ? { page: editing.page } : null)
     // The box that is being edited follows the pages (their number, their size, the room of the header). Not again while it is being put in place.
     if (hfEditor && !syncingHeaderFooter) {
       syncingHeaderFooter = true
@@ -455,7 +455,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     const editing = hfEditor?.editing() ?? null
     root.classList.toggle('ddt-hf-editing', editing !== null)
     // The copy of the box that was open is drawn again, the one that opens is not.
-    headerFooterView.render(layout, headerFooter, metrics(), pageCount, headerFooterReserve, editing ? { kind: editing.kind, page: editing.page } : null)
+    headerFooterView.render(layout, headerFooter, metrics(), pageCount, headerFooterReserve, editing ? { page: editing.page } : null)
     for (const listener of [...activeListeners]) listener(activeEditor(), editing)
   }
   if (headerFooterOn) {
