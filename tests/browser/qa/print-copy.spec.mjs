@@ -355,4 +355,71 @@ if (browserName === 'chromium') {
   void PT
 }
 
+// Text that a box clips is written into the PDF by WebKit all the same (a search in Safari's PDF found every line once per sheet), so what a box does not show
+// has to be invisible. Every word below is unique (q<n>z): in all the boxes together it is visible exactly once, in the box that shows it.
+let token = 0
+const words = (n) => Array.from({ length: n }, () => `q${token++}z`).join(' ')
+const items = (n) => ({ type: 'orderedList', content: Array.from({ length: n }, () => ({ type: 'listItem', content: [text(words(5))] })) })
+const MIXED = () => {
+  token = 0
+  const nested = table(Array.from({ length: 14 }, () => row(cell([text(words(2))]), cell([text(words(2))]))))
+  return docOf(
+    3,
+    table(
+      [
+        head(),
+        row(cell([text(words(1))]), cell([...Array.from({ length: 12 }, () => text(words(6))), items(24), text(words(600)), nested, text(words(300))])),
+        row(cell([text(words(8))], false, { rowspan: 2 }), cell(Array.from({ length: 30 }, () => text(words(4))))),
+        row(cell(Array.from({ length: 20 }, () => text(words(4))))),
+      ],
+      true,
+    ),
+    1,
+  )
+}
+
+await check('a box shows its part of the table and nothing else: every word is visible once, what is clipped away is invisible (lists, a long paragraph, a nested table, a merged cell)', async () => {
+  await mount(MIXED())
+  const pages = await page.evaluate(() => window.ed.getPageCount())
+  assert.ok(pages >= 5, `the table runs over several pages: ${pages}`)
+  await printEvent('beforeprint')
+  await page.emulateMedia({ media: 'print' })
+  const r = await page.evaluate((count) => {
+    const frames = [...document.querySelectorAll('.ddt-pcdoc > .ProseMirror > div[style*="overflow: hidden"]')]
+    const seen = new Array(count).fill(0)
+    const clippedButVisible = []
+    const markers = []
+    const range = document.createRange()
+    frames.forEach((frame, k) => {
+      const box = frame.getBoundingClientRect()
+      const shows = (rect) => rect.bottom > box.top + 1 && rect.top < box.bottom - 1
+      const walker = document.createTreeWalker(frame, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const visible = getComputedStyle(node.parentElement).visibility === 'visible'
+        for (const match of node.data.matchAll(/q(\d+)z/g)) {
+          range.setStart(node, match.index)
+          range.setEnd(node, match.index + match[0].length)
+          const inside = shows(range.getClientRects()[0])
+          if (visible && inside) seen[Number(match[1])]++
+          if (visible && !inside) clippedButVisible.push(`box ${k + 1}: ${match[0]}`)
+        }
+      }
+      for (const li of frame.querySelectorAll('li')) {
+        range.selectNodeContents(li)
+        const first = range.getClientRects()[0]
+        const visible = getComputedStyle(li).visibility === 'visible'
+        if (first && visible !== shows(first)) markers.push(`box ${k + 1}: ${li.textContent.slice(0, 12)} marker ${visible ? 'visible' : 'hidden'}`)
+      }
+    })
+    return { boxes: frames.length, missing: seen.flatMap((n, i) => (n === 0 ? [i] : [])), twice: seen.flatMap((n, i) => (n > 1 ? [i] : [])), clippedButVisible, markers }
+  }, token)
+  await page.emulateMedia({ media: null })
+  await printEvent('afterprint')
+  assert.ok(r.boxes >= 4, `boxes: ${r.boxes}`)
+  assert.deepEqual(r.missing.slice(0, 10), [], `${r.missing.length} words are visible in no box`)
+  assert.deepEqual(r.twice.slice(0, 10), [], `${r.twice.length} words are visible in two boxes`)
+  assert.deepEqual(r.clippedButVisible.slice(0, 10), [], `${r.clippedButVisible.length} clipped words are still visible`)
+  assert.deepEqual(r.markers.slice(0, 10), [], 'a list marker is visible only in the box that shows its first line')
+})
+
 await q.finish()

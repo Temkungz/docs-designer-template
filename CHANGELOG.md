@@ -11,6 +11,30 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.2 - 2026-12-25
+
+### Fixed
+
+- Firefox printed a blank sheet before and one after the document (7 sheets came out as 9). It now gets no CSS page name (it does not read named `@page` rules anyway) and a new sheet only before an editor that follows another one.
+- Firefox put the header, the footer and the page number of every sheet after the first in the wrong place, over the text on some sheets. Each box that opens a sheet now holds them itself there, also when the sheet starts inside a list, a quote or an indented paragraph. Chrome, Edge and Safari take the same path as before.
+
+### Changed
+
+- Tests: `header-footer-print.spec.mjs` checks the placing with Chromium made to answer like Firefox; `print-anchor.test.ts` is new. Printing itself was checked outside the tests with Firefox 162 on Linux (not on macOS or Windows), and by real prints on macOS 27.0.1: Safari (three editors, and a table with merged cells over seven sheets whose text is in the PDF once, the fix of 0.32.1) and Chrome 159 (the same table, with the browser's headers and footers on). In the Safari print the first line of one merged cell stands about 3 mm apart from the second; not fixed, cause not known.
+- Docs: what was tested in Firefox, Safari and Chrome.
+
+## 0.32.1 - 2026-12-25
+
+### Fixed
+
+- Safari: several editors on one web page, some with a header or footer and some without, now print correctly. Before, they shared one `@page`, that of the last editor: blank sheets came out (11 sheets for 8 pages with two editors), or the text of an editor without header and footer started 5 mm from the top. While one editor on the page prints a header or footer, every editor now uses the same small `@page` margins there and makes its own top margin inside the page. Chrome and Edge, and a page with one editor or with no header and footer at all, print as before.
+- Safari: a table with a row cut over pages no longer puts its whole text into the PDF once for every sheet it stands on (a search or a copy in the PDF found each line several times). In the print copy, what a sheet does not show of the table is now invisible; the lines, the text and the page breaks on paper do not change.
+
+### Changed
+
+- Docs: the browser support claims now say what was tested. Microsoft Edge 159 was tried on Linux only.
+- Tests: `print-copy.spec.mjs` checks that every word of a cut table is visible in one box only; `header-footer-print.spec.mjs` checks several editors in a browser without page margin boxes and named pages.
+
 ## 0.32.0 - 2026-12-24
 
 The header and the footer are printed. Every sheet of the paper (and of a PDF) gets its own header and footer where the screen draws them, with the right page number and page count, and the page is printed at its real size in Safari 27.0.1 also when it has no page numbers.

@@ -14,6 +14,47 @@
  */
 export const PRINT_COPY_CLASS = 'ddt-pcdoc'
 
+/**
+ * Firefox places an absolutely positioned box that has no `top` of its own wrongly once a sheet was forced before it: the header, the footer and the page
+ * number that the opener of a sheet carries then stand higher on every sheet, over the text. So in Firefox each opener that carries one becomes the box they
+ * are placed in (`[data-ddt-open]` in styles.ts). An opener inside a list item or an indented paragraph is narrower than the text area:
+ * `--ddt-open-x` moves its boxes back to the left edge of the text area, `--ddt-open-w` makes them as wide as it again.
+ */
+export function anchorPrintBoxes(paper: HTMLElement): void {
+  const copy = paper.querySelector<HTMLElement>(`:scope>.${PRINT_COPY_CLASS}`)
+  const pm = (copy ?? paper.querySelector<HTMLElement>(':scope>.ddt-host'))?.querySelector<HTMLElement>('.ProseMirror')
+  const view = paper.ownerDocument.defaultView
+  if (!pm || !view) return
+  // the copy is shown in print only: lay it out for a moment, out of the way and unseen, to measure where its openers start
+  const hidden = copy?.style.cssText ?? ''
+  if (copy) copy.style.cssText = `${hidden};display:block!important;position:absolute;left:0;top:0;width:100%;visibility:hidden`
+  const content = (el: HTMLElement): [left: number, right: number] => {
+    const style = view.getComputedStyle(el)
+    const rect = el.getBoundingClientRect()
+    const px = (value: string): number => parseFloat(value) || 0
+    return [rect.left + px(style.borderLeftWidth) + px(style.paddingLeft), rect.right - px(style.borderRightWidth) - px(style.paddingRight)]
+  }
+  // CSS zoom around the editor scales the rectangles, not the computed lengths
+  const scale = pm.offsetWidth ? pm.getBoundingClientRect().width / pm.offsetWidth : 1
+  const [left, right] = content(pm)
+  const found: Array<[HTMLElement, number, number]> = []
+  for (const el of pm.querySelectorAll<HTMLElement>('.ddt-pagebreak')) {
+    const carrier = el.tagName === 'TR' ? (el.firstElementChild as HTMLElement | null) : el
+    if (!carrier || !(carrier.hasAttribute('data-ddt-pn') || carrier.querySelector(':scope>.ddt-hf-printed'))) continue
+    // in print the opener is a block: it starts where the block around it starts its text
+    let block: HTMLElement = el.parentElement ?? pm
+    while (block !== pm && /^(inline$|contents)/.test(view.getComputedStyle(block).display)) block = block.parentElement ?? pm
+    const [from, to] = content(block)
+    found.push([carrier, (from - left) / (scale || 1), (right - to) / (scale || 1)])
+  }
+  if (copy) copy.style.cssText = hidden
+  for (const [carrier, before, after] of found) {
+    carrier.setAttribute('data-ddt-open', '')
+    carrier.style.setProperty('--ddt-open-x', `${-before}px`)
+    carrier.style.setProperty('--ddt-open-w', `calc(100% + ${before + after}px)`)
+  }
+}
+
 export interface PrintCopyMetrics {
   /** The distance from the top of a page to the top of the next one, and the top margin and the height of the text area of a page (px). */
   pitch: number
@@ -49,6 +90,116 @@ export interface PrintCopyOptions {
 
 /** What the screen draws for the page-break spacers, kept as plain inline styles on the copy (the print rules do not know the copy). */
 const FROZEN_STYLE = ['display', 'width', 'height', 'vertical-align', 'white-space', 'position', 'margin'] as const
+
+/*
+ * What a window clips is still written into the PDF by WebKit (Safari): a search, a copy or a screen reader found every line of a split table once per
+ * sheet. So in each window everything of the table that lies outside of it is made invisible. Nothing is removed, so lines and borders keep their places.
+ * Only content is hidden (never a row or a cell, whose borders the next one shares).
+ */
+
+/** The elements that can be hidden as a whole: what stands directly in a cell (paragraphs, lists, tables in the table). */
+const CELL_BLOCKS = 'td>*,th>*'
+
+/** The element that wraps hidden text: not `span`, so no rule of the host page for spans meets it. */
+const OFF_TAG = 'ddt-off'
+
+type Band = [top: number, bottom: number]
+
+interface TableBands {
+  /** For each of `CELL_BLOCKS`: from the highest to the lowest point of the box and of all it draws (null: it draws nothing). */
+  blocks: (Band | null)[]
+  /** For each list item: its first line, where its marker is drawn. */
+  items: (Band | null)[]
+  /** For each text node: its line boxes. */
+  texts: Band[][]
+  images: (Band | null)[]
+}
+
+function textNodes(root: HTMLElement): Text[] {
+  const walker = root.ownerDocument.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */)
+  const nodes: Text[] = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text)
+  return nodes
+}
+
+/** Where the content of a table stands on the screen, in the measure of the windows (from the top of the editable area, without zoom). */
+function measureBands(table: HTMLElement, origin: number, scale: number): TableBands | null {
+  const range = table.ownerDocument.createRange()
+  if (!range.getClientRects) return null // no layout (a DOM without one)
+  const band = (rect: DOMRect): Band => [(rect.top - origin) / scale, (rect.bottom - origin) / scale]
+  const rects = (node: Text): Band[] => {
+    range.selectNodeContents(node)
+    return Array.from(range.getClientRects(), band)
+  }
+  const boxOf = (el: Element): Band | null => {
+    const rect = el.getBoundingClientRect()
+    return rect.width || rect.height ? band(rect) : null
+  }
+  const union = (bands: (Band | null)[]): Band | null =>
+    bands.reduce<Band | null>((all, one) => (!one ? all : !all ? one : [Math.min(all[0], one[0]), Math.max(all[1], one[1])]), null)
+  const nodes = textNodes(table)
+  const texts = nodes.map(rects)
+  const byNode = new Map(nodes.map((node, i) => [node, texts[i] ?? []]))
+  return {
+    texts,
+    blocks: Array.from(table.querySelectorAll<HTMLElement>(CELL_BLOCKS), (el) =>
+      union([boxOf(el), ...textNodes(el).flatMap((node) => byNode.get(node) ?? []), ...Array.from(el.querySelectorAll('img'), boxOf)]),
+    ),
+    items: Array.from(table.querySelectorAll('li'), (li) => {
+      const first = textNodes(li).flatMap((node) => byNode.get(node) ?? [])[0]
+      return first ?? boxOf(li)
+    }),
+    images: Array.from(table.querySelectorAll('img'), boxOf),
+  }
+}
+
+/** Whether a band shows in a window from `from` to `to` (a hair of overlap does not count: the next page is margins and a gap away). */
+const shows = ([top, bottom]: Band, from: number, to: number): boolean => bottom > from + 1 && top < to - 1
+
+function wrapOff(node: Text): void {
+  const off = node.ownerDocument.createElement(OFF_TAG)
+  off.style.visibility = 'hidden'
+  node.replaceWith(off)
+  off.append(node)
+}
+
+/**
+ * Makes what a window from `from` to `to` does not show of `table` (a clone of the measured one) invisible. A text node is hidden only when none of its lines
+ * shows: the layout puts a page break between the lines of two pages, so a text node does not go over the edge of a window.
+ */
+function hideOutside(table: HTMLElement, bands: TableBands, from: number, to: number): void {
+  // Collected before anything is changed: the order is that of the measured table.
+  const texts = textNodes(table)
+  const blocks = table.querySelectorAll<HTMLElement>(CELL_BLOCKS)
+  const items = table.querySelectorAll<HTMLElement>('li')
+  const images = table.querySelectorAll<HTMLElement>('img')
+  const off = new Set<Node>()
+  const hidden = (node: Node): boolean => {
+    for (let at: Node | null = node; at && at !== table; at = at.parentNode) if (off.has(at)) return true
+    return false
+  }
+  blocks.forEach((block, i) => {
+    const band = bands.blocks[i]
+    if (!band || shows(band, from, to)) return
+    block.style.visibility = 'hidden'
+    off.add(block)
+  })
+  // The marker of a list item stands on its first line: an item that starts outside hides it, and shows its content again (hidden where it is outside).
+  items.forEach((li, i) => {
+    const line = bands.items[i]
+    if (!line || shows(line, from, to) || hidden(li)) return
+    li.style.visibility = 'hidden'
+    for (const child of Array.from(li.children)) (child as HTMLElement).style.visibility = 'visible'
+  })
+  images.forEach((img, i) => {
+    const band = bands.images[i]
+    if (band && !shows(band, from, to)) img.style.visibility = 'hidden'
+  })
+  texts.forEach((node, i) => {
+    const lines = bands.texts[i]
+    if (lines?.length && !lines.some((line) => shows(line, from, to)) && !hidden(node)) wrapOff(node)
+  })
+}
 
 /** Takes the copy away (it is not there when nothing was cut). */
 export function removePrintCopy(paper: HTMLElement): void {
@@ -89,6 +240,7 @@ export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet }
     const table = copied[index]
     if (!table) return
     const rect = real.getBoundingClientRect()
+    const bands = measureBands(real, pmRect.top, scale)
     const top = (rect.top - pmRect.top) / scale
     const bottom = (rect.bottom - pmRect.top) / scale
     const width = rect.width / scale
@@ -150,7 +302,9 @@ export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet }
       // The table's left and right lines are as far out as the box is wide, and a browser that clips at the edge of the printable area (Safari) or thins a line that stands on it (Chrome)
       // draws them thin. A transform moves them half a pixel in on both sides and leaves the layout alone, so the lines break exactly as on the screen (a narrower table would wrap differently).
       inner.style.cssText = `position:absolute;left:0;top:${top - from}px;width:${width}px;transform-origin:0 0;transform:translateX(0.5px) scaleX(${(width - 1) / width})`
-      inner.append(table.cloneNode(true))
+      const part = table.cloneNode(true) as HTMLElement
+      if (bands) hideOutside(part, bands, from, to)
+      inner.append(part)
       frame.append(inner)
       for (const cut of cuts) {
         if (cut.y < top - 0.5 || cut.y >= bottom || cut.y < from - 0.5 || cut.y >= to - 0.5) continue

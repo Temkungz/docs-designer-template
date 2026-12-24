@@ -37,7 +37,7 @@ import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
 import { createHeaderFooterView } from './header-footer-view.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
-import { buildPrintCopy, removePrintCopy, type PrintSheet } from './print-copy.js'
+import { anchorPrintBoxes, buildPrintCopy, removePrintCopy, type PrintSheet } from './print-copy.js'
 import {
   ensureBaseStyles,
   lengthToMm,
@@ -70,8 +70,19 @@ function editorAttributes(label: string, spellcheck: boolean): Record<string, st
   }
 }
 
-/** The `printOnly` editors of each web page (their print rules), because each must know whether it is alone. */
-const printEditors = new WeakMap<Document, Set<() => void>>()
+/** The editors of each web page as far as printing is concerned, because each must know about the others (see `pageSheetMargins`). */
+const printEditors = new WeakMap<Document, Set<PrintPeer>>()
+
+interface PrintPeer {
+  /** Only the editor's pages are printed (`printOnly`, the default). */
+  printOnly: boolean
+  /** A header or a footer is printed: the margins of `@page` must be the small ones. */
+  headerFooter(): boolean
+  /** The small margins of `@page` this editor can live with (mm). */
+  sheetLimit(): PrintSheetMargins
+  /** Writes the print rules again. */
+  apply(): void
+}
 
 /** `base` with the values of `patch` on top. A value that cannot be used keeps the one of `base` and is reported. */
 function mergeLayout(base: PageLayout, patch: Partial<PageLayout> & { marginsMm?: Partial<PageMarginsMm> }, report: ReportProblem): PageLayout {
@@ -163,10 +174,12 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
 
   const getPm = (): HTMLElement | null => host.querySelector<HTMLElement>('.ProseMirror')
 
-  const peers = printEditors.get(doc) ?? new Set<() => void>()
+  const peers = printEditors.get(doc) ?? new Set<PrintPeer>()
   printEditors.set(doc, peers)
   // A browser with page margin boxes (Chrome, Edge) prints the page numbers by itself; the others get them drawn into the document (markPrintNumbers).
   const marginBoxes = !!doc.defaultView && 'CSSMarginRule' in doc.defaultView
+  // Firefox places the boxes of a forced sheet wrongly (see anchorPrintBoxes). `-moz-orient` is a property that only its engine has.
+  const firefox = !!doc.defaultView?.CSS?.supports?.('-moz-orient', 'inline')
   // How far above the bottom edge of the sheet the page number stands: the CSS variable `--ddt-page-number-bottom` (set on the editor or an
   // element around it), else the default. Read again at every layout and before printing.
   let numberBottomMm = PAGE_NUMBER_BOTTOM_MM
@@ -211,18 +224,47 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const headerFooterPrinted = (): boolean => headerFooterOn && headerFooterReserve !== null
   /** The old page number is printed only while no footer holds the number as a field. */
   const printNumbers = (): boolean => showPageNumbers && !footerShown()
-  /** The small margins of `@page` of the sheets of a header or footer (null: the margins of the layout). */
+  /** The small margins of `@page` this editor uses for the sheets it makes itself. */
+  const sheetLimit = (): PrintSheetMargins => ({
+    topMm: Math.min(PRINT_SHEET_MARGIN_MM, pxToMm(metrics().marginTop)),
+    bottomMm: Math.min(PRINT_SHEET_MARGIN_MM, layout.marginsMm.bottom),
+  })
+  /**
+   * Safari (and Firefox, which is treated the same to be safe) does not give each editor its own `@page`: the unnamed rule of the last editor is used
+   * for every sheet of the web page. So while one `printOnly` editor prints a header or a footer, all of them use the same small margins and make their
+   * real top margin inside the page area. Without this, an editor that relies on `@page` for its margin and one that does not are printed with the same
+   * `@page`: blank sheets, or text 5 mm from the top. A browser with page margin boxes (Chrome, Edge) has named pages too and needs none of this.
+   */
+  const pageSheetMargins = (): PrintSheetMargins | undefined => {
+    if (marginBoxes) return undefined
+    const printed = [...peers].filter((peer) => peer.printOnly)
+    if (!printed.some((peer) => peer.headerFooter())) return undefined
+    const limits = printed.map((peer) => peer.sheetLimit())
+    return { topMm: Math.min(...limits.map((l) => l.topMm)), bottomMm: Math.min(...limits.map((l) => l.bottomMm)) }
+  }
+  /** The small margins of `@page` of the sheets this editor makes (undefined: it prints with the margins of the layout). */
   const sheetMargins = (): PrintSheetMargins | undefined =>
-    headerFooterPrinted()
-      ? { topMm: Math.min(PRINT_SHEET_MARGIN_MM, pxToMm(metrics().marginTop)), bottomMm: Math.min(PRINT_SHEET_MARGIN_MM, layout.marginsMm.bottom) }
-      : undefined
+    (printOnly ? pageSheetMargins() : undefined) ?? (headerFooterPrinted() ? sheetLimit() : undefined)
+  // What the other editors of the web page were last told about this one.
+  let toldPeers = ''
   const applyPrintRules = (): void => {
     numberBottomMm = readNumberBottomMm()
-    const sheet = sheetMargins()
-    const rules = printPageRules(layout, printNumbers(), id, printOnly && peers.size > 1 ? pageCount : undefined, !marginBoxes || !!sheet, printedBottomMm(), numberReserveMm(), sheet)
+    // An editor with `printOnly: false` is hidden while others are printed, but its unnamed `@page` still counts: it follows them.
+    const sheet = sheetMargins() ?? pageSheetMargins()
+    const printedEditors = [...peers].filter((peer) => peer.printOnly).length
+    const rules = printPageRules(layout, printNumbers(), id, printOnly && printedEditors > 1 ? pageCount : undefined, !marginBoxes || !!sheet, printedBottomMm(), numberReserveMm(), sheet)
     fallbackStyle.textContent = rules.fallback
     printStyle.textContent = rules.named
+    if (!peers.has(peer)) return
+    const limit = sheetLimit()
+    const state = `${headerFooterPrinted()} ${limit.topMm} ${limit.bottomMm}`
+    if (state === toldPeers) return
+    toldPeers = state
+    peers.forEach((other) => {
+      if (other !== peer) other.apply()
+    })
   }
+  const peer: PrintPeer = { printOnly, headerFooter: headerFooterPrinted, sheetLimit, apply: applyPrintRules }
 
   /** Makes this the page layout: draws it, lays the pages out again, and tells `onLayoutChange` if it is another layout than before. */
   function changeLayout(next: PageLayout): void {
@@ -317,9 +359,12 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const clearPrintNumbers = (): void => {
     const pm = getPm()
     if (!pm) return
-    for (const el of [pm, ...pm.querySelectorAll<HTMLElement>('[data-ddt-pn],[data-ddt-pnb]')]) {
+    for (const el of [pm, ...pm.querySelectorAll<HTMLElement>('[data-ddt-pn],[data-ddt-pnb],[data-ddt-open]')]) {
       el.removeAttribute('data-ddt-pn')
       el.removeAttribute('data-ddt-pnb')
+      el.removeAttribute('data-ddt-open')
+      el.style.removeProperty('--ddt-open-x')
+      el.style.removeProperty('--ddt-open-w')
       el.style.removeProperty('--ddt-pn-top')
       el.style.removeProperty('--ddt-pn-w')
     }
@@ -335,7 +380,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     }
     const pm = getPm()
     // A browser with margin boxes prints the number by itself, except while a header or footer is printed: the margin of `@page` is small then, the number is drawn into the document
-    if (!pm || !printNumbers() || (marginBoxes && !headerFooterPrinted())) return undefined
+    if (!pm || !printNumbers() || (marginBoxes && !sheetMargins())) return undefined
     if (numberBottomMm < PRINT_NUMBER_MIN_BOTTOM_MM && !warnedLowNumber) {
       warnedLowNumber = true
       printWindow?.console.warn(
@@ -379,16 +424,19 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const beforePrint = (): void => {
     const putNumber = markPrintNumbers()
     const pm = getPm()
-    if (pm) buildPrintCopy({ paper, pm, rowCuts, metrics: metrics(), putNumber, sheet: printSheet() })
+    if (!pm) return
+    const m = metrics()
+    buildPrintCopy({ paper, pm, rowCuts, metrics: m, putNumber, sheet: printSheet() })
+    if (firefox) anchorPrintBoxes(paper)
   }
   /**
-   * The sheets of a document with a header or footer (0.32.0). The margin of `@page` is small (`sheetMargins`), so the header and the footer stand inside the page
+   * The sheets of a document with a header or footer (0.32.0), and of any editor that shares a web page with one in Safari and Firefox (`pageSheetMargins`). The margin of `@page` is small (`sheetMargins`), so the header and the footer stand inside the page
    * area; the text gets its margin from the copy: the first sheet from the padding of the editable area, every other sheet from the box that opens it, which is as high as
    * the margin takes and carries the header and the footer of that sheet (made from the stored content: a header that is open for editing is printed as it is now).
    */
   const printSheet = (): PrintSheet | undefined => {
     const margins = sheetMargins()
-    if (!margins || !headerFooterReserve) return undefined
+    if (!margins) return undefined
     const m = metrics()
     const areaTop = mmToPx(margins.topMm)
     const gap = Math.max(0, m.marginTop - areaTop)
@@ -557,10 +605,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   }
 
   applyLayout()
-  if (printOnly) {
-    peers.add(applyPrintRules)
-    peers.forEach((apply) => apply())
-  }
+  peers.add(peer)
+  peers.forEach((each) => each.apply())
   // One report for the whole creation: what was wrong with the value and with the options.
   if (initial.report || optionIssues.length > 0) {
     reportInvalid(invalidDataReport(initial.report?.code ?? 'repaired', [...(initial.report?.issues ?? []), ...optionIssues]))
@@ -745,8 +791,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       activeListeners.clear()
       tiptap.destroy()
       headerFooterView.destroy()
-      peers.delete(applyPrintRules)
-      peers.forEach((apply) => apply())
+      peers.delete(peer)
+      peers.forEach((each) => each.apply())
       printStyle.remove()
       fallbackStyle.remove()
       root.remove()

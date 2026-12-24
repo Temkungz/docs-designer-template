@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createQa } from './_qa.mjs'
+import { browserName } from '../_shared/harness.mjs'
 
 const q = await createQa('header-footer-print')
 const { page, check, chromiumCheck } = q
@@ -312,6 +313,129 @@ await chromiumCheck('several editors on one page, each with its own header and f
   })
 })
 
+/**
+ * Several editors on one page. `noNamedPages` stands for Safari: no page margin boxes (the sign the library goes by) and no `@page` of its own for each
+ * editor (`page:auto`), so the unnamed `@page` of the last editor is used for every sheet.
+ */
+const mountMany = (values, { noNamedPages = false, options = [] } = {}) =>
+  page.evaluate(
+    ({ values, noNamedPages, options }) => {
+      window.ed?.destroy()
+      window.eds?.forEach((e) => e.destroy())
+      window.__marginRule ||= window.CSSMarginRule
+      document.getElementById('safari')?.remove()
+      if (noNamedPages) {
+        delete window.CSSMarginRule
+        const style = document.createElement('style')
+        style.id = 'safari'
+        style.textContent = '.ddt-root{page:auto!important}'
+        document.head.appendChild(style)
+      } else if (window.__marginRule) window.CSSMarginRule = window.__marginRule
+      document.getElementById('app').innerHTML = values.map((_, i) => `<div id="m${i}"></div>`).join('')
+      window.eds = values.map((value, i) => DDT.createDocumentEditor({ element: document.getElementById(`m${i}`), value, ...(options[i] ?? {}) }))
+      window.eds.forEach((e) => e.layoutNow())
+    },
+    { values, noNamedPages, options },
+  )
+const unmountMany = () =>
+  page.evaluate(() => {
+    window.eds?.forEach((e) => e.destroy())
+    window.eds = []
+    document.getElementById('safari')?.remove()
+    if (window.__marginRule) window.CSSMarginRule = window.__marginRule
+    document.getElementById('app').innerHTML = ''
+  })
+/** Runs a check with several editors and takes them away also when it fails, so that the checks after it start clean. */
+const many = (fn) => async () => {
+  try {
+    await fn()
+  } finally {
+    await unmountMany()
+  }
+}
+async function printedMany(values, setup) {
+  await mountMany(values, setup)
+  const pages = await page.evaluate(() => window.eds.reduce((n, e) => n + e.getPageCount(), 0))
+  await printEvent('beforeprint')
+  const pdf = await page.pdf({ preferCSSPageSize: true })
+  await printEvent('afterprint')
+  return { pages, sheets: wordsOf(pdf) }
+}
+const tableDoc = () => {
+  const cell = (c) => ({ type: 'tableCell', content: c })
+  const rowOf = (...cs) => ({ type: 'tableRow', content: cs })
+  const long = Array.from({ length: 50 }, (_, i) => P([T(`T${i} ` + words(6, `c${i}-`))]))
+  return { type: 'doc', content: [P([T('S0 intro ' + words(10, 'a'))]), { type: 'table', content: [rowOf(cell([P([T('left')])]), cell(long))] }] }
+}
+
+await chromiumCheck('without named pages (Safari), editors with and without a header or footer on one page print as with named pages: no blank sheet, the margins of each', many(async () => {
+  const hf = doc({ ...HEADER, ...FOOTER }, {}, body(10))
+  const plain = doc(undefined, {}, body(9))
+  const cut = doc(undefined, {}, tableDoc())
+  for (const [name, values] of [
+    ['with, without', [hf, plain]],
+    ['without, with', [plain, hf]],
+    ['without (split table), with, without', [cut, hf, plain]],
+  ]) {
+    const reference = await printedMany(values)
+    assert.equal(reference.sheets.length, reference.pages, `${name}: the reference is right`)
+    const r = await printedMany(values, { noNamedPages: true })
+    assert.equal(r.sheets.length, r.pages, `${name}: ${r.sheets.length} sheets for ${r.pages} pages`)
+    r.sheets.forEach((w, k) => {
+      const ref = reference.sheets[k]
+      assert.equal(w.length, ref.length, `${name}, sheet ${k + 1}: the same words`)
+      w.forEach((x, i) => {
+        assert.equal(x.t, ref[i].t, `${name}, sheet ${k + 1}, word ${i}`)
+        near(x.y0 / MM, ref[i].y0 / MM, 0.6, `${name}, sheet ${k + 1}, "${x.t}" down`)
+        near(x.x0 / MM, ref[i].x0 / MM, 0.6, `${name}, sheet ${k + 1}, "${x.t}" across`)
+      })
+    })
+  }
+}))
+
+await chromiumCheck('without named pages, the page number of an editor without a header or footer still stands once on every one of its sheets', many(async () => {
+  const r = await printedMany([doc(undefined, {}, body(9)), doc(HEADER, {}, body(9))], { noNamedPages: true, options: [{ showPageNumbers: true }] })
+  assert.equal(r.sheets.length, r.pages)
+  const numbered = r.sheets.filter((w) => !w.some((x) => x.t.startsWith('HEAD')))
+  assert.ok(numbered.length >= 2)
+  numbered.forEach((w, k) => {
+    const slash = w.filter((x) => x.t === '/')
+    assert.equal(slash.length, 1, `sheet ${k + 1}: one number`)
+    near(297 - slash[0].y1 / MM, 15, 1.5, `sheet ${k + 1}: 15 mm above the bottom edge`)
+  })
+}))
+
+await check('without page margin boxes the print margins of every editor follow its neighbours: small while one of them prints a header or footer, their own otherwise', many(async () => {
+  const margins = () =>
+    page.evaluate(() =>
+      window.eds.map((e) => {
+        const id = e.tiptap.view.dom.closest('.ddt-root').getAttribute('data-ddt-id')
+        const css = document.querySelector(`style[data-ddt-print-fallback="${id}"]`).textContent
+        return /margin:([\d.]+)mm [\d.]+mm ([\d.]+)mm/.exec(css).slice(1).join('/')
+      }),
+    )
+  const plain = doc(undefined, {}, body(3))
+  const withHeader = doc(HEADER, {}, body(3))
+  await mountMany([withHeader, plain], { noNamedPages: true })
+  assert.deepEqual(await margins(), ['5/5', '5/5'])
+  await page.evaluate((value) => window.eds[0].setValue(value), plain)
+  assert.deepEqual(await margins(), ['25.4/25.4', '25.4/25.4'], 'the header is gone')
+  await page.evaluate((value) => window.eds[0].setHeaderFooter(value), HEADER)
+  assert.deepEqual(await margins(), ['5/5', '5/5'], 'and back')
+  await page.evaluate(() => window.eds.shift().destroy())
+  assert.deepEqual(await margins(), ['25.4/25.4'], 'the neighbour with the header is destroyed')
+  await mountMany([plain, withHeader], { noNamedPages: true })
+  assert.deepEqual(await margins(), ['5/5', '5/5'], 'the order does not matter')
+  await mountMany([withHeader, plain], { noNamedPages: true, options: [{}, { printOnly: false }] })
+  assert.deepEqual(await margins(), ['5/5', '5/5'], 'an editor with printOnly: false does not override them')
+  await mountMany([plain, plain], { noNamedPages: true })
+  assert.deepEqual(await margins(), ['25.4/25.4', '25.4/25.4'], 'no header or footer: as before')
+  if (browserName === 'chromium') {
+    await mountMany([withHeader, plain])
+    assert.deepEqual(await margins(), ['5/5', '25.4/25.4'], 'with page margin boxes (Chrome, Edge) each editor keeps its own')
+  }
+}))
+
 await check('the printed width is never narrower than the text area (Safari 27.0.1 enlarges a narrower page by 6.7 %)', async () => {
   for (const [name, layout] of [
     ['A4', {}],
@@ -345,6 +469,105 @@ await chromiumCheck('the printed width changes nothing in Chromium: the text of 
   const b = wordsOf(await page.pdf({ preferCSSPageSize: true }))
   await printEvent('afterprint')
   assert.equal(JSON.stringify(a), JSON.stringify(b))
+})
+
+/* Firefox (0.32.2). The layout and the rules are checked here with Chromium made to answer like Firefox where the library asks. What Firefox then prints was
+   checked by hand with a real Firefox: its printing cannot be driven from this suite. */
+const listDoc = () => {
+  const par = (i, attrs) => P([T(`L${i} ` + words(30, `W${i}-`))], attrs)
+  const items = (n, from) => ({ type: 'bulletList', content: Array.from({ length: n }, (_, i) => ({ type: 'listItem', content: [par(from + i)] })) })
+  return {
+    type: 'doc',
+    content: [{ type: 'bulletList', content: [{ type: 'listItem', content: [par(0), items(20, 1)] }] }, { type: 'blockquote', content: [par(30), par(31), par(32), par(33), par(34), par(35), par(36), par(37)] }, ...Array.from({ length: 10 }, (_, i) => par(40 + i, { indent: 3 }))],
+  }
+}
+/** As `printed`, with the page asking as Firefox does (`-moz-orient`) and, for the number in the document, without page margin boxes. Also returns the marks. */
+async function printedAs(value, { gecko, noMarginBoxes = false, ...opts }) {
+  await page.evaluate(
+    ({ gecko, noMarginBoxes }) => {
+      window.__supports ||= CSS.supports
+      window.__marginRule ||= window.CSSMarginRule
+      CSS.supports = gecko ? (a, b) => a === '-moz-orient' || window.__supports.call(CSS, a, b) : window.__supports
+      if (noMarginBoxes) delete window.CSSMarginRule
+    },
+    { gecko, noMarginBoxes },
+  )
+  try {
+    await mount(value, opts)
+    const pages = await page.evaluate(() => window.ed.getPageCount())
+    await printEvent('beforeprint')
+    const marked = await page.evaluate(() => [...document.querySelectorAll('[data-ddt-open]')].map((el) => ({ indent: -parseFloat(el.style.getPropertyValue('--ddt-open-x')) || 0 })))
+    const pdf = await page.pdf({ preferCSSPageSize: true })
+    await printEvent('afterprint')
+    const left = await page.evaluate(() => document.querySelectorAll('[data-ddt-open]').length)
+    return { pages, sheets: wordsOf(pdf), marked, left }
+  } finally {
+    await page.evaluate(() => {
+      CSS.supports = window.__supports
+      window.CSSMarginRule = window.__marginRule
+    })
+  }
+}
+/** The words of the header, the footer and the number stand on the same places on every sheet of two prints (within 0.3 pt, a sub-pixel). */
+const sameEdges = (a, b) => {
+  const edges = (sheets) => sheets.map((w) => w.filter((x) => /^(HEADDEF|HEADFIRST|FOOT|OF)$/.test(x.t) || x.y0 / MM > 270))
+  const want = edges(b)
+  edges(a).forEach((words, sheet) => {
+    assert.deepEqual(words.map((w) => w.t), want[sheet].map((w) => w.t), `sheet ${sheet + 1}: the same words`)
+    assert.ok(words.length > 0, `sheet ${sheet + 1}: something to compare`)
+    words.forEach((w, i) => {
+      near(w.x0, want[sheet][i].x0, 0.3, `sheet ${sheet + 1}, ${w.t}, x`)
+      near(w.y0, want[sheet][i].y0, 0.3, `sheet ${sheet + 1}, ${w.t}, y`)
+    })
+  })
+}
+
+await chromiumCheck('Firefox: the box that opens a sheet holds its header and footer, also inside lists, a quote and indented paragraphs, and they print where they did', async () => {
+  const value = doc({ ...HEADER, ...FOOTER }, {}, listDoc())
+  const plain = await printedAs(value, { gecko: false })
+  const gecko = await printedAs(value, { gecko: true })
+  assert.equal(plain.marked.length, 0, 'only Firefox marks the openers')
+  assert.equal(gecko.marked.length, gecko.pages - 1, 'one marked opener for every sheet after the first')
+  assert.ok(gecko.marked.some((m) => m.indent > 10), `an opener inside a list or an indent: ${JSON.stringify(gecko.marked)}`)
+  assert.equal(gecko.sheets.length, plain.sheets.length)
+  sameEdges(gecko.sheets, plain.sheets)
+  assert.equal(gecko.left, 0, 'the marks are taken away after printing')
+})
+
+await chromiumCheck('Firefox: the page number drawn into the document prints where it did, also when the sheet starts inside a list', async () => {
+  const value = doc(undefined, {}, listDoc())
+  const plain = await printedAs(value, { gecko: false, noMarginBoxes: true, showPageNumbers: true })
+  const gecko = await printedAs(value, { gecko: true, noMarginBoxes: true, showPageNumbers: true })
+  assert.ok(gecko.marked.length > 0, 'openers are marked')
+  sameEdges(gecko.sheets, plain.sheets)
+  assert.equal(gecko.left, 0)
+})
+
+await chromiumCheck('Firefox: a new sheet is asked for before every editor but the first, however the editors are wrapped', async () => {
+  await mountMany([doc(undefined, {}, body(2)), doc(undefined, {}, body(2)), doc(undefined, {}, body(2))])
+  try {
+    const breaks = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('.ddt-root')].map((root) => {
+          const id = root.getAttribute('data-ddt-id')
+          const media = document.querySelector(`style[data-ddt-print="${id}"]`).sheet.cssRules[0]
+          const supports = [...media.cssRules].find((r) => r.constructor.name === 'CSSSupportsRule')
+          return root.matches(supports.cssRules[1].selectorText)
+        }),
+      )
+    assert.deepEqual(await breaks(), [false, true, true])
+    await page.evaluate(() => {
+      // each editor deeper in its own wrappers, as a host page does
+      for (const el of document.querySelectorAll('#app>div')) {
+        const outer = document.createElement('section')
+        el.before(outer)
+        outer.append(el)
+      }
+    })
+    assert.deepEqual(await breaks(), [false, true, true])
+  } finally {
+    await unmountMany()
+  }
 })
 
 await q.finish?.()

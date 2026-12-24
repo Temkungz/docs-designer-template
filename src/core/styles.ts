@@ -158,6 +158,10 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror [data-ddt-pn]::after,.ddt-host .ProseMirror[data-ddt-pn]::after{content:attr(data-ddt-pn);display:block;position:absolute;left:0;width:var(--ddt-pn-w,auto);height:16px;text-align:right;white-space:nowrap;color:#333;font:10pt/16px system-ui,sans-serif}
 .ddt-host .ProseMirror [data-ddt-pn]::after{top:auto;margin-top:var(--ddt-pn-top,0)}
 .ddt-host .ProseMirror[data-ddt-pn]::after{top:var(--ddt-pn-top,0)}
+/* Firefox: the opener of a sheet holds its header, footer and number itself (see anchorPrintBoxes in print-copy.ts; nothing else sets the attribute). */
+.ddt-host .ProseMirror [data-ddt-open]{position:relative!important}
+.ddt-host .ProseMirror [data-ddt-open]>.ddt-hf-printed{top:0!important;left:var(--ddt-open-x,0px)!important;width:var(--ddt-open-w,100%)!important}
+.ddt-host .ProseMirror [data-ddt-open][data-ddt-pn]::after{top:var(--ddt-pn-top,0);left:var(--ddt-open-x,0px);margin-top:0}
 .ddt-host .ProseMirror table{-webkit-mask-image:none!important;mask-image:none!important}
 .ddt-host .ProseMirror [data-ddt-clip]{clip-path:none!important}
 /* A table as wide as the page has its right line on the very edge of the printable area, and the printer thins it there (0.5pt of
@@ -251,10 +255,15 @@ export function printPageRules(
   // While a header or footer is printed (`sheet`) the margin of `@page` is too small for a margin box: the number is drawn into the document (the editor does it), also in Chrome.
   const numbers = pageNumbers && !sheet ? box('counter(page) " / " counter(pages)') : ''
   const own = pageNumbers && !sheet && ownTotal !== undefined ? `counter-increment:${id}-page;${box(`counter(${id}-page) " / ${ownTotal}"`)}` : numbers
+  // Firefox does not read the rules of a named `@page`, and printed a blank sheet for the break before the first editor and another one where the named page
+  // ends. So it gets no page name, and a new sheet only before an editor that follows another one. `-moz-orient` is a property that only its engine has.
+  const editor = `[data-ddt-id="${id}"][data-ddt-print-only]`
+  const holdsOne = ':is(.ddt-root[data-ddt-print-only],:has(.ddt-root[data-ddt-print-only]))'
+  const firefox = `@supports (-moz-orient:inline){${editor}{page:auto;break-before:auto}${holdsOne}~${editor},${holdsOne}~* ${editor}{break-before:page}}`
   return {
     fallback: `@media print{@page{${pageBox}${numbers}}}`,
     // A named page also gets what the unnamed rules say, so an editor without numbers has to take them out again.
     // Only with `printOnly`: a host that prints its whole web page keeps one flow, without a forced sheet before the editor.
-    named: `@media print{@page ${id}{${pageBox}${own || '@bottom-right{content:none}'}}[data-ddt-id="${id}"][data-ddt-print-only]{page:${id};break-before:page}${printWidth}}`,
+    named: `@media print{@page ${id}{${pageBox}${own || '@bottom-right{content:none}'}}${editor}{page:${id};break-before:page}${firefox}${printWidth}}`,
   }
 }

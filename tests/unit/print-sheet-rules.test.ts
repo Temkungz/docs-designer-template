@@ -37,3 +37,15 @@ describe('printPageRules', () => {
     expect(printPageRules(layoutOf(), true, 'e3', undefined, false, 15, 0, { topMm: 5, bottomMm: 5 }).named).toContain('min-width:175mm!important')
   })
 })
+
+describe('printPageRules for Firefox', () => {
+  it('takes the page name and the break before the first editor out, and keeps a new sheet between editors (in an @supports only Firefox passes)', () => {
+    const named = printPageRules(layoutOf(), false, 'e1').named
+    const own = '[data-ddt-id="e1"][data-ddt-print-only]'
+    const holdsOne = ':is(.ddt-root[data-ddt-print-only],:has(.ddt-root[data-ddt-print-only]))'
+    expect(named).toContain(`@supports (-moz-orient:inline){${own}{page:auto;break-before:auto}${holdsOne}~${own},${holdsOne}~* ${own}{break-before:page}}`)
+    // the other browsers keep the named page; the Firefox rules come after it, so that they win
+    expect(named.indexOf(`${own}{page:e1;break-before:page}`)).toBeGreaterThan(0)
+    expect(named.indexOf('@supports')).toBeGreaterThan(named.indexOf(`${own}{page:e1;break-before:page}`))
+  })
+})
