@@ -37,8 +37,18 @@ import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
 import { createHeaderFooterView } from './header-footer-view.js'
 import { Pagination, getPaginationController, requestRelayout } from './pagination-plugin.js'
-import { buildPrintCopy, removePrintCopy } from './print-copy.js'
-import { ensureBaseStyles, lengthToMm, PAGE_NUMBER_BOTTOM_MM, PAGE_NUMBER_BOTTOM_VAR, PAGE_NUMBER_LINE_PX, printPageRules, PRINT_NUMBER_MIN_BOTTOM_MM } from './styles.js'
+import { buildPrintCopy, removePrintCopy, type PrintSheet } from './print-copy.js'
+import {
+  ensureBaseStyles,
+  lengthToMm,
+  PAGE_NUMBER_BOTTOM_MM,
+  PAGE_NUMBER_BOTTOM_VAR,
+  PAGE_NUMBER_LINE_PX,
+  printPageRules,
+  PRINT_NUMBER_MIN_BOTTOM_MM,
+  PRINT_SHEET_MARGIN_MM,
+  type PrintSheetMargins,
+} from './styles.js'
 import type { DocumentEditor, DocumentEditorOptions } from './types.js'
 import { DOCUMENT_VERSION } from '../spec/index.js'
 
@@ -197,9 +207,19 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   /** A header or footer that is not drawn does not count: the old page number then stays what it was. */
   const footerShown = (): boolean => headerFooterOn && hasFooterContent(headerFooter, layout)
   const metrics = () => pageMetricsPx(layout, Math.max(numberReserveMm(), headerFooterReserve?.bottomMm ?? 0), headerFooterReserve?.topMm ?? 0)
+  /** A header or a footer is printed (0.32.0): the page is then made sheet by sheet (see `printSheet`). A document without one prints as it did before. */
+  const headerFooterPrinted = (): boolean => headerFooterOn && headerFooterReserve !== null
+  /** The old page number is printed only while no footer holds the number as a field. */
+  const printNumbers = (): boolean => showPageNumbers && !footerShown()
+  /** The small margins of `@page` of the sheets of a header or footer (null: the margins of the layout). */
+  const sheetMargins = (): PrintSheetMargins | undefined =>
+    headerFooterPrinted()
+      ? { topMm: Math.min(PRINT_SHEET_MARGIN_MM, pxToMm(metrics().marginTop)), bottomMm: Math.min(PRINT_SHEET_MARGIN_MM, layout.marginsMm.bottom) }
+      : undefined
   const applyPrintRules = (): void => {
     numberBottomMm = readNumberBottomMm()
-    const rules = printPageRules(layout, showPageNumbers, id, printOnly && peers.size > 1 ? pageCount : undefined, !marginBoxes, printedBottomMm(), numberReserveMm())
+    const sheet = sheetMargins()
+    const rules = printPageRules(layout, printNumbers(), id, printOnly && peers.size > 1 ? pageCount : undefined, !marginBoxes || !!sheet, printedBottomMm(), numberReserveMm(), sheet)
     fallbackStyle.textContent = rules.fallback
     printStyle.textContent = rules.named
   }
@@ -314,7 +334,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       renderPageNumbers()
     }
     const pm = getPm()
-    if (!pm || !showPageNumbers || marginBoxes) return undefined
+    // A browser with margin boxes prints the number by itself, except while a header or footer is printed: the margin of `@page` is small then, the number is drawn into the document
+    if (!pm || !printNumbers() || (marginBoxes && !headerFooterPrinted())) return undefined
     if (numberBottomMm < PRINT_NUMBER_MIN_BOTTOM_MM && !warnedLowNumber) {
       warnedLowNumber = true
       printWindow?.console.warn(
@@ -326,7 +347,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     // from the top of the text area (where the box that opens the sheet stands, see the CSS) to where the number stands: as far above
     // the bottom edge of the sheet as on screen. That is below the text area that the margin of the layout leaves, so printPageRules lowers the
     // bottom margin of `@page` for this browser (PRINT_NUMBER_BOTTOM_MARGIN_MM): Safari sends a box that stands below the text area to the next sheet.
-    const top = Math.max(0, Math.floor(m.pageHeight - mmToPx(printedBottomMm()) - PAGE_NUMBER_LINE_PX - m.marginTop))
+    const sheet = sheetMargins()
+    const top = Math.max(0, Math.floor(m.pageHeight - mmToPx(printedBottomMm()) - PAGE_NUMBER_LINE_PX - (sheet ? mmToPx(sheet.topMm) : m.marginTop)))
     const put = (el: HTMLElement, number: number): void => {
       el.setAttribute('data-ddt-pn', pageNumberFormat(number, pageCount))
       el.style.setProperty('--ddt-pn-top', `${top}px`)
@@ -357,7 +379,52 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const beforePrint = (): void => {
     const putNumber = markPrintNumbers()
     const pm = getPm()
-    if (pm) buildPrintCopy({ paper, pm, rowCuts, metrics: metrics(), putNumber })
+    if (pm) buildPrintCopy({ paper, pm, rowCuts, metrics: metrics(), putNumber, sheet: printSheet() })
+  }
+  /**
+   * The sheets of a document with a header or footer (0.32.0). The margin of `@page` is small (`sheetMargins`), so the header and the footer stand inside the page
+   * area; the text gets its margin from the copy: the first sheet from the padding of the editable area, every other sheet from the box that opens it, which is as high as
+   * the margin takes and carries the header and the footer of that sheet (made from the stored content: a header that is open for editing is printed as it is now).
+   */
+  const printSheet = (): PrintSheet | undefined => {
+    const margins = sheetMargins()
+    if (!margins || !headerFooterReserve) return undefined
+    const m = metrics()
+    const areaTop = mmToPx(margins.topMm)
+    const gap = Math.max(0, m.marginTop - areaTop)
+    const boxes = (page: number) => headerFooterView.printBoxes(layout, headerFooter, m, pageCount, headerFooterReserve, page)
+    const imp = (el: HTMLElement, name: string, value: string): void => el.style.setProperty(name, value, 'important')
+    return {
+      first(pm) {
+        imp(pm, 'padding-top', `${gap}px`)
+        imp(pm, 'position', 'relative')
+        const { header, footer } = boxes(0)
+        for (const box of [header, footer]) {
+          if (!box) continue
+          box.el.style.top = `${box.topPx - areaTop}px`
+          pm.appendChild(box.el)
+        }
+      },
+      open(el, page) {
+        // the box that opens the sheet is now the first thing on it, as high as the margin, and the browser starts the sheet there
+        imp(el, 'break-before', 'page')
+        imp(el, 'page-break-before', 'always')
+        imp(el, 'break-after', 'auto')
+        imp(el, 'page-break-after', 'auto')
+        imp(el, 'height', `${gap}px`)
+        const carrier = el.tagName === 'TR' ? (el.firstElementChild as HTMLElement | null) : el
+        if (!carrier) return
+        if (carrier !== el) imp(carrier, 'height', `${gap}px`)
+        // The boxes keep their place from where they would stand in the flow (the top of the sheet's text area) and are moved down by `margin-top`
+        const { header, footer } = boxes(page - 1)
+        for (const box of [header, footer]) {
+          if (!box) continue
+          box.el.style.top = 'auto'
+          box.el.style.marginTop = `${box.topPx - areaTop}px`
+          carrier.appendChild(box.el)
+        }
+      },
+    }
   }
   const afterPrint = (): void => {
     removePrintCopy(paper)

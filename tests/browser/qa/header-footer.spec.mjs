@@ -1,6 +1,6 @@
 // QA: header and footer of the pages (0.29.0, read only). The text of a page starts below the header and ends above the footer (like Word: the margin is
 // a least distance), the footer stands at least 24 mm above the bottom edge, an empty header or footer takes no room, a document without one breaks its
-// pages exactly as before, a different first page shows its own header, the page number field follows the page, and nothing of it is printed yet.
+// pages exactly as before, a different first page shows its own header, the page number field follows the page, and the layer of the screen is hidden in print (the printing itself: header-footer-print.spec.mjs).
 // Run: node tests/browser/qa/header-footer.spec.mjs
 import assert from 'node:assert/strict'
 import { createQa } from './_qa.mjs'

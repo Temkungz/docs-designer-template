@@ -11,6 +11,26 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.0 - 2026-12-24
+
+The header and the footer are printed. Every sheet of the paper (and of a PDF) gets its own header and footer where the screen draws them, with the right page number and page count, and the page is printed at its real size in Safari 27.0.1 also when it has no page numbers.
+
+### Added
+
+- **Printing the header and the footer.** A document with a header or a footer prints them on every sheet, at the same height as on the screen (the first page's own header and footer with `differentFirstPage`, the fields `pageNumber` and `pageCount` right on every sheet). The text starts where the screen starts it, also on the sheets after the first, also with a table row that is cut between pages, a header taller than the top margin, other paper sizes, landscape and unusual margins. The dashed lines, the "Header" and "Footer" tabs and the dimmed text of the open editing mode are not printed; text typed in an open header is printed. Several editors on one page print their own headers and footers.
+- Browser test `tests/browser/qa/header-footer-print.spec.mjs` (printed PDF against the screen: sheets, heights, fields, other paper, a cut table row, the open mode, several editors, the printed width) and unit test `tests/unit/print-sheet-rules.test.ts`.
+
+### Changed
+
+- While a header or footer is printed, the top and bottom margins of `@page` are 5 mm (the left and right ones stay) and the text gets its real top margin inside the page area (the padding of the first sheet, a box as high as the margin at the top of every other sheet). A browser clips what is drawn in the margin of `@page`, and prints its own header and footer in a large one. A document without a header and a footer takes none of this path: its print is the same as in 0.31.0 (checked pixel for pixel in Chromium on five documents: A4, A4 with page numbers, A5 landscape, Letter with unequal margins, and a table with a cut row).
+- While a footer has content the old page number (`showPageNumbers`) is no longer printed next to it (before it was printed twice). With a header only and `showPageNumbers`, the old number is printed as before; Chrome and Edge now draw it into the document there too (a 5 mm margin is too small for a margin box).
+- Docs: README, FEATURES, ARCHITECTURE and USAGE say that the header and the footer are printed; ARCHITECTURE and USAGE explain how, and what Safari 27.0.1 does with them (measured in real Safari PDFs: the sheets after the first keep their top margin; Safari's own header and footer fall outside the paper at a 5 mm margin).
+
+### Fixed
+
+- **A table with a row cut over pages could print shifted in Safari Technology Preview** (an empty strip above the repeated header row, the last row cut off under the next paragraph; Safari 27.0.1 and Chrome did not do it). WebKit still cuts what lies behind a clipped box of the print copy into pages, and a line that fell on a page end there was pushed down, with everything the box shows. The boxes after the first are now one piece for pagination (`contain: size`). Chrome prints the same as before (checked pixel for pixel). Reproduced and checked with WebKitGTK 2.52, the same layout engine as Safari, and confirmed with PDFs printed from Safari Technology Preview (a table with and without header and footer) and Safari 27.0.1.
+- **Safari 27.0.1 printed the page 6.7 % too large** whenever nothing on the printed page was as wide as the text area. That Safari lays a page out at 90 pixels per inch (1.25 times narrower than the page area) and scales the result up, unless something is wider than that layout, then it shrinks the page back to the real size. The old page-number box of Safari (as wide as the text area) did that by accident, so printing with page numbers was right and printing without them was too large (text, margins, table lines, everything). The printed text area (`.ddt-paper`) now has a minimum width equal to the text area, always (`printOnly` editors), so the size is right with and without page numbers. In Chromium the rule changes nothing (the same text positions with and without it; Firefox is checked by the browser tests only); Safari Technology Preview does not enlarge, and the rule changes nothing there.
+
 ## 0.31.0 - 2026-12-24
 
 Editing the header and the footer is now one mode, like in Word: opening either one opens both, and the lines that mark them run from one edge of the paper to the other. Printing a header and a footer moves from this version to **0.32.0** (it was planned here); they are still not printed.

@@ -401,7 +401,7 @@ The simple rules for the backend:
 
 ### Header and footer
 
-Since 0.29.0 a document can have a header and a footer: text at the top and at the foot of every page, like Word. They are stored next to `layout` and `content`, and shown on every page. Since 0.30.0 they are edited on the page (see "Editing them" below); they are not printed yet (printing is planned for 0.32.0):
+Since 0.29.0 a document can have a header and a footer: text at the top and at the foot of every page, like Word. They are stored next to `layout` and `content`, and shown on every page. Since 0.30.0 they are edited on the page (see "Editing them" below); they are printed on every sheet since 0.32.0 (see "Printing"):
 
 ```json
 {
@@ -443,7 +443,7 @@ While they are open:
 
 From your code: `editHeaderFooter('header' | 'footer', { page })` (opens both sides; `kind` is the side that gets the caret; page counts from 1; default: the page of the caret), `closeHeaderFooter()`, `getHeaderFooterEditing()` (`{ kind, slot, page }` or `null`; `kind` is the side that has the caret), `insertHeaderFooterField('pageNumber' | 'pageCount')`, `getActiveEditor()` (the small editor that has the caret while the boxes are open, else the text) and `onActiveEditorChange(listener)` (returns a function that stops listening). To change what the toolbar does with them, leave out or replace the items `headerFooter`, `differentFirstPage`, `pageNumberField`, `pageCountField`, `headerFooterClose` (section 10), `headerFooterOptions.doubleClickToEdit: false` turns the double click off, and `header-footer="false"` switches the whole feature off. The words of the menu are the labels `headerFooter`, `editHeader`, `editFooter`, `differentFirstPage`, `removeHeader`, `removeFooter`, `pageNumberField`, `pageCountField`, `headerFooterClose`.
 A custom toolbar item's `onClick(editor)` still receives the editor of the text; call `editor.getActiveEditor()` inside it to work on the box that is open.
-Not in a header or footer: lists, tables, headings, tab stops and indents, images. Not printed yet (planned for 0.32.0). There is no keyboard shortcut that opens a header; the menu entry and `editHeaderFooter()` do it, and so does a double click.
+Not in a header or footer: lists, tables, headings, tab stops and indents, images. They are printed (since 0.32.0). There is no keyboard shortcut that opens a header; the menu entry and `editHeaderFooter()` do it, and so does a double click.
 
 ### When the data is wrong
 
@@ -749,6 +749,8 @@ const [editable, setEditable] = useState(true)
 ```
 
 With `createDocumentEditor` call `ed.setEditable(false)` / `ed.setEditable(true)`; `DocsDesigner`'s ref has `setEditable` too.
+
+**Printing a header and a footer** (since 0.32.0). Every sheet gets its own header and footer, where the screen draws them (the first page's own header and footer with `differentFirstPage`), with the right page number and page count in the fields. Nothing is switched on or off: a document that has one prints them. The dashed lines, the "Header" and "Footer" tabs and the dimmed text of the open editing mode are never printed, and what is typed in an open header is printed as it is. While a footer has content the old page number (`showPageNumbers`) is not printed next to it; with a header only, the old number is printed as before. A document without a header and a footer prints exactly as it did in 0.31.0. Chrome, Edge and Firefox print their own header and footer (the option "Headers and footers" of the print dialog) into the margin of the sheet; that margin is only 5 mm while a header or footer is printed, too small for them, but this has not been checked by hand in those browsers yet, so leave the option off. Safari 27.0.1: its own "Print headers and footers" option is harmless (the text falls outside the paper); the printed page was 6.7 % too large when nothing on it was as wide as the text area, and 0.32.0 makes the text area print at its real size.
 
 **Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the editor's pages come out, on a sheet of the document's paper size. Your header, side panels, buttons, the toolbar and
 the ruler are left out, even though they are on the same web page. Behind the scenes the library hides everything that is not the editor (or a box that contains it) and removes

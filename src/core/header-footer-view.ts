@@ -98,7 +98,18 @@ export interface HeaderFooterView {
    * (they are open together): the editors stand there, so those copies are not drawn.
    */
   render(layout: PageLayout, headerFooter: HeaderFooterJson | undefined, metrics: PageMetricsPx, pageCount: number, reserve: HeaderFooterReserve | null, skip?: { page: number } | null): void
+  /**
+   * The header and the footer of one page (0-based `page`) for printing: elements without a place of their own on the sheet, and the distance of their top edge
+   * from the top edge of the sheet (px). Made from the stored content, so a header or footer that is open for editing is printed as it is now.
+   */
+  printBoxes(layout: PageLayout, headerFooter: HeaderFooterJson | undefined, metrics: PageMetricsPx, pageCount: number, reserve: HeaderFooterReserve | null, page: number): HeaderFooterPrintBoxes
   destroy(): void
+}
+
+/** The header and the footer of a page for printing (see `HeaderFooterView.printBoxes`); `topPx` is measured from the top edge of the sheet. */
+export interface HeaderFooterPrintBoxes {
+  header?: { el: HTMLElement; topPx: number }
+  footer?: { el: HTMLElement; topPx: number }
 }
 
 /**
@@ -196,6 +207,28 @@ export function createHeaderFooterView(options: { doc: Document; layer: HTMLElem
         place('header', headerFooterSetForPage(header, page, layout), reserve.headerMm, top + mmToPx(reserve.headerDistanceMm))
         place('footer', headerFooterSetForPage(footer, page, layout), reserve.footerMm, top + metrics.pageHeight - mmToPx(reserve.footerDistanceMm) - mmToPx(reserve.footerMm))
       }
+    },
+    printBoxes(layout, headerFooter, metrics, pageCount, reserve, page) {
+      const result: HeaderFooterPrintBoxes = {}
+      if (!reserve || !headerFooter) return result
+      const fields = { page: page + 1, pages: pageCount }
+      const make = (kind: 'header' | 'footer', set: JsonNode | undefined, heightMmValue: number, topPx: number): { el: HTMLElement; topPx: number } | undefined => {
+        if (heightMmValue <= 0 || isHeaderFooterSetEmpty(set)) return undefined
+        const el = doc.createElement('div')
+        el.className = `ddt-hf-box ddt-${kind} ddt-hf-printed`
+        el.setAttribute('data-ddt-hf-print', kind)
+        el.style.cssText = `position:absolute;left:0;width:100%;height:${mmToPx(heightMmValue)}px;box-sizing:border-box;margin-right:0;margin-bottom:0`
+        for (const p of renderHeaderFooterSet(doc, set, fields)) el.appendChild(p)
+        return { el, topPx }
+      }
+      result.header = make('header', headerFooterSetForPage(headerFooter.header, page, layout), reserve.headerMm, mmToPx(reserve.headerDistanceMm))
+      result.footer = make(
+        'footer',
+        headerFooterSetForPage(headerFooter.footer, page, layout),
+        reserve.footerMm,
+        metrics.pageHeight - mmToPx(reserve.footerDistanceMm) - mmToPx(reserve.footerMm),
+      )
+      return result
     },
     destroy() {
       observer?.disconnect()

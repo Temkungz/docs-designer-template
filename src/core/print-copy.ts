@@ -21,6 +21,18 @@ export interface PrintCopyMetrics {
   contentHeight: number
 }
 
+/**
+ * A header or footer is printed (0.32.0): the copy is made for every document, because the sheets are made in it. The margin of the page is not in `@page`
+ * any more (that is small, so the header and the footer stand inside the page area), and each sheet opens with a gap as high as the top margin, which holds
+ * the header and the footer of that sheet.
+ */
+export interface PrintSheet {
+  /** Makes the first sheet: `pm` is the editable area of the copy. */
+  first(pm: HTMLElement): void
+  /** Makes `el`, the box that opens sheet `page` (2 and up, 1-based), the gap of the top margin and the carrier of the header and footer of that sheet. */
+  open(el: HTMLElement, page: number): void
+}
+
 export interface PrintCopyOptions {
   /** The paper (it holds the editor): the copy is put in it, next to the editor. */
   paper: HTMLElement
@@ -31,6 +43,8 @@ export interface PrintCopyOptions {
   metrics: PrintCopyMetrics
   /** Browsers without page margin boxes draw the number of a page into the document: puts it on the box that opens page `page` (1-based). */
   putNumber?: (el: HTMLElement, page: number) => void
+  /** The sheets of a document with a header or footer: the copy is then made for every document. */
+  sheet?: PrintSheet
 }
 
 /** What the screen draws for the page-break spacers, kept as plain inline styles on the copy (the print rules do not know the copy). */
@@ -45,12 +59,12 @@ export function removePrintCopy(paper: HTMLElement): void {
  * Makes the print copy. Returns false (and makes nothing) when there is no table with a cut row, or when the page is already in print media:
  * the layout of the screen is gone then (the spacers are collapsed), so the printer lays the real document out as before.
  */
-export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber }: PrintCopyOptions): boolean {
+export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet }: PrintCopyOptions): boolean {
   removePrintCopy(paper)
   const win = pm.ownerDocument.defaultView
   if (!win || win.matchMedia?.('print').matches) return false
   const tables = Array.from(pm.querySelectorAll<HTMLElement>(':scope > table[data-ddt-split]'))
-  if (!tables.length) return false
+  if (!tables.length && !sheet) return false
 
   const pmRect = pm.getBoundingClientRect()
   const style = win.getComputedStyle(pm)
@@ -113,19 +127,25 @@ export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber }: Print
     const boxes: HTMLElement[] = []
     const doc = pm.ownerDocument
     windows.forEach(([from, to, page], i) => {
-      if (i > 0 && putNumber) {
-        // the box that opens the sheet and carries its number (the table cannot, it is cut in windows)
+      if (i > 0 && (putNumber || sheet)) {
+        // the box that opens the sheet and carries its number, its header and its footer (the table cannot, it is cut in windows)
         const opener = doc.createElement('div')
         opener.className = 'ddt-pagebreak'
         opener.setAttribute('contenteditable', 'false')
-        opener.setAttribute('data-ddt-pnb', '')
-        putNumber(opener, page + 1)
+        if (putNumber) {
+          opener.setAttribute('data-ddt-pnb', '')
+          putNumber(opener, page + 1)
+        }
+        sheet?.open(opener, page + 1)
         boxes.push(opener)
       }
       const frame = doc.createElement('div')
       frame.setAttribute('contenteditable', 'false')
-      // a window as high as its part of the table; the next one starts a new sheet (the opener above does it where there is one)
-      frame.style.cssText = `display:block;position:relative;overflow:hidden;width:${width}px;height:${to - from}px;margin-left:${left}px;${i > 0 && !putNumber ? 'break-before:page;' : ''}`
+      // a window as high as its part of the table; the next one starts a new sheet (the opener above does it where there is one).
+      // WebKit still cuts what lies behind a window into pages: a line in the hidden part that falls on a page end is pushed down, and all that the
+      // window shows moves with it (seen in Safari Technology Preview; `overflow:hidden` does not stop it, size containment makes the box one piece).
+      // Not the first window: it starts inside a sheet, and a box in one piece that misses the end of the sheet by a hair would jump to the next one.
+      frame.style.cssText = `display:block;position:relative;overflow:hidden;width:${width}px;height:${to - from}px;margin-left:${left}px;${i > 0 ? 'contain:size;' : ''}${i > 0 && !putNumber && !sheet ? 'break-before:page;' : ''}`
       const inner = doc.createElement('div')
       // The table's left and right lines are as far out as the box is wide, and a browser that clips at the edge of the printable area (Safari) or thins a line that stands on it (Chrome)
       // draws them thin. A transform moves them half a pixel in on both sides and leaves the layout alone, so the lines break exactly as on the screen (a narrower table would wrap differently).
@@ -143,6 +163,18 @@ export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber }: Print
     table.replaceWith(...boxes)
   })
 
+  if (sheet) {
+    sheet.first(copy)
+    // The break that opens each of the other sheets: at the top level, or (a row that is cut between pages is in windows already) in a cell. The windows have their own.
+    const opening = new Map<number, { el: HTMLElement; inCell: boolean }>()
+    for (const el of copy.querySelectorAll<HTMLElement>('.ddt-pagebreak[data-ddt-page]')) {
+      const page = Number(el.getAttribute('data-ddt-page')) + 1
+      const inCell = !!el.closest('td,th')
+      const had = opening.get(page)
+      if (!had || (had.inCell && !inCell)) opening.set(page, { el, inCell })
+    }
+    for (const [page, { el }] of opening) sheet.open(el, page)
+  }
   paper.append(holder)
   return true
 }

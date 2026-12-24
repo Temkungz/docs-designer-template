@@ -23,6 +23,17 @@ export const PAGE_NUMBER_LINE_PX = 16
  * the text area; the lines still break where the editor breaks them, because every page ends at a break of its own.
  */
 export const PRINT_NUMBER_BOTTOM_MARGIN_MM = 5
+/**
+ * The top and bottom margins of `@page` while a header or footer is printed (0.32.0), in mm: small, so that both stand inside the page area (a browser clips
+ * what is drawn in the margin of `@page`, and prints its own header and footer in a large one). Safari draws its own header and footer into these
+ * margins, outside the paper, so they neither overlap ours nor take room (measured in Safari 27.0.1). The margin of the layout is made by the editor (print-copy.ts).
+ */
+export const PRINT_SHEET_MARGIN_MM = 5
+/** The margins of `@page` while a header or footer is printed (see `printPageRules`): both in mm. */
+export interface PrintSheetMargins {
+  topMm: number
+  bottomMm: number
+}
 
 const MM_PER_UNIT: Record<string, number> = { mm: 1, cm: 10, in: 25.4, pt: 25.4 / 72, pc: 25.4 / 6, px: 25.4 / 96 }
 /** The value of `--ddt-page-number-bottom` in mm: a plain length (a number with mm, cm, in, pt, px or pc; 0 needs no unit), else `undefined`. */
@@ -212,23 +223,38 @@ export function ensureBaseStyles(doc: Document): void {
  * which then is at least this high, or the box would be too small for its padding and the number would be pushed to the edge of the sheet; the text stops
  * above it anyway, so no line moves. A margin that is larger is kept as it is.
  */
-export function printPageRules(layout: PageLayout, pageNumbers: boolean, id: string, ownTotal?: number, numberInDocument = false, numberBottomMm: number = PAGE_NUMBER_BOTTOM_MM, reserveBottomMm = 0): { fallback: string; named: string } {
+export function printPageRules(
+  layout: PageLayout,
+  pageNumbers: boolean,
+  id: string,
+  ownTotal?: number,
+  numberInDocument = false,
+  numberBottomMm: number = PAGE_NUMBER_BOTTOM_MM,
+  reserveBottomMm = 0,
+  sheet?: PrintSheetMargins,
+): { fallback: string; named: string } {
   const m = layout.marginsMm
   const { width, height } = pageSizeMm(layout)
   // The number is a box in the document (`numberInDocument`: no page margin boxes): the bottom margin leaves room for it, see PRINT_NUMBER_BOTTOM_MARGIN_MM.
   const bottom = !pageNumbers ? m.bottom : numberInDocument ? Math.min(m.bottom, PRINT_NUMBER_BOTTOM_MARGIN_MM, numberBottomMm) : Math.max(m.bottom, reserveBottomMm)
+  // With a header or footer to print (`sheet`) the top and bottom margins of `@page` are small, so the header and the footer stand inside the page area
+  // (a browser clips what is drawn in the margin of `@page`); the editor gives the text its real top margin itself (print-copy.ts).
   // Both lengths written out: it covers every size and landscape with one form, and custom sizes have no name.
-  const sheet = `size:${width}mm ${height}mm;margin:${m.top}mm ${m.right}mm ${bottom}mm ${m.left}mm;`
+  const pageBox = `size:${width}mm ${height}mm;margin:${sheet ? sheet.topMm : m.top}mm ${m.right}mm ${sheet ? sheet.bottomMm : bottom}mm ${m.left}mm;`
+  // The text area at least as wide as the page area. Safari 27.0.1 lays a page out 1.25 times narrower than it is and prints the result 6.7 % too large,
+  // unless something is as wide as the page area: then it shrinks the page back to the real size (WebCore PrintContext::computeAutomaticScaleFactor).
+  const printWidth = `[data-ddt-id="${id}"][data-ddt-print-only] .ddt-paper{min-width:${Math.max(1, Math.round((width - m.left - m.right) * 1000) / 1000)}mm!important}`
   // Page numbers are printed by the browser into the bottom right corner of the margin ("n / N"), as high above the bottom edge of the
   // sheet as on screen (the margin box spans the whole bottom margin: bottom-aligned, padded by the same distance); a browser without
   // support for page margin boxes ignores the rule, and the editor draws the number into the document instead (markPrintNumbers).
   const box = (content: string): string => `@bottom-right{content:${content};font:10pt/${PAGE_NUMBER_LINE_PX}px system-ui,sans-serif;color:#333;vertical-align:bottom;padding-bottom:${numberBottomMm}mm}`
-  const numbers = pageNumbers ? box('counter(page) " / " counter(pages)') : ''
-  const own = pageNumbers && ownTotal !== undefined ? `counter-increment:${id}-page;${box(`counter(${id}-page) " / ${ownTotal}"`)}` : numbers
+  // While a header or footer is printed (`sheet`) the margin of `@page` is too small for a margin box: the number is drawn into the document (the editor does it), also in Chrome.
+  const numbers = pageNumbers && !sheet ? box('counter(page) " / " counter(pages)') : ''
+  const own = pageNumbers && !sheet && ownTotal !== undefined ? `counter-increment:${id}-page;${box(`counter(${id}-page) " / ${ownTotal}"`)}` : numbers
   return {
-    fallback: `@media print{@page{${sheet}${numbers}}}`,
+    fallback: `@media print{@page{${pageBox}${numbers}}}`,
     // A named page also gets what the unnamed rules say, so an editor without numbers has to take them out again.
     // Only with `printOnly`: a host that prints its whole web page keeps one flow, without a forced sheet before the editor.
-    named: `@media print{@page ${id}{${sheet}${own || '@bottom-right{content:none}'}}[data-ddt-id="${id}"][data-ddt-print-only]{page:${id};break-before:page}}`,
+    named: `@media print{@page ${id}{${pageBox}${own || '@bottom-right{content:none}'}}[data-ddt-id="${id}"][data-ddt-print-only]{page:${id};break-before:page}${printWidth}}`,
   }
 }

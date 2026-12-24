@@ -65,6 +65,7 @@ const copyInfo = () =>
     return {
       frames: frames.length,
       heights: frames.map((f) => parseFloat(f.style.height)),
+      contain: frames.map((f) => f.style.contain),
       splitTables: copy.querySelectorAll('table[data-ddt-split]').length,
       topTables: copy.querySelectorAll(':scope > .ProseMirror > table').length,
       editable: copy.querySelectorAll('[contenteditable="true"]').length,
@@ -84,6 +85,8 @@ await check(
     assert.ok(copy, 'beforeprint makes the copy')
     assert.equal(copy.frames, before.pages, 'one box for each page the table stands on (it runs over all of them)')
     assert.equal(copy.splitTables, 0, 'no table of the copy is a split table: the browser has nothing to cut')
+    // every box after the first is one piece for the pagination of WebKit (the first is not: it may have to give way at the end of its sheet)
+    assert.deepEqual(copy.contain, ['', ...Array(copy.frames - 1).fill('size')])
     assert.equal(copy.topTables, 0, 'the table of the copy is only in boxes')
     assert.equal(copy.editable, 0, 'nothing in the copy is editable')
     assert.equal(copy.realTable, 1, 'the real table stays')
