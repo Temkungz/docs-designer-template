@@ -49,6 +49,7 @@ export const toolbarCss = `
 .ddt-tb-size::placeholder { color: #7a8394; }
 @media (pointer: coarse) { .ddt-tb-size { height: 42px; font-size: 16px; } }
 .ddt-tb-btn:disabled { opacity: 0.4; cursor: default; }
+.ddt-toolbar [hidden] { display: none !important; }
 .ddt-tb-btn .ddt-icon { flex: none; pointer-events: none; }
 @media (pointer: coarse) { .ddt-tb-btn { min-width: 44px; height: 44px; } }
 .ddt-tb-sep { width: 1px; height: 24px; margin: 0 6px; background: var(--ddt-tb-border, #d5d8de); }

@@ -112,7 +112,7 @@ describe('DocsDesigner', () => {
 
   it('setShowPageNumbers on the ref turns the numbers on and off without rebuilding, and a toolbar rebuild keeps the choice', async () => {
     const ref = createRef<DocsDesignerHandle>()
-    await render(createElement(DocsDesigner, { ref, toolbar: true }))
+    await render(createElement(DocsDesigner, { ref, toolbar: { items: ['pageNumbers'] } }))
     expect(container.querySelectorAll('.ddt-pagenum').length).toBe(0)
     const editor = ref.current?.editor
     await act(async () => ref.current?.setShowPageNumbers(true))
@@ -121,7 +121,7 @@ describe('DocsDesigner', () => {
     expect(container.querySelector('button[aria-label="Page numbers"]')?.getAttribute('aria-pressed')).toBe('true')
     expect(ref.current?.editor).toBe(editor)
     // printOnly rebuilds the editor: the page numbers chosen at run time survive it.
-    await render(createElement(DocsDesigner, { ref, toolbar: true, printOnly: false }))
+    await render(createElement(DocsDesigner, { ref, toolbar: { items: ['pageNumbers'] }, printOnly: false }))
     expect(ref.current?.editor).not.toBe(editor)
     expect(ref.current?.getShowPageNumbers()).toBe(true)
     expect(container.querySelectorAll('.ddt-pagenum').length).toBeGreaterThan(0)

@@ -50,6 +50,18 @@ boxes are drawn per page into `.ddt-hf-layer` (above the white sheets, below the
 (`hasFooterContent()`), and the side ruler shades down to where the text starts (`getHeaderFooterReserveMm()`, `Ruler.setBodyReserve`). `headerFooter: false` switches the feature off and the key passes through
 (`documentExtras(input, { headerFooter: false })`).
 
+Editing a header or footer on the page (since 0.30.0): `src/core/header-footer-edit.ts` (`createHeaderFooterEditor`). A double click (or a double tap, or `editHeaderFooter()`) opens a **second, small Tiptap editor**
+(`createHeaderFooterExtensions` in `src/core/extensions/index.ts`: the text extension set without tables, lists, headings, quote, tab stops and indents, plus the inline atoms `PageNumberField` / `PageCountField` of
+`src/core/extensions/headerFooterFields.ts`) inside `.ddt-hf-live` in the header and footer layer, in the box of the page that was opened; the read only copy of that one box is skipped by `header-footer-view.ts` (`render(..., skip)`).
+The body gets the class `ddt-hf-editing` (dimmed with `--ddt-hf-body-dim`) and `inert`. Every keystroke of the small editor is written into the editor's `headerFooter` state (`replaceHeaderFooterSet` removes an emptied set), the
+other pages redraw their copies and the pages are laid out again (`refreshHeaderFooter`), so `onHeaderFooterChange` and `onChange` hear it live. When the box closes, one **quiet `HeaderFooterStep`**
+(`src/core/header-footer-step.ts`, a ProseMirror step that changes no node, like `LayoutStep`) is put into the body's history, carrying the header and footer before and after, so Ctrl/Cmd+Z in the text undoes the whole
+edit (the inverse step is not quiet, so `onChange` hears the undo). `setHeaderFooter(value, { undoable: true })` pushes the same step. `getActiveEditor()` returns the small editor while a box is open and the text editor
+otherwise, `onActiveEditorChange` tells when that changes; the toolbar reads the editor only through it (so its buttons act on the box), listens to both editors, disables the items that only the text has
+(`BODY_ONLY` in `create-toolbar.ts`) and shows the buttons of the box (`hidden` attribute); the indent ruler hides its markers and the side ruler stands on the page of the box. The slot being edited is `first` for page 1
+when `layout.differentFirstPage` is on, else `default` (`headerFooterSlotForPage`); switching the layout option while a box is open moves the box to the other set. Tiptap's `commands.focus()` is delayed by an animation frame
+and would lose the first keystroke, so the controller focuses with `view.focus()`.
+
 A value gets into the editor in one place, `loadDocument` (`src/core/content-io.ts`), at creation and in `setValue`:
 `unreadableIssue` (is there a document at all?), then `normalizeDocument` with a collector for what it had to change, then `toEditorContent` with the types of the editor schema, then a check against that schema.
 A top-level block the schema does not allow where it is becomes an opaque node, so the editor document stays valid and the block is saved unchanged.

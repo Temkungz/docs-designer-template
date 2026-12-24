@@ -11,6 +11,41 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.30.0 - 2026-12-23
+
+The header and the footer can be edited on the page, like in Word: double click in the header or footer area of a page (or use the toolbar menu "Header & footer"), type, and leave with Esc. They are still **not printed** (that is the next version).
+
+### Added
+
+- Editing on the page: a double click (a double tap on a touch screen) in the header or footer area of any page opens it in a small editor of its own, standing in the box of that page. The text of the pages is dimmed (`--ddt-hf-body-dim`, default 0.4) and cannot be reached, a dashed line marks the edge of the area and a tab names it. What is typed shows on every page at once; the footer grows upwards and a taller header pushes the text down. Esc, the close button, or a double click in the text leaves it. Nothing opens while the editor is read only (`editable: false` or the view mode) or the feature is off. A header or footer left empty is removed.
+- A header or footer can be added to a document that has none: double click in the empty area, or the toolbar menu.
+- Toolbar items (all in the default toolbar, each can be left out or replaced): `headerFooter` (the menu: Edit header, Edit footer, Different first page, Remove header, Remove footer), and, shown only while a header or footer is open, `differentFirstPage`, `pageNumberField`, `pageCountField` and `headerFooterClose`. The formatting buttons (bold, italic, underline, strike, colour, font, size, alignment, clear formatting, undo, redo) act on the box that is open and show its state; headings, lists, quote, line, indent and table are switched off while one is open.
+- API: `editHeaderFooter(kind, { page })`, `closeHeaderFooter()`, `getHeaderFooterEditing()` (`{ kind, slot, page }` or `null`), `insertHeaderFooterField('pageNumber' | 'pageCount')`, `isHeaderFooterEnabled()`, `getActiveEditor()` (the small editor while a box is open, else the text) and `onActiveEditorChange(listener)`; the same methods on the element, the React `ref` and the Vue `ref` (`editHeaderFooter`, `closeHeaderFooter`, `getHeaderFooterEditing`). New types `HeaderFooterEditing`, `SetHeaderFooterOptions`, `HeaderFooterLabels`.
+- `setHeaderFooter(value, { undoable: true })` makes the change one undo step.
+- Options (`headerFooterOptions`): `doubleClickToEdit` (default `true`) and `labels` (`header`, `footer`, `firstPageHeader`, `firstPageFooter`, `editorLabel`). Toolbar labels `headerFooter`, `editHeader`, `editFooter`, `differentFirstPage`, `removeHeader`, `removeFooter`, `pageNumberField`, `pageCountField`, `headerFooterClose`.
+- CSS variables `--ddt-hf-body-dim`, `--ddt-hf-rule`, `--ddt-hf-tag-bg`, `--ddt-hf-tag-color`, `--ddt-hf-field-bg`.
+- Undo: everything typed in a header or footer is one step of the history of the text (Ctrl/Cmd+Z after leaving it takes it all back, Ctrl/Cmd+Y brings it back); inside the open box the box's own undo works.
+- The indent ruler hides its markers while a header or footer is open (the margin handles still work); the side ruler stands on the page of the box that is open.
+- New files: `src/core/header-footer-edit.ts`, `src/core/header-footer-step.ts`, `src/core/extensions/headerFooterFields.ts`, `tests/unit/header-footer-edit.test.ts`, `tests/browser/qa/header-footer-edit.spec.mjs`, `tests/browser/header-footer-toolbar.spec.mjs`.
+
+### Changed
+
+- `setHeaderFooter` is now an edit like any other: it calls `onChange` (the `change` event) as well as `onHeaderFooterChange`. In 0.29.0 it called only `onHeaderFooterChange`. The typing in a header or footer calls both too.
+- `editor.focus()` focuses the box while one is open.
+- The toolbar reads the editor through `getActiveEditor()`. A custom toolbar item's `onClick(editor)` still receives the editor of the text; call `editor.getActiveEditor()` in it to work on the open box.
+- **Default toolbar:** the separate page number button (item `pageNumbers`) is no longer in the default bar. The switch is now the entry "Page numbers" of the "Header & footer" menu: without a footer it switches the page numbers of the old kind on and off exactly as the button did (`showPageNumbers`, `setShowPageNumbers()`, the `show-page-numbers` attribute, printing and saved documents are unchanged). While the document has a footer with content, or a footer is being written, the entry reads "Page number in footer" (new label `pageNumberInFooter`) and puts the `pageNumber` field into the footer, once: a footer that already has the field is not given a second. The number of the old kind is still not drawn next to a footer. A developer who wants the separate button back lists `'pageNumbers'` in `toolbar.items` (React `toolbar={{ items }}`, element `toolbarOptions`); with `headerFooter: false` (no menu) the default bar keeps the separate button.
+
+### Known limits (documented, not changed)
+
+- Not printed yet (next version).
+- No lists, tables, headings, tab stops, indents or images in a header or footer; the indent markers of the ruler rest while one is open.
+- The `even` set is stored but not shown or edited; there is no keyboard shortcut that opens a header (the menu, `editHeaderFooter()` and the double click do), and no screen to set the distance of the header or footer from the edge (the layout fields `headerDistanceMm` and `footerDistanceMm` exist).
+
+### Changed (tests and docs)
+
+- Tests: 14 new unit tests (header-footer-edit.test.ts) and two browser specs: `header-footer-edit.spec.mjs` (14 checks: double click, typing, Esc and undo, double click in the text, footer and fields, different first page, moving the box, growing header, nothing opens when read only / off, close on `setEditable(false)` / `setValue` / `destroy`, `setHeaderFooter` and undo, tab and aria label, double tap, keyboard) and `header-footer-toolbar.spec.mjs` (10 checks in the Web Component with the real toolbar and rulers). Two unit tests of 0.29.0 changed for the new `onChange` behaviour.
+- Docs: FEATURES (the row), USAGE (section "Editing them", methods, props, toolbar items), ARCHITECTURE (editing a header or footer), README (Known limits), demo text.
+
 ## 0.29.0 - 2026-12-23
 
 A document can have a header and a footer: text at the top and at the foot of every page, shown on screen, with the text of the page kept clear of them like in Word. Read only in this version: there is no toolbar to edit them yet, and they are **not printed yet** (the printed page leaves their place empty; printing comes in a later version).

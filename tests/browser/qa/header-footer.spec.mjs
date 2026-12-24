@@ -109,7 +109,8 @@ await check('a tall header pushes the text down, a tall footer pulls its end up,
   const none = await measure(doc(null))
   const m = await measure(doc(tall))
   assert.ok(m.pages >= none.pages, 'a header and a footer never make the document shorter')
-  assert.ok(m.pages > none.pages, `the text needs another page (${none.pages} -> ${m.pages})`)
+  // Whether a page more is needed depends on how much room the last page had, and that depends on the engine's fonts (Firefox wraps the same text in more lines);
+  // what must hold everywhere is checked for every page below.
   for (let p = 1; p <= m.pages; p++) {
     const h = header(m, p)
     const f = footer(m, p)

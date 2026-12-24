@@ -13,6 +13,7 @@ import { TabStop, ParagraphIndent, type TabKeyMode } from './tabStops.js'
 import { ParaId } from './paraId.js'
 import { UnknownBlock, UnknownInline, UnknownMark } from './unknown.js'
 import { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
+import { HeaderFooterFieldNumbers, PageCountField, PageNumberField } from './headerFooterFields.js'
 import type { ThaiInputMode } from '../../spec/index.js'
 
 export { ParagraphAlignment, TEXT_ALIGNMENTS, normalizeTextAlign, textAlignStyle, type TextAlignment } from './paragraphAlignment.js'
@@ -23,6 +24,7 @@ export { ParaId, assignParaIds, planParaIds, deriveParaId, type ParaIdBlock } fr
 export { UnknownBlock, UnknownInline, UnknownMark } from './unknown.js'
 export { RepeatHeaderTable, hasHeaderRow, repeatHeaderState } from './repeatHeaderTable.js'
 export { ThaiInputCheck, type ThaiInputCheckOptions } from './thaiInputCheck.js'
+export { PageNumberField, PageCountField, HeaderFooterFieldNumbers, HEADER_FOOTER_FIELD_NAMES, type HeaderFooterFieldName } from './headerFooterFields.js'
 
 export interface CreateExtensionsOptions {
   /** Appended after the built-in extensions (later extensions can override earlier ones). */
@@ -72,6 +74,29 @@ export function createExtensions(options: CreateExtensionsOptions = {}): AnyExte
     ...(options.keepUnknownMarks === false ? [] : [UnknownMark]),
     ...thaiInputCheckExtension(options.thaiInputCheck),
     ...(options.extra ?? []),
+  ]
+}
+
+/**
+ * The extensions of the small editor of a header or a footer (since 0.30.0): the same text, marks and alignment as the body, without lists, quotes,
+ * headings, rules, tables, indents and tab stops (a header draws text, line breaks and the two fields), and with the fields. Content of another kind
+ * that a stored header holds stays in it as an opaque block, so it is saved again as it came.
+ */
+export function createHeaderFooterExtensions(options: Pick<CreateExtensionsOptions, 'thaiInputCheck' | 'keepUnknownMarks'> = {}): AnyExtension[] {
+  return [
+    createDocumentStarterKit({ codeBlock: false, bulletList: false, orderedList: false, listItem: false, blockquote: false, heading: false, horizontalRule: false }),
+    Underline,
+    TextStyle,
+    ParagraphAlignment,
+    FontSize,
+    TextStyleExtras,
+    UnknownBlock,
+    UnknownInline,
+    ...(options.keepUnknownMarks === false ? [] : [UnknownMark]),
+    PageNumberField,
+    PageCountField,
+    HeaderFooterFieldNumbers,
+    ...thaiInputCheckExtension(options.thaiInputCheck),
   ]
 }
 

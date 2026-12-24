@@ -1,5 +1,5 @@
 import type { AnyExtension } from '@tiptap/core'
-import { createDocumentEditor, warnInvalidData, type DocumentEditor, type SetLayoutOptions, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
+import { createDocumentEditor, warnInvalidData, type DocumentEditor, type HeaderFooterEditing, type SetHeaderFooterOptions, type SetLayoutOptions, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
 import { invalidDataIssue, invalidDataReport } from '../spec/invalid-data.js'
 import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, type HeaderFooterJson, type HeaderFooterOptions, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
 import { deepEqual } from './deep-equal.js'
@@ -543,14 +543,29 @@ export class DocsDesignerTemplateElement extends BaseElement {
     return this._showPageNumbers
   }
 
+  /** Opens the header or the footer for typing on a page (`page` counts from 1; default: the page of the caret). Nothing happens while the feature is off or the editor is read-only. */
+  editHeaderFooter(kind: 'header' | 'footer', options?: { page?: number }): void {
+    this._editor?.editHeaderFooter(kind, options)
+  }
+
+  /** Leaves the header or footer that is open (the Esc key does the same). */
+  closeHeaderFooter(): void {
+    this._editor?.closeHeaderFooter()
+  }
+
+  /** Which header or footer is open (`page` counts from 0), or `null`. */
+  getHeaderFooterEditing(): HeaderFooterEditing | null {
+    return this._editor?.getHeaderFooterEditing() ?? null
+  }
+
   /** The header and footer of the document (a copy), or `null` when it has none or the feature is off. */
   getHeaderFooter(): HeaderFooterJson | null {
     return this._editor ? this._editor.getHeaderFooter() : ((this._pendingValue?.headerFooter as HeaderFooterJson | undefined) ?? null)
   }
 
-  /** Replaces the header and the footer (`null` removes them); the pages are laid out again. Fires `headerfooterchange`, not `change`. */
-  setHeaderFooter(headerFooter: HeaderFooterJson | null): void {
-    if (this._editor) this._editor.setHeaderFooter(headerFooter)
+  /** Replaces the header and the footer (`null` removes them); the pages are laid out again. Fires `headerfooterchange` and `change`; `{ undoable: true }` makes it one undo step. */
+  setHeaderFooter(headerFooter: HeaderFooterJson | null, options?: SetHeaderFooterOptions): void {
+    if (this._editor) this._editor.setHeaderFooter(headerFooter, options)
     else if (this._pendingValue) {
       const next = { ...this._pendingValue }
       if (headerFooter) next.headerFooter = headerFooter

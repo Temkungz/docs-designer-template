@@ -48,18 +48,46 @@ export const HEADER_FOOTER_GAP_MAX_MM = 20
 export const FOOTER_MIN_DISTANCE_DEFAULT_MM = 24
 export const FOOTER_MIN_DISTANCE_MAX_MM = 60
 
+/**
+ * The words the editor of a header and a footer shows (since 0.30.0): the tab at the edge of the area being edited and the accessible name of the
+ * box. English by default; `headerFooterOptions.labels` translates them. `{label}` and `{n}` in `editorLabel` are replaced.
+ */
+export interface HeaderFooterLabels {
+  header: string
+  footer: string
+  /** The tab of the header (footer) of page 1 while `differentFirstPage` is on. */
+  firstPageHeader: string
+  firstPageFooter: string
+  /** The accessible name of the box that is edited: `{label}` is one of the four words above, `{n}` the number of the page. */
+  editorLabel: string
+}
+
+export const DEFAULT_HEADER_FOOTER_LABELS: HeaderFooterLabels = {
+  header: 'Header',
+  footer: 'Footer',
+  firstPageHeader: 'First Page Header',
+  firstPageFooter: 'First Page Footer',
+  editorLabel: '{label}, page {n}',
+}
+
 /** The settings a developer can change (the option `headerFooterOptions`). */
 export interface HeaderFooterOptions {
   /** The least distance of the footer from the bottom edge of the sheet (mm, default 24, see `FOOTER_MIN_DISTANCE_DEFAULT_MM`). 0 lets the footer stand at `footerDistanceMm`. */
   footerMinDistanceMm?: number
   /** Clear space between a header or footer and the text (mm, default 3). */
   gapMm?: number
+  /** Whether a double click in the header or footer area of a page (or a double tap) opens it for editing. Default true. `false`: only `editHeaderFooter()` and the toolbar menu open it. */
+  doubleClickToEdit?: boolean
+  /** The words of the editor of a header and a footer (see `HeaderFooterLabels`). */
+  labels?: Partial<HeaderFooterLabels>
 }
 
 /** `HeaderFooterOptions` with every value filled in and kept in range. */
 export interface ResolvedHeaderFooterOptions {
   footerMinDistanceMm: number
   gapMm: number
+  doubleClickToEdit: boolean
+  labels: HeaderFooterLabels
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -67,13 +95,18 @@ const clamp = (value: number, min: number, max: number): number => Math.min(max,
 
 /** `options` with the defaults filled in; a value that cannot be used is reported and replaced by the default. */
 export function resolveHeaderFooterOptions(options: unknown, report?: ReportProblem, path = 'headerFooterOptions'): ResolvedHeaderFooterOptions {
-  const out: ResolvedHeaderFooterOptions = { footerMinDistanceMm: FOOTER_MIN_DISTANCE_DEFAULT_MM, gapMm: HEADER_FOOTER_GAP_DEFAULT_MM }
+  const out: ResolvedHeaderFooterOptions = {
+    footerMinDistanceMm: FOOTER_MIN_DISTANCE_DEFAULT_MM,
+    gapMm: HEADER_FOOTER_GAP_DEFAULT_MM,
+    doubleClickToEdit: true,
+    labels: { ...DEFAULT_HEADER_FOOTER_LABELS },
+  }
   if (options === undefined || options === null) return out
   if (!isPlainObject(options)) {
     tell(report, 'not-an-object', path)
     return out
   }
-  const take = (name: keyof ResolvedHeaderFooterOptions, max: number): void => {
+  const take = (name: 'footerMinDistanceMm' | 'gapMm', max: number): void => {
     const value = options[name]
     if (value === undefined) return
     if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -86,6 +119,21 @@ export function resolveHeaderFooterOptions(options: unknown, report?: ReportProb
   }
   take('footerMinDistanceMm', FOOTER_MIN_DISTANCE_MAX_MM)
   take('gapMm', HEADER_FOOTER_GAP_MAX_MM)
+  if (options.doubleClickToEdit !== undefined) {
+    if (typeof options.doubleClickToEdit === 'boolean') out.doubleClickToEdit = options.doubleClickToEdit
+    else tell(report, 'unknown-option-value', `${path}.doubleClickToEdit`, { allowed: 'true or false', used: 'true' })
+  }
+  if (options.labels !== undefined) {
+    if (!isPlainObject(options.labels)) tell(report, 'not-an-object', `${path}.labels`)
+    else {
+      for (const name of Object.keys(DEFAULT_HEADER_FOOTER_LABELS) as (keyof HeaderFooterLabels)[]) {
+        const value = options.labels[name]
+        if (value === undefined) continue
+        if (typeof value === 'string' && value.trim() !== '') out.labels[name] = value
+        else tell(report, 'unknown-option-value', `${path}.labels.${name}`, { allowed: 'a text', used: 'the default' })
+      }
+    }
+  }
   return out
 }
 
@@ -228,4 +276,24 @@ export function headerFooterReserveMm(layout: PageLayout, headerMm: number, foot
     headerDistanceMm: distance.header,
     footerDistanceMm: distance.footer,
   }
+}
+
+/**
+ * `value` with one set replaced (since 0.30.0): the header or footer `kind`, the slot `slot`. A set that draws nothing (an emptied header) is taken out,
+ * so that a header the person has cleared is no header at all and a document without any is saved without the key. Returns a new value and leaves `value`
+ * alone; the result is as clean as `normalizeHeaderFooter` makes it.
+ */
+export function replaceHeaderFooterSet(value: HeaderFooterJson | undefined, kind: HeaderFooterKind, slot: HeaderFooterSlot, set: JsonNode | undefined): HeaderFooterJson | undefined {
+  const next: HeaderFooterJson = cloneHeaderFooter(value) ?? {}
+  const sets: HeaderFooterSets = { ...(next[kind] ?? {}) }
+  if (set === undefined || isHeaderFooterSetEmpty(set)) delete sets[slot]
+  else sets[slot] = JSON.parse(JSON.stringify(set)) as JsonNode
+  if (Object.keys(sets).length > 0) next[kind] = sets
+  else delete next[kind]
+  return normalizeHeaderFooter(next)
+}
+
+/** The slot that a page (0-based) edits or shows: `first` for page 1 when the layout has a different first page, else `default`. */
+export function headerFooterSlotForPage(page: number, layout: Pick<PageLayout, 'differentFirstPage'>): HeaderFooterSlot {
+  return layout.differentFirstPage && page === 0 ? 'first' : 'default'
 }

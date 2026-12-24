@@ -1,6 +1,7 @@
 import { Editor, getSchema } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { TextSelection } from '@tiptap/pm/state'
 import {
   PAGE_GAP_PX,
   clampParagraphIndent,
@@ -30,6 +31,8 @@ import {
 import { invalidDataIssue, invalidDataReport, prefixIssue, tell } from '../spec/invalid-data.js'
 import { createExtensions } from './extensions/index.js'
 import { LayoutStep } from './layout-step.js'
+import { HeaderFooterStep } from './header-footer-step.js'
+import { createHeaderFooterEditor, type HeaderFooterEditor, type HeaderFooterEditing } from './header-footer-edit.js'
 import { TEXT_BLOCK_TYPES } from './extensions/blockAttrs.js'
 import { contentFromEditor, loadDocument, warnInvalidData } from './content-io.js'
 import { createHeaderFooterView } from './header-footer-view.js'
@@ -174,6 +177,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   // The room of the header and of the footer for the layout as it is now (null: nothing to draw). Measured in applyLayout() and in refreshHeaderFooter().
   let headerFooter: HeaderFooterJson | undefined
   let headerFooterReserve: HeaderFooterReserve | null = null
+  // The small editor of the header or footer that is open (0.30.0), and who wants to know when the editor in use changes.
+  let hfEditor: HeaderFooterEditor | null = null
+  let syncingHeaderFooter = false
+  const activeListeners = new Set<(editor: Editor, editing: HeaderFooterEditing | null) => void>()
   const headerFooterView = createHeaderFooterView({
     doc,
     layer: headerFooterLayer,
@@ -230,7 +237,17 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     applyPrintRules()
     renderCards()
     renderPageNumbers()
-    headerFooterView.render(layout, headerFooter, m, pageCount, headerFooterReserve)
+    const editing = hfEditor?.editing()
+    headerFooterView.render(layout, headerFooter, m, pageCount, headerFooterReserve, editing ? { kind: editing.kind, page: editing.page } : null)
+    // The box that is being edited follows the pages (their number, their size, the room of the header). Not again while it is being put in place.
+    if (hfEditor && !syncingHeaderFooter) {
+      syncingHeaderFooter = true
+      try {
+        hfEditor.sync()
+      } finally {
+        syncingHeaderFooter = false
+      }
+    }
   }
 
   /** The header or footer changed its size (a font arrived) or its content: the text is laid out again if the room they take is another. */
@@ -398,7 +415,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     },
     onUpdate: ({ transaction }) => {
       // A layout step changes no text (it is told by onLayoutChange, as setLayout always was), so it is not a change of the content.
-      if (!destroyed && !transaction.steps.every((step) => step instanceof LayoutStep)) options.onChange?.(getValue())
+      // The typing in a header that is put into the history when it is closed was told to the host while it was typed (HeaderFooterStep `quiet`).
+      if (!destroyed && !transaction.steps.every((step) => step instanceof LayoutStep || (step instanceof HeaderFooterStep && step.quiet))) options.onChange?.(getValue())
     },
     onTransaction: ({ transaction }) => {
       if (destroyed) return
@@ -406,6 +424,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       let next: PageLayout | null = null
       for (const step of transaction.steps) if (step instanceof LayoutStep && step.epoch === layoutEpoch) next = step.to
       if (next) changeLayout(next)
+      // The same for the header and the footer (undo, redo and `setHeaderFooter(…, { undoable: true })` bring them in as steps).
+      let nextHeaderFooter: { value: HeaderFooterJson | undefined } | null = null
+      for (const step of transaction.steps) if (step instanceof HeaderFooterStep && step.epoch === layoutEpoch) nextHeaderFooter = { value: step.to }
+      if (nextHeaderFooter) setHeaderFooterState(nextHeaderFooter.value)
     },
   })
 
@@ -418,6 +440,54 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     // Only there when the document has one, so a document without a header and footer is saved as it always was.
     ...(headerFooter ? { headerFooter: cloneHeaderFooter(headerFooter) } : {}),
   })
+
+  /** Makes this the header and footer of the document: the pages are laid out again and `onHeaderFooterChange` hears it. False when nothing changed. */
+  function setHeaderFooterState(next: HeaderFooterJson | undefined): boolean {
+    if (!headerFooterOn || JSON.stringify(next ?? null) === JSON.stringify(headerFooter ?? null)) return false
+    headerFooter = next
+    refreshHeaderFooter()
+    options.onHeaderFooterChange?.(cloneHeaderFooter(headerFooter) ?? null)
+    return true
+  }
+
+  const activeEditor = (): Editor => hfEditor?.tiptap() ?? tiptap
+  const activeChanged = (): void => {
+    const editing = hfEditor?.editing() ?? null
+    root.classList.toggle('ddt-hf-editing', editing !== null)
+    // The copy of the box that was open is drawn again, the one that opens is not.
+    headerFooterView.render(layout, headerFooter, metrics(), pageCount, headerFooterReserve, editing ? { kind: editing.kind, page: editing.page } : null)
+    for (const listener of [...activeListeners]) listener(activeEditor(), editing)
+  }
+  if (headerFooterOn) {
+    hfEditor = createHeaderFooterEditor({
+      doc,
+      root,
+      layer: headerFooterLayer,
+      body: host,
+      settings: headerFooterSettings,
+      extensionOptions: { thaiInputCheck: checked.thaiInputCheck, keepUnknownMarks: options.keepUnknownMarks !== false },
+      getLayout: () => layout,
+      getMetrics: metrics,
+      getPageCount: () => pageCount,
+      getSets: () => headerFooter,
+      canEdit: () => !destroyed && tiptap.isEditable,
+      apply: (next) => {
+        if (setHeaderFooterState(next)) options.onChange?.(getValue())
+      },
+      record: (from, to) => {
+        // One step for everything that was typed while the box was open; `quiet`: the host was told as it was typed.
+        tiptap.view.dispatch(closeHistory(tiptap.state.tr.step(new HeaderFooterStep(from, to, layoutEpoch, true))))
+      },
+      activeChanged,
+      // The focus is taken at once (Tiptap's `focus` waits for the next frame, and a key pressed in between would be lost).
+      focusBody: () => tiptap.view.focus(),
+      placeBodyCaret: (x, y) => {
+        const at = tiptap.view.posAtCoords({ left: x, top: y })
+        if (at) tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.near(tiptap.state.doc.resolve(at.pos))))
+        tiptap.view.focus()
+      },
+    })
+  }
 
   applyLayout()
   if (printOnly) {
@@ -443,6 +513,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
         reportInvalid(next.report)
         throw rejected()
       }
+      // A header or footer that is open belongs to the document that is going away.
+      hfEditor?.close({ record: false, focusBody: false })
       const previousLayout = layout
       layout = next.document.layout
       const previousHeaderFooter = headerFooter
@@ -476,17 +548,47 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       options.onHeaderFooterChange?.(cloneHeaderFooter(headerFooter) ?? null)
     },
     getHeaderFooter: () => cloneHeaderFooter(headerFooter) ?? null,
-    setHeaderFooter(value) {
+    setHeaderFooter(value, hfOptions) {
       // Switched off: the stored key is not this editor's to change.
       if (!headerFooterOn) return
       const issues: InvalidDataIssue[] = []
       const next = normalizeHeaderFooter(value, (_message, issue) => issues.push(issue))
       if (JSON.stringify(next ?? null) !== JSON.stringify(headerFooter ?? null)) {
-        headerFooter = next
-        refreshHeaderFooter()
-        options.onHeaderFooterChange?.(cloneHeaderFooter(headerFooter) ?? null)
+        // What the call says wins over what is being typed in an open header or footer.
+        hfEditor?.close({ record: false, focusBody: false })
+        if (hfOptions?.undoable && layoutHistory) {
+          // The step carries the header and footer; the transaction handler of the editor sets them (as undo and redo do) and `onChange` hears the step.
+          tiptap.view.dispatch(closeHistory(tiptap.state.tr.step(new HeaderFooterStep(headerFooter, next, layoutEpoch))))
+        } else if (setHeaderFooterState(next)) {
+          options.onChange?.(getValue())
+        }
       }
       if (issues.length > 0) reportInvalid(invalidDataReport('repaired', issues))
+    },
+    isHeaderFooterEnabled: () => headerFooterOn,
+    editHeaderFooter(kind, editOptions) {
+      if (!hfEditor || (kind !== 'header' && kind !== 'footer')) return false
+      const wanted = editOptions?.page
+      let page: number
+      if (typeof wanted === 'number' && Number.isFinite(wanted)) page = Math.floor(wanted) - 1
+      else {
+        // The page that holds the caret of the text (the first one when there is no way to tell).
+        const head = tiptap.state.selection.head
+        const coords = tiptap.view.coordsAtPos(Math.min(head, tiptap.state.doc.content.size))
+        const rect = headerFooterLayer.getBoundingClientRect()
+        const scale = headerFooterLayer.offsetWidth > 0 ? rect.width / headerFooterLayer.offsetWidth : 1
+        const pitch = metrics().pitch
+        page = scale > 0 && Number.isFinite(coords.top) ? Math.floor((coords.top - rect.top) / scale / pitch) : 0
+      }
+      return hfEditor.open(kind, Math.max(0, Math.min(page, pageCount - 1)))
+    },
+    closeHeaderFooter: () => hfEditor?.close(),
+    getHeaderFooterEditing: () => hfEditor?.editing() ?? null,
+    insertHeaderFooterField: (field) => hfEditor?.insertField(field) ?? false,
+    getActiveEditor: activeEditor,
+    onActiveEditorChange(listener) {
+      activeListeners.add(listener)
+      return () => void activeListeners.delete(listener)
     },
     hasFooterContent: () => footerShown(),
     getHeaderFooterReserveMm: () => ({ topMm: headerFooterReserve?.topMm ?? 0, bottomMm: headerFooterReserve?.bottomMm ?? 0 }),
@@ -560,10 +662,11 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       tiptap.commands.setParagraphIndent({ leftMm: next.leftMm, firstLineMm: next.firstLineMm })
     },
     setEditable(editable) {
+      if (!editable) hfEditor?.close({ record: true, focusBody: false })
       tiptap.setEditable(editable)
     },
     focus() {
-      tiptap.commands.focus()
+      activeEditor().commands.focus()
     },
     tiptap,
     destroy() {
@@ -571,6 +674,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       destroyed = true
       printWindow?.removeEventListener('beforeprint', beforePrint)
       printWindow?.removeEventListener('afterprint', afterPrint)
+      hfEditor?.destroy()
+      activeListeners.clear()
       tiptap.destroy()
       headerFooterView.destroy()
       peers.delete(applyPrintRules)

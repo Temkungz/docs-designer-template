@@ -16,7 +16,7 @@ export function emptyDocument(): DocumentJson {
 }
 
 /** What this editor has, the host's own extensions included. */
-function knownTypes(schema: Schema): KnownTypes {
+export function knownTypes(schema: Schema): KnownTypes {
   const nodes = Object.values(schema.nodes)
   const marks = Object.values(schema.marks)
   return {

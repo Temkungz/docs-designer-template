@@ -300,7 +300,7 @@ What the component takes care of for you:
 - **StrictMode** (React 18/19 mounts twice in development) does not create two editors: the editor is created in an effect and destroyed in the cleanup.
 - **A controlled value does not make the caret jump**: if you pass back the value that `onChange` just gave you, the component compares it with what the editor holds (deep equal) and skips `setValue` when they are the same.
 - `ref` exposes the same API as `DocumentEditor`: `getValue() setValue() getLayout() setLayout() getPageCount() getShowPageNumbers() setShowPageNumbers() getSpellcheck() setSpellcheck() getParagraphIndent() setParagraphIndent() setEditable() focus()` plus `tiptap` / `editor` (both `null` before mount).
-- `showPageNumbers` is the starting value; `ref.current.setShowPageNumbers(true)` and the toolbar's page numbers button change it while running. Changing the prop re-creates the editor from the current content.
+- `showPageNumbers` is the starting value; `ref.current.setShowPageNumbers(true)` and the "Page numbers" entry of the toolbar menu "Header & footer" change it while running. Changing the prop re-creates the editor from the current content.
 
 > Changing the page margins or line spacing fires `onLayoutChange`, not `onChange`. If you keep `value` in state, update the layout too, as in the example.
 > Or do not bind `value` at all (uncontrolled) and call `ref.current.getValue()` when the user presses save, which is the simplest option.
@@ -401,8 +401,7 @@ The simple rules for the backend:
 
 ### Header and footer
 
-Since 0.29.0 a document can have a header and a footer: text at the top and at the foot of every page, like Word. They are stored next to `layout` and `content`, and shown read only in this version
-(there is no toolbar for them yet, and they are not printed yet; both come next):
+Since 0.29.0 a document can have a header and a footer: text at the top and at the foot of every page, like Word. They are stored next to `layout` and `content`, and shown on every page. Since 0.30.0 they are edited on the page (see "Editing them" below); they are not printed yet (that comes next):
 
 ```json
 {
@@ -428,10 +427,23 @@ Since 0.29.0 a document can have a header and a footer: text at the top and at t
 - `layout.headerDistanceMm` (default 12.7) is the distance of the header from the top edge, `layout.footerDistanceMm` (default 12.7) the distance of the footer from the bottom edge, but the footer never stands closer than
   `headerFooterOptions.footerMinDistanceMm` (default **24 mm**, on screen and in print, in every browser: Safari keeps 14 to 23 mm at the foot of the sheet for its own footer and a footer there would be moved to the next sheet).
   Set `footerMinDistanceMm: 0` to let the footer stand at `footerDistanceMm`. `gapMm` (default 3) is the clear space to the text. If a header and a footer together would leave less than 20 mm for the text, they are drawn smaller (the content is kept).
-- Change them at run time with `setHeaderFooter(value)` (`null` removes them) and read them with `getHeaderFooter()`. Neither is an edit of the text: `onChange` is not called, `onHeaderFooterChange` (the `headerfooterchange` event) is. They are not part of the undo history yet.
-- While a footer has content the page number of the old kind (`show-page-numbers`, the toolbar button) is not drawn and its button is switched off: put the `pageNumber` field in the footer instead. When the footer is empty again the old number comes back.
+- Change them at run time with `setHeaderFooter(value, options?)` (`null` removes them) and read them with `getHeaderFooter()`. Since 0.30.0 `setHeaderFooter` is an edit like any other: `onChange` (the `change` event) and `onHeaderFooterChange` (the `headerfooterchange` event) are called, and `{ undoable: true }` makes it one step of the undo history (before 0.30.0 it did not call `onChange`).
+- While a footer has content the page number of the old kind (`show-page-numbers`) is not drawn: the menu entry then reads "Page number in footer" and puts the `pageNumber` field in the footer (not twice); the separate button, when a developer lists the item `pageNumbers`, is switched off. When the footer is empty again the old number comes back.
 - Look: the CSS variables `--ddt-hf-font-size` (10pt), `--ddt-hf-color`, `--ddt-hf-font-family`, `--ddt-hf-line-height` on the editor or an element around it. `header-footer="false"` (`headerFooter: false`) switches all of it off and the `headerFooter` key of the document passes through unchanged.
 - A node that a header or footer does not draw (an image from a later version, say) is kept as it came and reported once as `header-footer-unsupported`.
+
+**Editing them (since 0.30.0).** Like in Word: double click (or double tap on a touch screen) in the header or footer area of any page, or open the toolbar menu **Header & footer** and choose "Edit header" or "Edit footer". Nothing opens while the editor is read only (`editable: false` or the view mode) or the feature is off.
+While one is open:
+
+- the text of the pages is dimmed (`--ddt-hf-body-dim`, default 0.4) and cannot be reached; a dashed line marks the edge of the area and a tab names it ("Header", "Footer"; the words are `headerFooterOptions.labels`);
+- the box is a small editor of its own on the page you opened: what you type shows at once on every other page, the footer grows upwards and a taller header pushes the text down;
+- the toolbar works on it: bold, italic, underline, strike, colour, font, size, alignment, clear formatting; three new buttons put in the **page number**, the **number of pages** (both are fields that show the real number on each page) and switch **Different first page** (page 1 then has its own header and footer; the box moves to the right set); a **close** button leaves it. Headings, lists, quote, line, indent and table are switched off, because a header and a footer hold paragraphs of text and fields only. The indent markers of the ruler rest; the margin handles still work;
+- Esc, the close button, or a double click in the text leaves it. A header or footer that is left empty is removed, so a document without text there has no header. Ctrl/Cmd+Z in the text takes back everything that was typed in a header or footer since it was opened, as one step; inside the open box Ctrl/Cmd+Z undoes its own typing;
+- `onChange` and `onHeaderFooterChange` hear the typing as it happens.
+
+From your code: `editHeaderFooter('header' | 'footer', { page })` (page counts from 1; default: the page of the caret), `closeHeaderFooter()`, `getHeaderFooterEditing()` (`{ kind, slot, page }` or `null`), `insertHeaderFooterField('pageNumber' | 'pageCount')`, `getActiveEditor()` (the small editor while a box is open, else the text) and `onActiveEditorChange(listener)` (returns a function that stops listening). To change what the toolbar does with them, leave out or replace the items `headerFooter`, `differentFirstPage`, `pageNumberField`, `pageCountField`, `headerFooterClose` (section 10), `headerFooterOptions.doubleClickToEdit: false` turns the double click off, and `header-footer="false"` switches the whole feature off. The words of the menu are the labels `headerFooter`, `editHeader`, `editFooter`, `differentFirstPage`, `removeHeader`, `removeFooter`, `pageNumberField`, `pageCountField`, `headerFooterClose`.
+A custom toolbar item's `onClick(editor)` still receives the editor of the text; call `editor.getActiveEditor()` inside it to work on the box that is open.
+Not in a header or footer: lists, tables, headings, tab stops and indents, images. There is no keyboard shortcut that opens a header; the menu entry and `editHeaderFooter()` do it, and so does a double click.
 
 ### When the data is wrong
 
@@ -563,7 +575,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `layout` (JSON string) | `layout` (set: `Partial<PageLayout>`, get: `PageLayout`) | Paper size, margins (mm), line height and `widowControl` (see below). When set, it wins over the layout stored in the document at creation time. |
 | `mode="edit\|view"` | `mode` | `view` = read only. |
 | `editable="false"` | `editable` (boolean) | Shortcut for `mode`. |
-| `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). The toolbar's page numbers button flips it and the attribute follows. |
+| `show-page-numbers` | `showPageNumbers` | Show `n / N` at the foot of every page (off by default). The "Page numbers" entry of the toolbar's "Header & footer" menu flips it and the attribute follows. |
 | `spell-check` | `spellCheck` | The browser's own spell checking (and auto-correct) in the page, off by default; `setSpellcheck()` changes it and the attribute follows. There is no toolbar button. The checking is done by the browser: its accuracy depends on the browser and its language dictionaries, and Chrome checks no word of a paragraph that contains Thai text. The attribute is not called `spellcheck` because that name is a native HTML attribute. |
 | `print-only="false"` | `printOnly` (default `true`) | Printing (Ctrl+P) outputs only the pages of this editor, not the rest of your page. `print-only="false"` prints the whole page instead. See "Printing" in section 10. |
 | `ruler` | `ruler` | The margin ruler, top and beside the page (included in the standalone file and in `docs-designer-template/full`; otherwise see below). |
@@ -576,7 +588,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `repeat-table-headers="false"` | `repeatTableHeaders` (default `true`) | `false` never draws the copy of a table's header row at the top of the next pages, whatever the tables say (section 10, "Repeating the header row"). Changing it rebuilds the editor from its content. |
 | `page-number-reserve="false"` | `pageNumberReserve` (default `true`) | `false` lets the text run down to the bottom margin as set even when the page number (15 mm above the bottom edge, `--ddt-page-number-bottom`) would lie over it. On by default: with the page numbers on and a bottom margin that is too small for the number, the pages break a little earlier (screen and print alike); the margins and the saved layout do not change, and usual margins change nothing. Changing it rebuilds the editor from its content. |
 | `header-footer="false"` | `headerFooter` (default `true`) | `false` switches the header and footer of the pages off: nothing is drawn, no room is kept, and the `headerFooter` key of the document passes through unchanged. On by default (see "Header and footer" in section 8). Changing it rebuilds the editor from its content. |
-| (none) | `headerFooterOptions` | `{ footerMinDistanceMm, gapMm }`: how close to the bottom edge the footer may stand (default 24 mm) and the clear space between a header or footer and the text (default 3 mm). Changing it rebuilds the editor. |
+| (none) | `headerFooterOptions` | `{ footerMinDistanceMm, gapMm, doubleClickToEdit, labels }`: how close to the bottom edge the footer may stand (default 24 mm), the clear space between a header or footer and the text (default 3 mm), whether a double click opens a header or footer (default `true`) and the words of the tab (`labels`: `header`, `footer`, `firstPageHeader`, `firstPageFooter`, `editorLabel`). Changing it rebuilds the editor. |
 | `shrink-indent="false"` | `shrinkIndent` (default `true`) | `false` draws a paragraph indent as stored even when it is larger than the text area of the page (on narrow paper the text then breaks into one character per line). On by default: the indent is drawn no further than the text area allows, at least 10 mm are left for the text; the value in the document does not change. Changing it rebuilds the editor from its content. |
 | `keep-extra-keys="false"` | `keepExtraKeys` (default `true`) | `false` writes only `version`, `layout` and `content`: other keys of the document JSON (a title, an id) are not kept. On by default: they are kept and given back by `getValue()`, `onChange` and the `change` event. Changing it rebuilds the editor from its content. |
 | `keep-unknown-marks="false"` | `keepUnknownMarks` (default `true`) | `false` removes a mark the editor does not have (a `link` or `highlight` from another system) on load and reports it as `unknown-mark`. On by default: such a mark stays on its text and is saved again unchanged. Changing it rebuilds the editor from its content. |
@@ -586,9 +598,9 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`; also takes `true` or `{ mode, typing, paste }`, reading gives the mode) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 | (none) | `extensions` | Your own Tiptap extensions. Set it before the tag is in the page; setting it later rebuilds the editor. |
 
-Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch, options?)`, `getPageCount()`, `getHeaderFooter()`, `setHeaderFooter(value | null)`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
+Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch, options?)`, `getPageCount()`, `getHeaderFooter()`, `setHeaderFooter(value | null, options?)`, `editHeaderFooter(kind, { page }?)`, `closeHeaderFooter()`, `getHeaderFooterEditing()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
-Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `headerfooterchange` (`detail` = the header and footer, or `null`; from `setHeaderFooter` and a new value), `pageschange` (`detail` = the page count), `modechange` (`detail` = `'view'` or `'edit'`; the view / edit switch of the toolbar), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
+Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `headerfooterchange` (`detail` = the header and footer, or `null`; from `setHeaderFooter`, a new value and the typing in a header or footer), `pageschange` (`detail` = the page count), `modechange` (`detail` = `'view'` or `'edit'`; the view / edit switch of the toolbar), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
 The `change` of the element is only its own: the browser's `change` of a form control inside it (a toolbar number field, a control drawn by one of your extensions) stops inside the element and reaches listeners on that control, not on the element or above it.
 
 Lifecycle: removing the element from the DOM destroys the editor (no leaked listeners or `<style>`); putting it back creates a new editor from the latest content.
@@ -607,7 +619,7 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `headerFooter`, `headerFooterOptions`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
-Ref: `getValue setValue getLayout setLayout getPageCount getHeaderFooter setHeaderFooter getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
+Ref: `getValue setValue getLayout setLayout getPageCount getHeaderFooter setHeaderFooter editHeaderFooter closeHeaderFooter getHeaderFooterEditing getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
 ### `<DocsDesigner>` (Vue)
 
@@ -631,10 +643,10 @@ Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `
 Both are optional and separate from the editor: use the `toolbar` / `ruler` attributes, or leave them out and build your own controls on the editor API.
 
 **Toolbar.** Default buttons: text style (paragraph, heading 1-6), font, font size, bold, italic, underline, strikethrough, clear formatting, text color, inline code,
-align left / center / right / Thai distribute, bullet list, numbered list, decrease / increase indent, block quote, horizontal line, table (menu), line spacing, page size and orientation, page margins, page numbers on / off,
+align left / center / right / Thai distribute, bullet list, numbered list, decrease / increase indent, block quote, horizontal line, table (menu), line spacing, page size and orientation, page margins, the menu "Header & footer" (since 0.30.0; it also holds the page numbers on / off entry, which was a separate button before 0.30.0: list the item `pageNumbers` to get that button back; the buttons page number, number of pages, different first page and close appear in the toolbar only while a header or footer is open),
 undo, redo, and a view / edit switch. The item names are `heading`, `fontFamily`, `fontSize`, `bold`, `italic`, `underline`, `strike`, `clearFormat`, `textColor`, `code`,
 `alignLeft`, `alignCenter`, `alignRight`, `alignDistribute`, `bulletList`, `orderedList`, `indentDecrease`, `indentIncrease`, `blockquote`, `horizontalRule`, `table`,
-`lineSpacing`, `pageSize`, `margins`, `pageNumbers`, `undo`, `redo`, `mode` and `separator`. Everything is an option, nothing is hard-coded:
+`lineSpacing`, `pageSize`, `margins`, `pageNumbers`, `headerFooter`, `differentFirstPage`, `pageNumberField`, `pageCountField`, `headerFooterClose`, `undo`, `redo`, `mode` and `separator`. Everything is an option, nothing is hard-coded:
 
 ```js
 const el = document.querySelector('docs-designer-template')

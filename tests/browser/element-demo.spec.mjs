@@ -156,22 +156,29 @@ await check('the text style menu, text colour, lists, quote, line and indent but
   await page.click(btn('Undo'))
 })
 
-await check('the page numbers button switches the numbers at the foot of the pages off and on again', async () => {
+await check('the "Page numbers" entry of the Header & footer menu switches the numbers at the foot of the pages off and on again', async () => {
   const numbers = () => page.$$eval('#editor .ddt-pagenum', (nodes) => nodes.map((n) => n.textContent))
-  assert.equal(await page.getAttribute(btn('Page numbers'), 'aria-pressed'), 'true', 'the demo starts with page numbers on')
+  const entry = '.ddt-tb-panel:not([hidden]) .ddt-tb-item:has-text("Page numbers")'
+  const open = async () => {
+    await page.click(btn('Header & footer'))
+    return page.getAttribute(entry, 'aria-checked')
+  }
+  assert.equal(await page.locator(btn('Page numbers')).count(), 0, 'the default bar has no separate page numbers button any more')
+  assert.equal(await open(), 'true', 'the demo starts with page numbers on')
+  await page.keyboard.press('Escape')
   const start = await numbers()
   assert.ok(start.length >= 2 && /^1 \/ \d+$/.test(start[0]), JSON.stringify(start))
   const pagesBefore = await page.textContent('#pages')
-  await page.click(btn('Page numbers'))
+  await open()
+  await page.click(entry)
   await settle()
   assert.deepEqual(await numbers(), [])
-  assert.equal(await page.getAttribute(btn('Page numbers'), 'aria-pressed'), 'false')
   assert.equal(await page.getAttribute('#editor', 'show-page-numbers'), null)
   assert.equal(await page.textContent('#pages'), pagesBefore, 'the page count does not change')
-  await page.click(btn('Page numbers'))
+  assert.equal(await open(), 'false')
+  await page.click(entry)
   await settle()
   assert.deepEqual(await numbers(), start)
-  assert.equal(await page.getAttribute(btn('Page numbers'), 'aria-pressed'), 'true')
   assert.equal(await page.getAttribute('#editor', 'show-page-numbers'), '')
 })
 

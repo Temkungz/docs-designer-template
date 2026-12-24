@@ -88,13 +88,15 @@ export function createIndentRuler(
   const keyOf = (indent: ParagraphIndentMm | null): string => (indent ? `${indent.leftMm}|${indent.firstLineMm}` : '')
   const follow = (): void => {
     if (destroyed) return
-    const indent = inIndentingBlock(tiptap.state) ? null : editor.getParagraphIndent()
+    // A header or footer has no indent of its own: the markers rest while one is open (the margin handles still work).
+    const indent = editor.getHeaderFooterEditing() || inIndentingBlock(tiptap.state) ? null : editor.getParagraphIndent()
     const key = keyOf(indent)
     if (key === last) return
     last = key
     ruler.setIndent?.(indent)
   }
   tiptap.on('transaction', follow)
+  const stopActive = editor.onActiveEditorChange(follow)
   follow()
   const stop = followPageScroll(editor, options.element)
   return {
@@ -104,6 +106,7 @@ export function createIndentRuler(
       if (destroyed) return
       destroyed = true
       tiptap.off('transaction', follow)
+      stopActive()
       stop()
       ruler.destroy()
     },

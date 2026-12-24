@@ -1,4 +1,6 @@
 import type { AnyExtension, Editor } from '@tiptap/core'
+import type { HeaderFooterEditing } from './header-footer-edit.js'
+import type { HeaderFooterFieldName } from './extensions/headerFooterFields.js'
 import type { DocumentJson, HeaderFooterJson, HeaderFooterOptions, InvalidDataReport, PageLayout, ParagraphIndentMm, ThaiInputMode } from '../spec/index.js'
 import type { ThaiInputCheckOptions } from './extensions/thaiInputCheck.js'
 import type { TabKeyMode } from './extensions/tabStops.js'
@@ -114,6 +116,12 @@ export interface DocumentEditorOptions {
   onReady?: () => void
 }
 
+/** How `setHeaderFooter` treats the undo history. */
+export interface SetHeaderFooterOptions {
+  /** Record the change as one undo step (Ctrl+Z in the text puts the old header and footer back). Default false. */
+  undoable?: boolean
+}
+
 /** How `setLayout` treats the undo history. */
 export interface SetLayoutOptions {
   /** Record the change as one undo step (Ctrl+Z puts the old layout back, in order with the typing). Default false: the layout is just set. */
@@ -133,10 +141,34 @@ export interface DocumentEditor {
   getHeaderFooter(): HeaderFooterJson | null
   /**
    * Replaces the header and the footer (`null` removes them): the text of the pages moves to leave the room they need, and the pages are laid out
-   * again. Parts that cannot be used are reported (`onInvalidData`). Not an edit of the text: it does not fire `onChange` (like `setValue`) and
-   * is not part of the undo history; `onHeaderFooterChange` hears it. Does nothing when the feature is off.
+   * again. Parts that cannot be used are reported (`onInvalidData`). Since 0.30.0 this is an edit of the document: it fires `onChange` (the value that
+   * `getValue()` gives changed) and `onHeaderFooterChange`, and with `options.undoable` it is one step of the undo history of the document (Ctrl+Z in the
+   * text puts the old header and footer back; the toolbar asks for it, as it does for the page setup). A header or footer that is open for editing is closed
+   * first. Does nothing when the feature is off.
    */
-  setHeaderFooter(headerFooter: HeaderFooterJson | null): void
+  setHeaderFooter(headerFooter: HeaderFooterJson | null, options?: SetHeaderFooterOptions): void
+  /** Whether the feature is on (`headerFooter: false` switches it off): then there is nothing to edit and the toolbar leaves its controls out. */
+  isHeaderFooterEnabled(): boolean
+  /**
+   * Opens the header or the footer of `options.page` (1-based, default the page that holds the caret) for editing, as a double click in that area does:
+   * the text of the pages is dimmed, a small editor stands in the box of that page, and the toolbar and the rulers work on it. Which set is edited
+   * follows from the page (`first` for page 1 while the layout has a different first page). Returns false when the editor is not editable, the feature is
+   * off or the stored set cannot be loaded.
+   */
+  editHeaderFooter(kind: 'header' | 'footer', options?: { page?: number }): boolean
+  /** Closes the header or footer that is open (Esc does the same). What was typed is already in the document and is one step of its undo history. */
+  closeHeaderFooter(): void
+  /** What is open for editing, or `null`. */
+  getHeaderFooterEditing(): HeaderFooterEditing | null
+  /** Puts a page number or a number of pages into the header or footer that is open, at the caret. Returns false when none is open. */
+  insertHeaderFooterField(field: HeaderFooterFieldName): boolean
+  /**
+   * The Tiptap editor that the person is working in: the small editor of the header or footer while one is open, else `tiptap`. The toolbar and the
+   * rulers use it; ask it, not `tiptap`, when your own button must act on what the caret is in.
+   */
+  getActiveEditor(): Editor
+  /** Calls `listener` when the active editor changes (a header or footer opened or closed). Returns a function that stops it. */
+  onActiveEditorChange(listener: (editor: Editor, editing: HeaderFooterEditing | null) => void): () => void
   /**
    * Whether a footer with content is drawn. The page number of the old kind (`setShowPageNumbers`, the toolbar button) is then not drawn,
    * because a footer shows the number with its own `pageNumber` field; the button is disabled while this is true.

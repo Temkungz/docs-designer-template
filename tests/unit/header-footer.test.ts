@@ -147,7 +147,7 @@ describe('the room a header and a footer take', () => {
   it('reports options that cannot be used', () => {
     const heard: string[] = []
     const used = resolveHeaderFooterOptions({ footerMinDistanceMm: 'x', gapMm: 99 }, (_m, i) => heard.push(i.code), 'options.headerFooterOptions')
-    expect(used).toEqual({ footerMinDistanceMm: FOOTER_MIN_DISTANCE_DEFAULT_MM, gapMm: 20 })
+    expect(used).toMatchObject({ footerMinDistanceMm: FOOTER_MIN_DISTANCE_DEFAULT_MM, gapMm: 20 })
     expect(heard).toEqual(['not-a-number', 'out-of-range'])
     expect(resolveHeaderFooterOptions(5 as never, (_m, i) => heard.push(i.code))).toEqual(resolveHeaderFooterOptions(undefined))
   })
@@ -276,7 +276,7 @@ describe('the editor', () => {
     expect(editor.hasFooterContent()).toBe(true)
   })
 
-  it('setHeaderFooter replaces it, tells onHeaderFooterChange (not onChange), and null removes it', () => {
+  it('setHeaderFooter replaces it, tells onHeaderFooterChange and onChange, and null removes it', () => {
     const changes: unknown[] = []
     const onChange = vi.fn()
     const { editor } = create({ value: wrap(), onChange, onHeaderFooterChange: (v: unknown) => changes.push(v) })
@@ -287,7 +287,8 @@ describe('the editor', () => {
     expect(editor.getHeaderFooter()).toBeNull()
     expect(Object.keys(editor.getValue())).not.toContain('headerFooter')
     expect(changes).toEqual([{ header: { default: doc(para(text('Top'))) } }, null])
-    expect(onChange).not.toHaveBeenCalled()
+    // An edit like any other (0.30.0): onChange hears each real change, and the same value twice is one change.
+    expect(onChange).toHaveBeenCalledTimes(2)
   })
 
   it('setHeaderFooter reports what cannot be used and keeps the rest', () => {

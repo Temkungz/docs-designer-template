@@ -21,6 +21,7 @@ import {
   type TablePickerOptions,
   type Toolbar,
   type ToolbarEntry,
+  type ToolbarItem,
   type ToolbarMode,
   type ToolbarOptions,
 } from './types.js'
@@ -414,6 +415,19 @@ interface Control {
  * The shortcut shown in a tooltip, written for the reader's system (`⌘B` on a Mac, `Ctrl+B` elsewhere). The list of shortcuts is
  * `DEFAULT_SHORTCUTS` (src/spec); the editor binds the same keys.
  */
+/** Whether a stored header or footer set (a document of paragraphs) holds a page number field anywhere in it. */
+function footerSetHasNumber(set: unknown): boolean {
+  if (!set || typeof set !== 'object') return false
+  const node = set as { type?: unknown; content?: unknown }
+  if (node.type === 'pageNumber') return true
+  return Array.isArray(node.content) && node.content.some(footerSetHasNumber)
+}
+
+/** Whether the footer has a page number field in a set that is shown (the first page's or the shared one). */
+function footerHasNumber(footer: { default?: unknown; first?: unknown } | undefined): boolean {
+  return !!footer && (footerSetHasNumber(footer.default) || footerSetHasNumber(footer.first))
+}
+
 const shortcutHint = (id: string): string => shortcutLabel(id)
 
 /** True when part, but not all, of the selected text carries the mark (the button then shows a "mixed" state). */
@@ -599,8 +613,12 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
   const tablePicker = normalizeTablePicker(options.tablePicker)
   const tableMaxSize = normalizeTableMaxSize(options.tableMaxSize)
   const colors = options.colors ?? DEFAULT_TEXT_COLORS
-  const items: readonly ToolbarEntry[] = options.items ?? DEFAULT_TOOLBAR_ITEMS
-  const tiptap = (): Editor => editor.tiptap
+  // Since 0.30.0 the page number switch is an entry of the "Header & footer" menu. Where that menu is not there (`headerFooter: false`) the default bar keeps the
+  // separate button, so a document without the feature switches its page numbers as before.
+  const items: readonly ToolbarEntry[] =
+    options.items ?? (editor.isHeaderFooterEnabled() ? DEFAULT_TOOLBAR_ITEMS : DEFAULT_TOOLBAR_ITEMS.map((item) => (item === 'headerFooter' ? 'pageNumbers' : item)))
+  // The editor the person is working in: the small editor of a header or footer while one is open, else the text.
+  const tiptap = (): Editor => editor.getActiveEditor()
   /** Page setup from the bar is one undo step, as in Word. */
   const pageSetup = (patch: Partial<PageLayout>): void => editor.setLayout(patch, { undoable: true })
   /** The built-in drawing of an icon, or the host's own markup from the `icons` option. */
@@ -1261,6 +1279,78 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
         })
         return
       }
+      case 'headerFooter': {
+        const button = makeButton('headerFooter', labels.headerFooter)
+        const dropdown = addDropdownButton(
+          button,
+          labels.headerFooter,
+          () => {
+            const sets = editor.getHeaderFooter()
+            const editing = editor.getHeaderFooterEditing()
+            // With a footer (or while one is being written) the number is a field in it; without one it is the page number of the old kind.
+            const footerShown = editor.hasFooterContent() || editing?.kind === 'footer'
+            return [
+              { kind: 'item', value: 'editHeader', label: labels.editHeader, checked: editing?.kind === 'header' },
+              { kind: 'item', value: 'editFooter', label: labels.editFooter, checked: editing?.kind === 'footer' },
+              footerShown
+                ? { kind: 'item', value: 'pageNumber', label: labels.pageNumberInFooter, checked: footerHasNumber(sets?.footer) }
+                : { kind: 'item', value: 'pageNumber', label: labels.pageNumbers, checked: editor.getShowPageNumbers(), toggle: true },
+              { kind: 'item', value: 'differentFirstPage', label: labels.differentFirstPage, checked: editor.getLayout().differentFirstPage === true, toggle: true },
+              { kind: 'item', value: 'removeHeader', label: labels.removeHeader, checked: false, disabled: !sets?.header },
+              { kind: 'item', value: 'removeFooter', label: labels.removeFooter, checked: false, disabled: !sets?.footer },
+            ]
+          },
+          (value) => {
+            const editing = editor.getHeaderFooterEditing()
+            // Opened from the menu while a header is open: the same page, the other kind. Else the page that holds the caret.
+            const at = editing ? { page: editing.page + 1 } : undefined
+            if (value === 'editHeader') editor.editHeaderFooter('header', at)
+            else if (value === 'editFooter') editor.editHeaderFooter('footer', at)
+            else if (value === 'differentFirstPage') pageSetup({ differentFirstPage: editor.getLayout().differentFirstPage !== true })
+            else if (value === 'pageNumber') {
+              if (!(editor.hasFooterContent() || editing?.kind === 'footer')) editor.setShowPageNumbers(!editor.getShowPageNumbers())
+              else {
+                // The number is a field in the footer: open the footer of this page and put the field at the caret, unless this footer has one (never two on a page).
+                if (editing?.kind !== 'footer') editor.editHeaderFooter('footer', at)
+                const open = editor.getHeaderFooterEditing()
+                if (open && !footerSetHasNumber(editor.getHeaderFooter()?.footer?.[open.slot])) editor.insertHeaderFooterField('pageNumber')
+              }
+            } else if (value === 'removeHeader' || value === 'removeFooter') {
+              const next = { ...(editor.getHeaderFooter() ?? {}) }
+              delete next[value === 'removeHeader' ? 'header' : 'footer']
+              editor.setHeaderFooter(Object.keys(next).length > 0 ? next : null, { undoable: true })
+            }
+            if (!editor.getHeaderFooterEditing()) editor.focus()
+            api.update()
+          },
+        )
+        // Gone while the feature is off (`headerFooter: false`): there is nothing to edit.
+        controls.push({ update: () => void (dropdown.root.hidden = !editor.isHeaderFooterEnabled()) })
+        return
+      }
+      case 'differentFirstPage':
+      case 'pageNumberField':
+      case 'pageCountField':
+      case 'headerFooterClose': {
+        // These belong to the header or footer that is open: they are not there while the text is edited.
+        const button = makeButton(item, labels[item])
+        button.addEventListener('click', () => {
+          if (item === 'differentFirstPage') pageSetup({ differentFirstPage: editor.getLayout().differentFirstPage !== true })
+          else if (item === 'pageNumberField') editor.insertHeaderFooterField('pageNumber')
+          else if (item === 'pageCountField') editor.insertHeaderFooterField('pageCount')
+          else editor.closeHeaderFooter()
+          api.update()
+        })
+        button.hidden = true
+        root.appendChild(button)
+        controls.push({
+          update: () => {
+            button.hidden = editor.getHeaderFooterEditing() === null
+            if (item === 'differentFirstPage') button.setAttribute('aria-pressed', String(editor.getLayout().differentFirstPage === true))
+          },
+        })
+        return
+      }
       case 'mode': {
         const group = doc.createElement('div')
         group.className = 'ddt-tb-group'
@@ -1291,7 +1381,14 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
     }
   }
 
-  for (const item of items) addItem(item)
+  // What only the text has (a header and a footer hold paragraphs, text and fields): switched off while one is open.
+  const BODY_ONLY: ReadonlySet<ToolbarItem> = new Set(['heading', 'bulletList', 'orderedList', 'indentDecrease', 'indentIncrease', 'blockquote', 'horizontalRule', 'table'])
+  const bodyOnly: Element[] = []
+  for (const item of items) {
+    const from = root.children.length
+    addItem(item)
+    if (typeof item === 'string' && BODY_ONLY.has(item)) bodyOnly.push(...[...root.children].slice(from))
+  }
   host.appendChild(root)
 
   let destroyed = false
@@ -1303,6 +1400,11 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
     // Formatting controls wake up once the person has put the caret in the text or selected something.
     const available = editable && (hasFocusedOnce || !t.state.selection.empty || t.isFocused)
     for (const control of controls) control.update(t, editable, available)
+    if (editor.getHeaderFooterEditing()) {
+      for (const node of bodyOnly) {
+        for (const button of node.matches('button') ? [node as HTMLButtonElement] : [...node.querySelectorAll('button')]) button.disabled = true
+      }
+    }
   }
   const schedule = (): void => {
     if (scheduled || destroyed) return
@@ -1312,16 +1414,35 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
       refresh()
     })
   }
-  const t0 = tiptap()
+  // The text is always listened to (the page setup and the undo history change through it); the small editor of a header or footer is listened to while it is open.
+  const t0 = editor.tiptap
   let hasFocusedOnce = false
   const onFocus = (): void => {
     hasFocusedOnce = true
     schedule()
   }
-  t0.on('focus', onFocus)
-  t0.on('transaction', schedule)
-  t0.on('update', schedule)
-  t0.on('selectionUpdate', schedule)
+  const listen = (t: Editor): void => {
+    t.on('focus', onFocus)
+    t.on('transaction', schedule)
+    t.on('update', schedule)
+    t.on('selectionUpdate', schedule)
+  }
+  const unlisten = (t: Editor): void => {
+    t.off('focus', onFocus)
+    t.off('transaction', schedule)
+    t.off('update', schedule)
+    t.off('selectionUpdate', schedule)
+  }
+  listen(t0)
+  let listening: Editor | null = null
+  const stopActive = editor.onActiveEditorChange((active) => {
+    if (listening) unlisten(listening)
+    listening = active !== t0 ? active : null
+    if (listening) listen(listening)
+    // Opening a header puts the caret in it: the formatting controls are ready at once.
+    if (listening) hasFocusedOnce = true
+    schedule()
+  })
   refresh()
 
   const api: Toolbar = {
@@ -1330,10 +1451,9 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
     destroy() {
       if (destroyed) return
       destroyed = true
-      t0.off('focus', onFocus)
-      t0.off('transaction', schedule)
-      t0.off('update', schedule)
-      t0.off('selectionUpdate', schedule)
+      stopActive()
+      if (listening) unlisten(listening)
+      unlisten(t0)
       for (const dropdown of dropdowns) dropdown.destroy()
       root.remove()
       releaseStyles()

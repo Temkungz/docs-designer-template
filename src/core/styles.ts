@@ -59,6 +59,18 @@ export const BASE_CSS = `
 .ddt-hf-box{overflow:hidden;font-family:var(--ddt-hf-font-family,'TH Sarabun New','THSarabunNew','Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif);font-size:var(--ddt-hf-font-size,10pt);line-height:var(--ddt-hf-line-height,1.3);color:var(--ddt-hf-color,#333);white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;user-select:none;-webkit-user-select:none}
 .ddt-hf-box p{margin:0;min-height:1em}
 .ddt-hf-box.ddt-footer{display:flex;flex-direction:column;justify-content:flex-end}
+/* Editing a header or a footer (src/core/header-footer-edit.ts): the text of the pages is dimmed (--ddt-hf-body-dim, 0.4), the layer comes above it, and a small editor
+   stands in the box of the page that was opened, with a dashed line and a tab (--ddt-hf-rule, --ddt-hf-tag-bg, --ddt-hf-tag-color) at the edge of the area. */
+.ddt-hf-editing .ddt-hf-layer{z-index:3}
+.ddt-hf-editing .ddt-host .ProseMirror{opacity:var(--ddt-hf-body-dim,.4)}
+.ddt-hf-live{pointer-events:auto;font-family:var(--ddt-hf-font-family,'TH Sarabun New','THSarabunNew','Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif);font-size:var(--ddt-hf-font-size,10pt);line-height:var(--ddt-hf-line-height,1.3);color:var(--ddt-hf-color,#333);white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word}
+.ddt-hf-live .ProseMirror{outline:none;min-height:1em;cursor:text}
+.ddt-hf-live .ProseMirror p{margin:0;min-height:1em}
+.ddt-hf-live .ddt-hf-field{background:var(--ddt-hf-field-bg,rgba(37,99,235,.12));border-radius:2px}
+.ddt-hf-live .ddt-hf-field::after{content:attr(data-n)}
+.ddt-hf-rule{height:0;border-top:1px dashed var(--ddt-hf-rule,#94a3b8);pointer-events:none}
+.ddt-hf-tag{padding:3px 8px;font:12px/1.2 system-ui,sans-serif;white-space:nowrap;pointer-events:none;background:var(--ddt-hf-tag-bg,#e6edfb);color:var(--ddt-hf-tag-color,#334155);border:1px solid var(--ddt-hf-rule,#94a3b8);border-top:0;border-radius:0 0 4px 4px}
+.ddt-hf-tag.ddt-hf-tag-above{transform:translateY(-100%);border:1px solid var(--ddt-hf-rule,#94a3b8);border-bottom:0;border-radius:4px 4px 0 0}
 .ddt-host .ProseMirror{outline:none;color:#111;background:transparent;font-family:'TH Sarabun New','THSarabunNew','Sarabun','Noto Sans Thai','Leelawadee UI',Tahoma,sans-serif;font-size:16pt;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:break-word;font-variant-ligatures:none;-webkit-font-smoothing:antialiased}
 .ddt-host .ProseMirror p,.ddt-host .ProseMirror h1,.ddt-host .ProseMirror h2,.ddt-host .ProseMirror h3,.ddt-host .ProseMirror h4,.ddt-host .ProseMirror h5,.ddt-host .ProseMirror h6,.ddt-host .ProseMirror li{margin:0}
 .ddt-host .ProseMirror p{min-height:1em}
@@ -121,6 +133,7 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror .selectedCell{background-image:none}
 .ddt-cards,.ddt-pagenum,.ddt-rowcuts,.ddt-own-caret,.ddt-hf-layer{display:none}
+.ddt-hf-editing .ddt-host .ProseMirror{opacity:1!important}
 /* The page number of a browser without page margin boxes (set just before printing, see markPrintNumbers in editor.ts): the page break that
    opens the page moves to the top of the sheet (it has no height) and its number is drawn from there down to the height the screen draws it at, in the bottom margin (--ddt-pn-top),
    as wide as the text area (--ddt-pn-w, from the left edge of the editor: the break itself is not positioned, so the box is placed against the editor, and

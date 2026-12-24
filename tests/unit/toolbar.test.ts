@@ -501,15 +501,55 @@ describe('<docs-designer-template toolbar>', () => {
 
 describe('createToolbar: page numbers button', () => {
   const numbers = (): number => page.querySelectorAll('.ddt-pagenum').length
+  // Since 0.30.0 the default bar has the switch in the Header & footer menu; the separate button is the item `pageNumbers`, still there when it is listed.
+  const BUTTON = ['pageNumbers' as const]
 
-  it('is in the default toolbar, right after the page margins button', () => {
+  it('is not in the default toolbar any more, and the item still makes the separate button where it is listed', () => {
     toolbar = createToolbar({ element: host, editor })
+    expect(host.querySelector('button.ddt-tb-btn[aria-label="Page numbers"]')).toBeNull()
+    toolbar.destroy()
+    toolbar = createToolbar({ element: host, editor, items: ['margins', 'pageNumbers'] })
     const labels = [...host.querySelectorAll('button.ddt-tb-btn')].map((b) => b.getAttribute('aria-label'))
     expect(labels.indexOf('Page numbers')).toBe(labels.indexOf('Page margins') + 1)
   })
 
-  it('switches the page numbers on and off, shows the pressed state and keeps the document', async () => {
+  it('is an entry of the Header & footer menu: it switches the page numbers and shows the state', () => {
     toolbar = createToolbar({ element: host, editor })
+    expect(numbers()).toBe(0)
+    click(menuItem(openMenu('Header & footer'), 'Page numbers'))
+    expect(numbers()).toBeGreaterThan(0)
+    expect(editor.getShowPageNumbers()).toBe(true)
+    const entry = menuItem(openMenu('Header & footer'), 'Page numbers')
+    expect(entry.getAttribute('aria-checked')).toBe('true')
+    click(entry)
+    expect(numbers()).toBe(0)
+  })
+
+  it('with a footer the entry puts the page number field into the footer, once, and the old number is not drawn next to it', () => {
+    editor.setShowPageNumbers(true)
+    editor.setHeaderFooter({ footer: { default: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Report' }] }] } } })
+    toolbar = createToolbar({ element: host, editor })
+    expect(numbers()).toBe(0)
+    click(menuItem(openMenu('Header & footer'), 'Page number in footer'))
+    const field = (): number => JSON.stringify(editor.getHeaderFooter()).split('"pageNumber"').length - 1
+    expect(editor.getHeaderFooterEditing()?.kind).toBe('footer')
+    expect(field()).toBe(1)
+    click(menuItem(openMenu('Header & footer'), 'Page number in footer'))
+    expect(field()).toBe(1)
+    expect(numbers()).toBe(0)
+  })
+
+  it('where the feature is off the default bar keeps the separate button', () => {
+    editor.destroy()
+    editor = createDocumentEditor({ element: page, value: paragraphDoc as never, headerFooter: false })
+    toolbar = createToolbar({ element: host, editor })
+    expect(button('Page numbers')).toBeTruthy()
+    click(button('Page numbers'))
+    expect(numbers()).toBeGreaterThan(0)
+  })
+
+  it('switches the page numbers on and off, shows the pressed state and keeps the document', async () => {
+    toolbar = createToolbar({ element: host, editor, items: BUTTON })
     const toggle = button('Page numbers')
     expect(numbers()).toBe(0)
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
@@ -528,7 +568,7 @@ describe('createToolbar: page numbers button', () => {
   it('starts pressed when the editor was created with page numbers on, and follows setShowPageNumbers from outside', () => {
     editor.destroy()
     editor = createDocumentEditor({ element: page, value: paragraphDoc as never, showPageNumbers: true })
-    toolbar = createToolbar({ element: host, editor })
+    toolbar = createToolbar({ element: host, editor, items: BUTTON })
     expect(button('Page numbers').getAttribute('aria-pressed')).toBe('true')
     click(button('Page numbers'))
     expect(numbers()).toBe(0)
@@ -539,7 +579,7 @@ describe('createToolbar: page numbers button', () => {
   })
 
   it('stays usable in view mode (it does not edit the document) and can be translated', () => {
-    toolbar = createToolbar({ element: host, editor, labels: { pageNumbers: 'Numbers' } })
+    toolbar = createToolbar({ element: host, editor, items: BUTTON, labels: { pageNumbers: 'Numbers' } })
     editor.setEditable(false)
     toolbar.update()
     expect(button('Numbers').disabled).toBe(false)
@@ -548,7 +588,7 @@ describe('createToolbar: page numbers button', () => {
   })
 
   it('updates the print rule too, so printed pages follow the button', () => {
-    toolbar = createToolbar({ element: host, editor })
+    toolbar = createToolbar({ element: host, editor, items: BUTTON })
     const rule = (): string => document.head.querySelector('style[data-ddt-print]')?.textContent ?? ''
     const before = rule()
     click(button('Page numbers'))
@@ -572,6 +612,7 @@ describe('createToolbar: page numbers button', () => {
     registerToolbar(createToolbar)
     const el = document.createElement('docs-designer-template') as DocsDesignerTemplateElement
     el.toolbar = true
+    el.toolbarOptions = { items: ['pageNumbers'] }
     document.body.append(el)
     const toggle = el.querySelector<HTMLButtonElement>('button[aria-label="Page numbers"]')!
     expect(el.hasAttribute('show-page-numbers')).toBe(false)

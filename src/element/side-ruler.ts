@@ -129,6 +129,15 @@ export function createSideRuler(options: {
   paper.addEventListener('pointerdown', onPointerDown)
   doc.addEventListener('pointerup', onPointerUp, true)
   doc.addEventListener('pointercancel', onPointerUp, true)
+  /** A header or footer was opened, moved to another page or closed: the ruler stands on the page of the box, else on the caret's page. */
+  const onActive = (): void => {
+    const editing = editor.getHeaderFooterEditing()
+    if (editing) {
+      wanted = editing.page
+      schedule()
+    } else onCaret()
+  }
+  const stopActive = editor.onActiveEditorChange(onActive)
   t.on('selectionUpdate', onCaret)
   t.on('focus', onCaret)
   t.on('transaction', onTransaction)
@@ -146,6 +155,7 @@ export function createSideRuler(options: {
       paper.removeEventListener('pointerdown', onPointerDown)
       doc.removeEventListener('pointerup', onPointerUp, true)
       doc.removeEventListener('pointercancel', onPointerUp, true)
+      stopActive()
       t.off('selectionUpdate', onCaret)
       t.off('focus', onCaret)
       t.off('transaction', onTransaction)

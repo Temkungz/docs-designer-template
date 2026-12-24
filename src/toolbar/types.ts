@@ -32,6 +32,11 @@ export type ToolbarItem =
   | 'pageSize'
   | 'margins'
   | 'pageNumbers'
+  | 'headerFooter'
+  | 'differentFirstPage'
+  | 'pageNumberField'
+  | 'pageCountField'
+  | 'headerFooterClose'
   | 'undo'
   | 'redo'
   | 'mode'
@@ -93,7 +98,11 @@ export const DEFAULT_TOOLBAR_ITEMS: readonly ToolbarItem[] = [
   'lineSpacing',
   'pageSize',
   'margins',
-  'pageNumbers',
+  'headerFooter',
+  'differentFirstPage',
+  'pageNumberField',
+  'pageCountField',
+  'headerFooterClose',
   'separator',
   'undo',
   'redo',
@@ -162,10 +171,28 @@ export interface ToolbarLabels {
   paper: string
   pageWidth: string
   pageHeight: string
-  /** Switch for the page numbers at the foot of every page. */
+  /**
+   * Switch for the page numbers at the foot of every page. Since 0.30.0 it is an entry of the "Header & footer" menu (the separate button, item `pageNumbers`,
+   * is no longer in the default bar but still works when it is listed in `items`).
+   */
   pageNumbers: string
+  /** The same entry of the menu while the document has a footer: it puts the page number field into the footer (and does not put a second one there). */
+  pageNumberInFooter: string
   /** Tooltip of the page number button while the document has a footer (the number is then a field in the footer, see `DocumentEditor.hasFooterContent`). */
   pageNumbersInFooter: string
+  /** The menu of the header and the footer (since 0.30.0), its entries, and the buttons that appear while one is open. */
+  headerFooter: string
+  editHeader: string
+  editFooter: string
+  /** The switch of page 1 having its own header and footer (`layout.differentFirstPage`): a menu entry, and a button while a header or footer is open. */
+  differentFirstPage: string
+  removeHeader: string
+  removeFooter: string
+  /** The buttons that put the number of the page, and the number of pages, into the header or footer at the caret. */
+  pageNumberField: string
+  pageCountField: string
+  /** Leaves the header or footer that is open (the Esc key does the same). */
+  headerFooterClose: string
   fontSize: string
   fontFamily: string
   /** The menu entry that removes the font again. */
@@ -238,7 +265,17 @@ export const DEFAULT_LABELS: ToolbarLabels = {
   pageWidth: 'Width (mm)',
   pageHeight: 'Height (mm)',
   pageNumbers: 'Page numbers',
+  pageNumberInFooter: 'Page number in footer',
   pageNumbersInFooter: 'The page number is in the footer: put or remove the page number field there',
+  headerFooter: 'Header & footer',
+  editHeader: 'Edit header',
+  editFooter: 'Edit footer',
+  differentFirstPage: 'Different first page',
+  removeHeader: 'Remove header',
+  removeFooter: 'Remove footer',
+  pageNumberField: 'Insert page number',
+  pageCountField: 'Insert number of pages',
+  headerFooterClose: 'Close header and footer (Esc)',
   fontSize: 'Font size',
   fontFamily: 'Font',
   defaultValue: 'Default',
