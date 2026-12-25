@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-25 00:25 (Asia/Bangkok) - matches version 0.32.2_
+_Last edited: 2026-12-25 01:56 (Asia/Bangkok) - matches version 0.32.3_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -57,7 +57,7 @@ How to read the tables:
 | A paragraph indent larger than the text area (for example 100 mm on narrow paper) is drawn no further than the text area allows, so the text keeps at least 10 mm; only the drawing changes, the stored value stays (since 0.25.0) | ours | the markers on the ruler and the indent buttons follow the drawn indent | `shrinkIndent` option / prop (default `true`), `shrink-indent` attribute; `false` draws the stored value | yes ("Try it" list: indent a paragraph, then make the paper narrow) | unit + browser |
 | Headings H1-H6, sizes 1.6, 1.35, 1.15, 1.1, 1.05 and 1 times the body size | Tiptap (sizes: ours) | yes (text style menu: Paragraph, Heading 1-6) | Ctrl/Cmd+Alt+1..6, typing `# ` ... `###### `, `toggleHeading()`; CSS `--ddt-h1-size` ... `--ddt-h6-size` | yes (H1-H6) | fixtures + unit + browser |
 | Bullet list and numbered list | Tiptap | yes (two buttons) | Ctrl/Cmd+Shift+8 and 7, typing `- ` or `1. `, Tab / Shift+Tab to change the level, `toggleBulletList()` | yes | fixtures + unit + browser |
-| Block quote | Tiptap | yes | Ctrl/Cmd+Shift+B, typing `> `, `toggleBlockquote()` | yes | fixtures + unit + browser |
+| Block quote (over a page end its side line stands beside the text only, on screen and in print, since 0.32.3) | Tiptap | yes | Ctrl/Cmd+Shift+B, typing `> `, `toggleBlockquote()` | yes | fixtures + unit + browser |
 | Horizontal line | Tiptap | yes | typing `---`, `setHorizontalRule()` | yes | fixtures + unit + browser |
 | Line break inside a paragraph | Tiptap | no | Shift+Enter | no | document loading + browser (key press) |
 | Table (rows, columns, header row, merge cells; a table can be put in a cell of a table) | Tiptap, the insert command is ours | yes (table menu), see "Tables" below | `tablePicker` (the size grid of the menu: first and largest size, 8 x 8 and fixed by default), `tableSize` (rows, columns, header row; the first size of the fields of "Insert table..."), `tableMaxSize` (the most that form makes, 20 x 20 by default), `tableMaxDepth` (default 2), `insertTable()`, Tab / Shift+Tab between cells, the Tiptap table commands; CSS `--ddt-cell-selection` (colour of selected cells), `--ddt-table-min-width` (floor of a table's width, default none), `--ddt-tb-picker-cell`, `--ddt-tb-picker-line`, `--ddt-tb-picker-fill` (the size grid) | yes | fixtures + commands + unit + browser |

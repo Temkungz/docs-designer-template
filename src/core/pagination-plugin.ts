@@ -5,6 +5,7 @@ import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import { computePageBreaks, type LayoutUnit, type PageMetricsPx } from '../spec/index.js'
 import { handleDeleteKey, handleHorizontalKey, handleLineBoundaryKey, handleVerticalKey } from './caret-nav.js'
 import { measureDocument, type SplitRow } from './measure.js'
+import { quoteParts } from './quote-cut.js'
 import { createTallCaret } from './tall-caret.js'
 
 interface ResolvedBreak {
@@ -486,6 +487,30 @@ function clipToPaper(view: EditorView, blocks: readonly number[], metrics: PageM
   return marks
 }
 
+/** Quotes that go over pages: everything of them outside the parts beside their text is cut off (see quote-cut.ts). */
+function cutQuotes(view: EditorView, metrics: PageMetricsPx, originY: number, scale: number): SplitMark[] {
+  const marks: SplitMark[] = []
+  const wide = 10000
+  const round = (n: number): number => Math.round(n * 100) / 100
+  view.state.doc.descendants((node, pos) => {
+    if (node.type.name !== 'blockquote') return !node.isTextblock
+    const el = view.nodeDOM(pos)
+    if (!(el instanceof HTMLElement)) return true
+    const parts = quoteParts(el, originY, scale, metrics.pitch, metrics.contentHeight)
+    if (!parts.length) return true
+    const top = (el.getBoundingClientRect().top - originY) / scale
+    const points = parts.flatMap((part, i) => {
+      // open above the first part and below the last one: nothing of the quote is cut there
+      const a = i === 0 ? -wide : round(part.from - top)
+      const b = i === parts.length - 1 ? round(part.to - top) + wide : round(part.to - top)
+      return [`-${wide}px ${a}px`, `calc(100% + ${wide}px) ${a}px`, `calc(100% + ${wide}px) ${b}px`, `-${wide}px ${b}px`]
+    })
+    marks.push({ from: pos, to: pos + node.nodeSize, attrs: { 'data-ddt-cut': '', style: `clip-path:polygon(${points.join(',')})` } })
+    return true
+  })
+  return marks
+}
+
 export interface PaginationController {
   /** Re-measure and re-paginate synchronously. */
   flush(): void
@@ -813,9 +838,13 @@ export const Pagination = Extension.create<PaginationOptions>({
               correct('verify ' + attempt)
               ;({ marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale))
             }
-            // What the glyphs of a tall line draw outside the paper is cut off. The clip does not move anything: it is made last.
-            if (capLines && measured.tallBlocks.length) {
-              const clips = clipToPaper(view, measured.tallBlocks, metrics, originY(), scale)
+            // What the glyphs of a tall line draw outside the paper is cut off, and the line at the side of a quote where no text is beside it.
+            // A clip does not move anything: it is made last.
+            const clips = [
+              ...(capLines && measured.tallBlocks.length ? clipToPaper(view, measured.tallBlocks, metrics, originY(), scale) : []),
+              ...(resolved.length ? cutQuotes(view, metrics, originY(), scale) : []),
+            ]
+            if (clips.length) {
               view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: [...marks, ...clips, ...pins] }).setMeta('addToHistory', false))
             }
             if (traceOn) view.dom.setAttribute('data-ddt-trace', JSON.stringify(trace).slice(0, 4000))

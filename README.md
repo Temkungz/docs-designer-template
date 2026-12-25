@@ -115,7 +115,7 @@ Rules: tests before "done"; keep the public API small; the Next.js demo consumes
 
 | Platform | Automated tests passed | Tried by hand |
 | --- | --- | --- |
-| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS and, in CI, on Linux and Windows, printing included. Microsoft Edge itself: version 159 on Linux only (all browser tests with 0.32.1; the print tests and printed pages with 0.32.2), not yet on macOS or Windows | Chrome on macOS: no problems found, printing with a header and footer included (Chrome 159, 0.32.2); Edge: not yet |
+| Chrome and Edge (Chromium) on Linux, macOS, Windows | Playwright Chromium on macOS and, in CI, on Linux and Windows, printing included. Microsoft Edge itself: version 159 on Linux only (all browser tests with 0.32.1; the print tests with 0.32.3), not yet on macOS or Windows | Chrome on macOS: no problems found, printing with a header and footer included (Chrome 159, 0.32.2); Edge: not yet |
 | Safari on macOS | Playwright WebKit (not the Safari app itself) on macOS (also in CI) | Safari app with the Thai keyboard: no problems found. Printing with a header and footer on macOS 27.0.1 (0.32.2): every sheet and all the text, with one spacing flaw in a merged table cell (see Known limits) |
 | Firefox on Linux, macOS, Windows | Playwright Firefox in CI on Linux, macOS and Windows (printing is not part of these tests). Printing was checked once, outside the CI, with Firefox 162 on Linux (0.32.2) | not yet |
 | Safari on iPhone and iPad, Chrome on Android | phone emulation only (screen size and touch, no phone keyboard) | not yet |

@@ -11,6 +11,17 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.3 - 2026-12-26
+
+### Fixed
+
+- A quote that goes over pages drew its side line through everything between the text of two pages: on screen across the foot of one page, the gap and the head of the next, and on a printed sheet with a header or footer through both. The line now stands beside the text only, as in Word, also for a quote in a list, and keeps the width, style and colour your CSS gives it.
+- Safari printed about 3 mm of extra space between the first two lines of a merged cell, on the first sheet of a table that was cut inside a row, in a document with a header or footer. (Where less than 5 mm of the sheet is left below the text area, that table prints as before.)
+
+### Changed
+
+- Tests: `header-footer-print.spec.mjs` checks the line of a quote over pages on screen and on every printed sheet.
+
 ## 0.32.2 - 2026-12-25
 
 ### Fixed

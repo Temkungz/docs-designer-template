@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createQa } from './_qa.mjs'
+import { K, PT, sheetsOf } from './_pdf.mjs'
 import { browserName } from '../_shared/harness.mjs'
 
 const q = await createQa('header-footer-print')
@@ -436,6 +437,22 @@ await check('without page margin boxes the print margins of every editor follow 
   }
 }))
 
+await check('every engine: with a header or footer the first window of a split table is one piece too, unless the sheet keeps no room below the text area', async () => {
+  const cell = (content) => ({ type: 'tableCell', content })
+  const table = { type: 'table', content: [{ type: 'tableRow', content: [cell([P([T('Scope')])]), cell(Array.from({ length: 80 }, (_, i) => P([T(`line ${i} of the cut row`)])))] }] }
+  const firstAndSecond = async (value) => {
+    await mount(value)
+    await printEvent('beforeprint')
+    const contain = await page.evaluate(() => [...document.querySelectorAll('.ddt-pcdoc .ProseMirror > div[style*="overflow: hidden"]')].map((f) => f.style.contain))
+    await printEvent('afterprint')
+    assert.ok(contain.length >= 2, `the row runs over two pages (${contain.length} windows)`)
+    return contain.slice(0, 2)
+  }
+  assert.deepEqual(await firstAndSecond(doc({ ...HEADER, ...FOOTER }, {}, D(table))), ['size', 'size'], 'room below the text area')
+  const tight = { marginsMm: { top: 25.4, right: 25.4, bottom: 5, left: 25.4 } }
+  assert.deepEqual(await firstAndSecond(doc(HEADER, tight, D(table))), ['', 'size'], '3 mm below the text area: the first window may still be cut')
+})
+
 await check('the printed width is never narrower than the text area (Safari 27.0.1 enlarges a narrower page by 6.7 %)', async () => {
   for (const [name, layout] of [
     ['A4', {}],
@@ -567,6 +584,86 @@ await chromiumCheck('Firefox: a new sheet is asked for before every editor but t
     assert.deepEqual(await breaks(), [false, true, true])
   } finally {
     await unmountMany()
+  }
+})
+
+/**
+ * A quote that goes over pages: its line stands beside its text only, on the screen and on every printed sheet. `before` text lines come first,
+ * then the quote, alone or in a list item. The line is made black so that it can be read from the PDF, which also shows that a style of the host is kept.
+ */
+async function quoteOnSheets(inList) {
+  const quote = { type: 'blockquote', content: body(14).content }
+  const content = D(P([T(words(20, 'A'))]), inList ? { type: 'bulletList', content: [{ type: 'listItem', content: [P([T('item')]), quote] }] } : quote)
+  await mount(doc({ ...HEADER, ...FOOTER }, {}, content))
+  await page.evaluate(() => {
+    const style = document.createElement('style')
+    style.id = 'quote-ink'
+    // the text before the quote stands far in, so the only ink where the line stands is the line
+    style.textContent = '.ddt-host .ProseMirror blockquote{border-left-color:#000}.ddt-host .ProseMirror>p{padding-left:60px}'
+    document.head.appendChild(style)
+    // the padding moves lines: lay the pages out again now, not when the editor gets around to it
+    window.ed.layoutNow()
+  })
+  try {
+    const screen = await page.evaluate(() => {
+      const el = document.querySelector('.ProseMirror blockquote')
+      const x = el.getBoundingClientRect().left + 1
+      const before = window.scrollY
+      // the first page break inside the quote: just above it stands the last line of a page, inside it is margin and gap
+      const gap = el.querySelector('.ddt-pagebreak').getBoundingClientRect()
+      const at = (y) => {
+        window.scrollTo(0, y + before - 300)
+        const hit = document.elementsFromPoint(x, y + before - window.scrollY).includes(el)
+        window.scrollTo(0, before)
+        return hit
+      }
+      return { cut: el.hasAttribute('data-ddt-cut'), text: at(gap.top - 8), margin: at(gap.top + 40), next: at(gap.bottom + 8) }
+    })
+    const pages = await page.evaluate(() => window.ed.getPageCount())
+    await printEvent('beforeprint')
+    const pdf = await page.pdf({ preferCSSPageSize: true })
+    await printEvent('afterprint')
+    const left = await page.evaluate(() => document.querySelectorAll('ddt-bar').length)
+    return { screen, pages, left, sheets: sheetsOf(pdf) }
+  } finally {
+    await page.evaluate(() => document.getElementById('quote-ink')?.remove())
+  }
+}
+for (const inList of [false, true]) {
+  await chromiumCheck(`a quote over pages${inList ? ' in a list item' : ''}: its line is beside its text only, on screen and on every sheet`, async () => {
+    const { screen, pages, left, sheets } = await quoteOnSheets(inList)
+    assert.deepEqual(screen, { cut: true, text: true, margin: false, next: true })
+    assert.ok(pages >= 3, `pages ${pages}`)
+    assert.equal(sheets.length, pages)
+    assert.equal(left, 0, 'the lines of the print copy are gone after printing')
+    for (const [i, sheet] of sheets.entries()) {
+      // the text lines of the body that start inside the text area are those of the quote (header and footer stand above and below it)
+      const lines = new Map()
+      for (const w of sheet.words.filter((w) => w.y0 > 60 && w.y1 < 780 && w.t !== 'item')) {
+        const line = lines.get(Math.round(w.y0)) ?? { x0: Infinity, y0: w.y0, y1: w.y1 }
+        line.x0 = Math.min(line.x0, w.x0)
+        lines.set(Math.round(w.y0), line)
+      }
+      const quoted = [...lines.values()].filter((l) => l.x0 > 25.4 * PT + 6 && l.x0 < 25.4 * PT + 40)
+      const from = Math.min(...quoted.map((l) => l.x0))
+      const top = Math.min(...quoted.map((l) => l.y0))
+      const bottom = Math.max(...quoted.map((l) => l.y1))
+      const x = Array.from({ length: Math.round(14 * K) }, (_, k) => Math.round((from - 14) * K) + k).find((c) => sheet.ink(c, Math.round((top + bottom) * K / 2)))
+      assert.ok(x !== undefined, `sheet ${i + 1}: no line beside the quote`)
+      const rows = []
+      for (let y = 0; y < sheet.h; y++) if (sheet.ink(x, y)) rows.push(y / K)
+      assert.ok(rows[0] >= top - 4 && rows.at(-1) <= bottom + 4, `sheet ${i + 1}: line ${rows[0]?.toFixed(1)}..${rows.at(-1)?.toFixed(1)}, text ${top.toFixed(1)}..${bottom.toFixed(1)}`)
+      assert.ok(rows.length / K >= bottom - top - 8, `sheet ${i + 1}: the line is broken (${(rows.length / K).toFixed(1)} of ${(bottom - top).toFixed(1)} pt)`)
+    }
+  })
+}
+await chromiumCheck('without a header or footer a quote over pages is not clipped in print', async () => {
+  await mount(doc(undefined, {}, D({ type: 'blockquote', content: body(14).content })))
+  await page.emulateMedia({ media: 'print' })
+  try {
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.ProseMirror blockquote')).clipPath), 'none')
+  } finally {
+    await page.emulateMedia({ media: null })
   }
 })
 

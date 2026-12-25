@@ -164,6 +164,8 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
 .ddt-host .ProseMirror [data-ddt-open][data-ddt-pn]::after{top:var(--ddt-pn-top,0);left:var(--ddt-open-x,0px);margin-top:0}
 .ddt-host .ProseMirror table{-webkit-mask-image:none!important;mask-image:none!important}
 .ddt-host .ProseMirror [data-ddt-clip]{clip-path:none!important}
+/* A quote over pages is clipped beside its text on the screen; the sheets of the printer are not those. Not in the print copy: there a quote in a window of a table keeps the clip. */
+.ddt-host:not(.ddt-pcdoc) .ProseMirror [data-ddt-cut]{clip-path:none!important}
 /* A table as wide as the page has its right line on the very edge of the printable area, and the printer thins it there (0.5pt of
    0.75pt, and a preview of it can drop it). One pixel off the width keeps the whole line inside; the text keeps its lines and pages.
    Only tables that stand on the page itself: one in a cell is not at the edge. A table with a split row has its own rule below. */

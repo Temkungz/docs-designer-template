@@ -443,6 +443,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     const boxes = (page: number) => headerFooterView.printBoxes(layout, headerFooter, m, pageCount, headerFooterReserve, page)
     const imp = (el: HTMLElement, name: string, value: string): void => el.style.setProperty(name, value, 'important')
     return {
+      spareBelow: m.pageHeight - m.marginTop - m.contentHeight - mmToPx(margins.bottomMm),
       first(pm) {
         imp(pm, 'padding-top', `${gap}px`)
         imp(pm, 'position', 'relative')
