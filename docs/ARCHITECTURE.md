@@ -1,6 +1,6 @@
 # Architecture
 
-_Last edited: 2026-12-24 20:20 (Asia/Bangkok)_
+_Last edited: 2026-12-26 21:15 (Asia/Bangkok)_
 
 Goal: a Word-like page + ruler editor (A4 by default) that works in any frontend (plain HTML, PHP/Go templates, React, Vue, Next.js).
 The backend only stores JSON; it never runs this code.
@@ -117,6 +117,10 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
 5. Page count comes from the last page break and the bottom of the content. Page numbers are drawn as overlays.
 6. Printing: every spacer becomes a real CSS page break (`break-after: page`) and the page margins become an `@page` rule
    (`size: <width>mm <height>mm` plus the layout margins, built in `src/core/styles.ts`), so the printed page boundaries equal the on-screen ones.
+   A page break between two rows of a table is a spacer row (`tr.ddt-pagebreak`). In print it is drawn as a block like the other spacers, except in Firefox, which takes no break after
+   such a row: there it stays a table row (since 0.32.6, `@supports (-moz-orient:inline)` in `src/core/styles.ts`). Its cell is then drawn as a row of its own and has no width, so
+   `anchorPrintBoxes` (`src/core/print-copy.ts`) gives the header, footer and number boxes in it the width of the text area as a length, and the line of a quote that the print copy puts
+   in that row is taken out of the flow (positioned), or it would take a column of the table.
    Page numbers are printed through the margin boxes of the same `@page` rule (bottom-aligned and padded by the number's distance (`PAGE_NUMBER_BOTTOM_MM` = 15 mm, or the CSS variable `--ddt-page-number-bottom`, read by `readNumberBottomMm` in `src/core/editor.ts` at every layout and in `beforeprint`; 0.27.0, 10 mm before), the distance the screen uses, so the printed number is at the screen height; Chrome and Edge; `CSSMarginRule` is the sign of a browser that has them). Safari and Firefox have none, so on
    `beforeprint` the editor gives each page its number (`data-ddt-pn`, the text from `pageNumberFormat`): the editor itself for the first page, the page break that opens it for the others, and that
    break is moved to the top of its sheet (`data-ddt-pnb`: `break-before:page` instead of `break-after`). One rule in `BASE_CSS` draws the number in a `::after` placed from the top of the sheet

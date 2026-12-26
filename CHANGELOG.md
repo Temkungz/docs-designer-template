@@ -11,6 +11,17 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.6 - 2026-12-26
+
+### Fixed
+
+- In a print from Firefox, a page that ended between two rows of a table did not end there: the rows ran over the foot of the sheet, the sheets after it started lower than on screen or a blank sheet was left, and the header, footer and page number of those sheets were missing or stood in the wrong place. The sheets now start with the same rows as the pages on screen, each with its header, footer and number, also for a table in a quote or in a list (tried with Firefox 162 on Linux; 0.32.5 was wrong). Chrome and Safari print as before.
+
+### Changed
+
+- Tests: `print-row-break.spec.mjs` checks, in print media, that the row of a page break stays a table row in Firefox and that the header and footer in it are as wide as the text area.
+- Docs: README, Known limits: the line about a merged cell in Safari says what 0.32.3 fixed, and a new line describes a table with many merged cells that Firefox still prints wrong.
+
 ## 0.32.5 - 2026-12-26
 
 ### Fixed

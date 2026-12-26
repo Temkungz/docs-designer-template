@@ -33,18 +33,23 @@ export function anchorPrintBoxes(paper: HTMLElement): void {
   // CSS zoom around the editor scales the rectangles, not the computed lengths
   const scale = pm.offsetWidth ? pm.getBoundingClientRect().width / pm.offsetWidth : 1
   const [left, right] = contentEdges(view, pm)
-  const found: Array<[HTMLElement, number, number]> = []
+  const found: Array<[HTMLElement, number, string]> = []
   for (const el of pm.querySelectorAll<HTMLElement>('.ddt-pagebreak')) {
-    const carrier = el.tagName === 'TR' ? (el.firstElementChild as HTMLElement | null) : el
+    const row = el.tagName === 'TR'
+    // not the first child: the line of a quote is put before the cell
+    const carrier = row ? el.querySelector<HTMLElement>(':scope>td') : el
     if (!carrier || !(carrier.hasAttribute('data-ddt-pn') || carrier.querySelector(':scope>.ddt-hf-printed'))) continue
     const [from, to] = contentEdges(view, blockAround(view, el, pm))
-    found.push([carrier, (from - left) / (scale || 1), (right - to) / (scale || 1)])
+    const before = (from - left) / (scale || 1)
+    // the cell of a spacer row is drawn as a row of its own and has no width: its boxes get the width of the text area as a length
+    const width = row ? `${(right - left) / (scale || 1)}px` : `calc(100% + ${before + (right - to) / (scale || 1)}px)`
+    found.push([carrier, before, width])
   }
   if (copy) copy.style.cssText = hidden
-  for (const [carrier, before, after] of found) {
+  for (const [carrier, before, width] of found) {
     carrier.setAttribute('data-ddt-open', '')
     carrier.style.setProperty('--ddt-open-x', `${-before}px`)
-    carrier.style.setProperty('--ddt-open-w', `calc(100% + ${before + after}px)`)
+    carrier.style.setProperty('--ddt-open-w', width)
   }
 }
 

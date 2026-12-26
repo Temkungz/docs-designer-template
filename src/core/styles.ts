@@ -145,6 +145,9 @@ tr.ddt-pagebreak,tr.ddt-pagebreak>td{display:table-row;border:0;padding:0;backgr
 .ddt-pagebreak,.ddt-pb-fill{display:block!important;width:auto!important;height:0!important;break-after:page;page-break-after:always}
 .ddt-pb-line[data-ddt-gap]{display:inline!important;width:auto!important}
 tr.ddt-pagebreak,tr.ddt-pagebreak>td{height:0!important}
+/* Firefox takes no page break after a table row that is drawn as a block: between two rows of a table the break stays a row (-moz-orient is a property only its engine has). */
+/* The line of a quote that such a row draws (print-copy.ts) is taken out of the row, or it would be a cell of its own and push the spacer cell to the next column. */
+@supports (-moz-orient:inline){tr.ddt-pagebreak{display:table-row!important}tr.ddt-pagebreak>ddt-bar{position:absolute!important}}
 .ddt-host .ProseMirror .selectedCell{background-image:none}
 .ddt-cards,.ddt-pagenum,.ddt-rowcuts,.ddt-own-caret,.ddt-hf-layer{display:none}
 .ddt-hf-editing .ddt-host .ProseMirror{opacity:1!important}
