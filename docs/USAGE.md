@@ -286,7 +286,7 @@ export default function App() {
         onChange={setValue}
         onLayoutChange={(layout) => setValue((v) => (v ? { ...v, layout } : v))}
         onPagesChange={setPages}
-        style={{ height: '80vh' }}
+        style={{ height: '80vh', overflow: 'auto' }}
       />
 
       <button onClick={() => fetch('/api/doc', { method: 'PUT', body: JSON.stringify(ref.current?.getValue()) })}>Save</button>
@@ -294,6 +294,9 @@ export default function App() {
   )
 }
 ```
+
+A fixed height needs `overflow: 'auto'` with it: the pages then scroll inside that box. With a height alone they run past the box and cover
+whatever comes after it. To let the whole web page scroll instead, leave both out.
 
 What the component takes care of for you:
 
@@ -330,17 +333,18 @@ const save = () => fetch('/api/doc', { method: 'PUT', body: JSON.stringify(desig
 <template>
   <span>Pages: {{ pages }}</span>
   <button @click="save">Save</button>
-  <DocsDesigner ref="designer" v-model:value="doc" toolbar ruler style="height: 80vh" @pages-change="pages = $event" />
+  <DocsDesigner ref="designer" v-model:value="doc" toolbar ruler style="height: 80vh; overflow: auto" @pages-change="pages = $event" />
 </template>
 ```
 
-- Props are the same as in React (section 9). Events: `@change`, `@layout-change`, `@pages-change`, `@ready`, `@mode-change`, `@invalid-data`.
+- A fixed height needs `overflow: auto` with it: the pages then scroll inside that box, with the toolbar and the ruler staying at its top. With a height alone they run past the box and cover whatever comes after it.
+- Props are the same as in React (section 9). Events: `@change`, `@layout-change`, `@header-footer-change`, `@pages-change`, `@ready`, `@mode-change`, `@invalid-data`.
 - `v-model:value` writes back every change of the text. Margins and line spacing fire `@layout-change`, not `@change`: keep them with `@layout-change="doc && (doc = { ...doc, layout: $event })"`.
 - Replace the document to load another one (`doc.value = next`); changing it in place is not watched.
 - The component works in server rendering (Nuxt): the server renders an empty box and the editor is created in the browser. No Vite or compiler option is needed.
 - The component ref has the methods listed in section 9; use it once the component is mounted.
 
-The automated tests run the component with real Vue in a browser (`tests/browser/vue.spec.mjs`), written with render functions. It has not been tried by hand in a Vite or Nuxt app.
+The automated tests run the component with real Vue in a browser (`tests/browser/vue.spec.mjs`), written with render functions. The component was also tried in a new Vite + Vue app, with the mouse and the keyboard driven by a program. It has not been tried by a person, or in a Nuxt app.
 
 You can also use the tag itself in a template (`<docs-designer-template :value.prop="doc" @change="...">`, with `isCustomElement` set in the Vue compiler options and `import 'docs-designer-template/full'`).
 
@@ -625,13 +629,13 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `headerFooter`, `headerFooterOptions`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `headerFooter`, `headerFooterOptions`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onHeaderFooterChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
 Ref: `getValue setValue getLayout setLayout getPageCount getHeaderFooter setHeaderFooter editHeaderFooter closeHeaderFooter getHeaderFooterEditing getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
 ### `<DocsDesigner>` (Vue)
 
-Props: the React ones without the `on...` callbacks, `className` and `style` (Vue passes `class` and `style` to the box). `value` works with `v-model:value`. Events: `change`, `update:value`, `layout-change`, `pages-change`, `ready`, `mode-change`, `invalid-data`.
+Props: the React ones without the `on...` callbacks, `className` and `style` (Vue passes `class` and `style` to the box). `value` works with `v-model:value`. Events: `change`, `update:value`, `layout-change`, `header-footer-change`, `pages-change`, `ready`, `mode-change`, `invalid-data`.
 Ref: the same methods as the React ref.
 
 ### `createDocumentEditor(options)` (no component)

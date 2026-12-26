@@ -11,6 +11,14 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.8 - 2026-12-27
+
+No change to the library code.
+
+### Changed
+
+- Docs: docs/USAGE.md. The React and Vue examples that give the editor a fixed height now also set `overflow: auto`: without it the pages ran past the box and covered what came after. The lists of Vue events now name `header-footer-change`, and the list of React props names `onHeaderFooterChange`. The note about which apps the Vue component was tried in is up to date.
+
 ## 0.32.7 - 2026-12-27
 
 ### Fixed
