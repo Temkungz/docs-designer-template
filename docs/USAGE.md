@@ -379,7 +379,15 @@ editor.setLayout({ size: 'custom', widthMm: 176, heightMm: 250 }) // your own pa
 - A change of size keeps the margins. Only when two opposite margins leave less than 20 mm for text (possible on a custom paper narrower or shorter than 140 mm) are both made smaller, and you get a report (`margin-too-large`). Going back to a larger paper does not bring the old values back.
 - The paper is a setting of the document like the margins. Changed from the toolbar (or the margins from the ruler), it is one undo step: Ctrl/Cmd+Z puts the old paper back and Ctrl/Cmd+Shift+Z brings the new one (since 0.22.2), in order with the typing. Your own code decides: `editor.setLayout({ size: 'Letter' })` is not recorded (as before), `editor.setLayout({ size: 'Letter' }, { undoable: true })` is one undo step, and `{ preview: true }` shows a change that is still going on (a drag) without recording it. The editor option `layoutHistory: false` (attribute `layout-history="false"`, React and Vue prop `layoutHistory`) keeps the layout out of the history altogether, so Ctrl+Z only reaches the text.
 - A paragraph indent keeps its distance in mm. On much narrower paper a large indent is drawn no further than the text area allows (at least 10 mm are left for the text, the same limit as the ruler); the value in the document does not change and is drawn in full again on wide paper (since 0.25.0). `shrinkIndent: false` (attribute `shrink-indent="false"`) draws the stored value as it is.
-- Printing asks the browser for a sheet of the same size. The paper in the printer and the print dialog are still the person's choice.
+- Printing asks the browser for a sheet of the same size, but no web page can set the paper of a real printer. What the person gets depends on where they print:
+
+  | Printing to | The paper that is selected |
+  | --- | --- |
+  | Save as PDF in Chrome or Firefox | the document's size and orientation |
+  | Save as PDF in Safari | the paper chosen in the print dialog: set Paper Size and Orientation to match the document |
+  | A real printer, any browser | the printer's default paper (Chrome also remembers the paper chosen last): choose the document's size in the dialog |
+
+  Someone who often prints another size can add a second printer entry in the operating system with that size as its default paper (tried with simulated printers on Linux only). In Chrome on macOS, "Open PDF in Preview" and "Print using system dialog" did not use the document's size when tried; "Save as PDF" did. If your app is not a plain web page (a print service of your own, a managed browser policy) it can read the size with `pageSizeMm(editor.getLayout())`.
 - `pageSizeMm(layout)` from `docs-designer-template` gives the width and height in mm as the page is shown; `PAGE_SIZES_MM` lists the named sizes in portrait.
 - A library older than 0.15.0 opens such a document on A4 portrait and reports it (`unknown-size` for a size other than A4).
 
@@ -754,7 +762,7 @@ With `createDocumentEditor` call `ed.setEditable(false)` / `ed.setEditable(true)
 
 **Quotes over pages.** A quote that goes on to the next page keeps the line at its side beside the text only, on screen and on paper (since 0.32.3). The line is the left border of `blockquote`, so your CSS sets its width, style and colour. If your CSS gives a quote more borders than the left one, the screen cuts all of them at the page end, but a print with a header or footer redraws the left one only.
 
-**Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the editor's pages come out, on a sheet of the document's paper size (in Safari the person sets Paper Size and Orientation in the print dialog to match the document; Safari 27.0.1 sets neither from the document. On a larger paper, such as A4 for an A5 document, the text keeps the width of the document (since 0.32.4); a paper that is narrower or shorter can cut it off or add sheets). Your header, side panels, buttons, the toolbar and
+**Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the editor's pages come out. Save as PDF in Chrome and Firefox uses the document's paper size; in Safari, and on a real printer in any browser, the person chooses it in the print dialog (see "Paper size" above). On a larger paper, such as A4 for an A5 document, the text keeps the width of the document (since 0.32.4); a paper that is narrower or shorter can cut it off or add sheets. Your header, side panels, buttons, the toolbar and
 the ruler are left out, even though they are on the same web page. Behind the scenes the library hides everything that is not the editor (or a box that contains it) and removes
 the padding, border, size limit and clipping of the boxes around it, so the pages start at the corner of the paper and break exactly where they break on screen.
 It is on by default. To switch it off and print the whole web page (the pages still break like on screen), set `print-only="false"` on the tag, `printOnly: false` in

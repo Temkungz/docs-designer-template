@@ -11,6 +11,17 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.5 - 2026-12-26
+
+### Fixed
+
+- In the print of a table with a row cut over pages, everything after a page break between two rows stood 1 px higher than on screen, and 1 px more after each further one. A row that started a sheet then lost its top line (seen under a repeated header row), and over many pages its text could reach the top edge of the sheet. The rows now stand where the screen has them, and a row that starts a sheet has its whole top line.
+
+### Changed
+
+- Tests: `print-copy.spec.mjs` checks that the rows of the printed table stand where they stand on screen, and that a row starting a sheet has its top line.
+- Docs: README, USAGE, FEATURES and the demo say which paper is selected when printing: no web page can set the paper of a real printer; Save as PDF takes the document's size in Chrome and Firefox, not in Safari.
+
 ## 0.32.4 - 2026-12-26
 
 ### Fixed

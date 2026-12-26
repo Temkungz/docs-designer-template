@@ -333,6 +333,8 @@ export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet }
         frozen.style.setProperty('padding', '0')
         frozen.style.setProperty('border', '0')
       }
+      // a spacer row: without its class the cell would be a table cell again and the row 1px lower than on the screen, a px more on every sheet
+      if (spacer.tagName === 'TR') (frozen.firstElementChild as HTMLElement | null)?.style.setProperty('display', 'table-row')
       frozen.classList.remove('ddt-pagebreak', 'ddt-pb-fill', 'ddt-pb-line')
     })
     // The print rules of a split table, the pinned rows and the page numbers of the real document do not belong in a window of the copy.
@@ -349,6 +351,18 @@ export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet }
       const from = Math.max(top, start)
       const to = Math.min(bottom, start + metrics.contentHeight)
       if (to - from >= 0.5) windows.push([from, to, page])
+    }
+
+    // A row that starts a sheet (not a cut one): collapsed borders stand half above their row, so the window would clip its top line to half or nothing.
+    const rows = Array.from(real.querySelectorAll<HTMLElement>(':scope>tbody>tr:not(.ddt-pagebreak)'), (row) => ({
+      top: (row.getBoundingClientRect().top - pmRect.top) / scale,
+      cell: row.firstElementChild,
+    }))
+    const topLine = (at: number): string => {
+      const cell = rows.find((row) => Math.abs(row.top - at) < 1)?.cell
+      if (!cell) return ''
+      const border = win.getComputedStyle(cell)
+      return parseFloat(border.borderTopWidth) > 0 ? `${border.borderTopWidth} ${border.borderTopStyle} ${border.borderTopColor}` : ''
     }
 
     const boxes: HTMLElement[] = []
@@ -383,12 +397,20 @@ export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet }
       if (bands) hideOutside(part, bands, from, to)
       inner.append(part)
       frame.append(inner)
-      for (const cut of cuts) {
-        if (cut.y < top - 0.5 || cut.y >= bottom || cut.y < from - 0.5 || cut.y >= to - 0.5) continue
+      const drawLine = (y: number, border: string): void => {
         const line = doc.createElement('div')
-        line.style.cssText = `position:absolute;left:0;width:${width}px;top:${cut.y - from}px;border-top:${cut.border}`
+        line.style.cssText = `position:absolute;left:0;width:${width}px;top:${y}px;border-top:${border}`
         frame.append(line)
       }
+      // (the first window starts where the table does, and a table holds its whole top line)
+      let closedAtTop = i === 0
+      for (const cut of cuts) {
+        if (cut.y < top - 0.5 || cut.y >= bottom || cut.y < from - 0.5 || cut.y >= to - 0.5) continue
+        drawLine(cut.y - from, cut.border)
+        if (cut.y < from + 1) closedAtTop = true
+      }
+      const opening = closedAtTop ? '' : topLine(from)
+      if (opening) drawLine(0, opening)
       boxes.push(frame)
     })
     table.replaceWith(...boxes)

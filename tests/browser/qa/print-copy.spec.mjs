@@ -168,6 +168,24 @@ await check(
   },
 )
 
+await check('the rows in a box stand where they stand on the screen, after several page breaks between rows too', async () => {
+  await mount(docOf(4, table([head(), row(cell([text('Scope')]), cell(sentences(30))), ...shortRows(90)], true)))
+  const tops = (selector) =>
+    page.evaluate((s) => {
+      const t = document.querySelector(s)
+      const y = t.getBoundingClientRect().top
+      return [...t.querySelectorAll(':scope > tbody > tr')].map((r) => r.getBoundingClientRect().top - y)
+    }, selector)
+  const onScreen = await tops('.ProseMirror > table[data-ddt-split]')
+  await printEvent('beforeprint')
+  await page.emulateMedia({ media: 'print' })
+  const inBox = await tops('.ddt-pcdoc div[style*="overflow: hidden"] table')
+  await page.emulateMedia({ media: null })
+  await printEvent('afterprint')
+  assert.equal(inBox.length, onScreen.length)
+  onScreen.forEach((y, i) => assert.ok(Math.abs(inBox[i] - y) < 0.5, `row ${i}: ${inBox[i].toFixed(2)}px in the box, ${y.toFixed(2)}px on the screen`))
+})
+
 if (browserName === 'chromium') {
   const PT = 72 / 25.4
   /** Prints the page (the editor makes its copy on beforeprint) and returns the sheets: their words and ink. */
@@ -206,6 +224,34 @@ if (browserName === 'chromium') {
       const all = sheets.flatMap((s) => s.words.map((w) => w.t))
       for (let i = 1; i <= 30; i++)
         assert.equal(all.filter((t, k) => t === `${i}.` && all[k + 1] === 'The').length >= 1, true, `sentence ${i} of the merged cell is printed`)
+    }
+  })
+
+  await check('a row that starts a sheet has its top line, under a repeated header and without one', async () => {
+    for (const repeatHeader of [true, false]) {
+      // a cut row (so the table is printed in boxes), then enough short rows that whole rows open the sheets after it
+      await mount(docOf(4, table([head(), row(cell([text('Scope')]), cell(sentences(30))), ...shortRows(90)], repeatHeader)))
+      const pages = (await state()).pages
+      const sheets = await printed()
+      assert.equal(sheets.length, pages)
+      let checked = 0
+      sheets.forEach((s, i) => {
+        // sheets that hold only rows of the table: their first text is a short row, or the header row drawn again over one
+        if (i === 0 || !s.words.some((w) => w.t === 'Row') || s.words.some((w) => w.t === 'supplier' || w.t === 'Intro')) return
+        const textTop = Math.round(Math.min(...s.words.map((w) => w.y0)) * (288 / 72))
+        const [from, to] = [Math.round(s.w * 0.15), Math.round(s.w * 0.85)]
+        const lineAt = (y) => {
+          let dark = 0
+          for (let x = from; x < to; x++) if (s.ink(x, y)) dark++
+          return dark > (to - from) * 0.95
+        }
+        // a whole line of 1 CSS px is 3 pixels high at 288 dpi; half of one, or none, is what a box that cuts it leaves
+        let thick = 0
+        for (let y = textTop - 40; y < textTop; y++) if (lineAt(y)) thick++
+        assert.ok(thick >= 2, `repeatHeader ${repeatHeader}, sheet ${i + 1}: the line over the first row is ${thick} px high`)
+        checked++
+      })
+      assert.ok(checked >= 2, `repeatHeader ${repeatHeader}: ${checked} sheets start with a whole row`)
     }
   })
 
