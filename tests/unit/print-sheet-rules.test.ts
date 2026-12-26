@@ -28,11 +28,11 @@ describe('printPageRules', () => {
     expect(sheeted.named).toContain('@bottom-right{content:none}')
   })
 
-  it('makes the text area at least as wide as the page area, for every paper size, orientation and margin', () => {
+  it('gives the printed text the width of the text area, for every paper size, orientation and margin', () => {
     const a4 = printPageRules(layoutOf(), false, 'e1').named
-    expect(a4).toContain('[data-ddt-id="e1"][data-ddt-print-only] .ddt-paper{min-width:175mm!important}')
+    expect(a4).toContain('[data-ddt-id="e1"][data-ddt-print-only] .ddt-paper{width:175mm!important;min-width:175mm!important}')
     const land = printPageRules(layoutOf({ size: 'Letter', orientation: 'landscape' }), false, 'e2').named
-    expect(land).toContain('[data-ddt-id="e2"][data-ddt-print-only] .ddt-paper{min-width:244.4mm!important}')
+    expect(land).toContain('[data-ddt-id="e2"][data-ddt-print-only] .ddt-paper{width:244.4mm!important;min-width:244.4mm!important}')
     // the same with a header or footer, and without page numbers
     expect(printPageRules(layoutOf(), true, 'e3', undefined, false, 15, 0, { topMm: 5, bottomMm: 5 }).named).toContain('min-width:175mm!important')
   })

@@ -247,9 +247,12 @@ export function printPageRules(
   // (a browser clips what is drawn in the margin of `@page`); the editor gives the text its real top margin itself (print-copy.ts).
   // Both lengths written out: it covers every size and landscape with one form, and custom sizes have no name.
   const pageBox = `size:${width}mm ${height}mm;margin:${sheet ? sheet.topMm : m.top}mm ${m.right}mm ${sheet ? sheet.bottomMm : bottom}mm ${m.left}mm;`
-  // The text area at least as wide as the page area. Safari 27.0.1 lays a page out 1.25 times narrower than it is and prints the result 6.7 % too large,
-  // unless something is as wide as the page area: then it shrinks the page back to the real size (WebCore PrintContext::computeAutomaticScaleFactor).
-  const printWidth = `[data-ddt-id="${id}"][data-ddt-print-only] .ddt-paper{min-width:${Math.max(1, Math.round((width - m.left - m.right) * 1000) / 1000)}mm!important}`
+  // The text area is exactly as wide in print as on screen, so the lines break in the same places on any paper. Safari takes the paper size from its print
+  // dialog, not from `size` above: on a larger paper than the document the text would wrap at the width of that paper while the tables keep theirs.
+  // `min-width` too: Safari 27.0.1 lays a page out 1.25 times narrower than it is and prints the result 6.7 % too large, unless something is as wide
+  // as the page area: then it shrinks the page back to the real size (WebCore PrintContext::computeAutomaticScaleFactor).
+  const textWidth = `${Math.max(1, Math.round((width - m.left - m.right) * 1000) / 1000)}mm!important`
+  const printWidth = `[data-ddt-id="${id}"][data-ddt-print-only] .ddt-paper{width:${textWidth};min-width:${textWidth}}`
   // Page numbers are printed by the browser into the bottom right corner of the margin ("n / N"), as high above the bottom edge of the
   // sheet as on screen (the margin box spans the whole bottom margin: bottom-aligned, padded by the same distance); a browser without
   // support for page margin boxes ignores the rule, and the editor draws the number into the document instead (markPrintNumbers).

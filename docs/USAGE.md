@@ -754,17 +754,17 @@ With `createDocumentEditor` call `ed.setEditable(false)` / `ed.setEditable(true)
 
 **Quotes over pages.** A quote that goes on to the next page keeps the line at its side beside the text only, on screen and on paper (since 0.32.3). The line is the left border of `blockquote`, so your CSS sets its width, style and colour. If your CSS gives a quote more borders than the left one, the screen cuts all of them at the page end, but a print with a header or footer redraws the left one only.
 
-**Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the editor's pages come out, on a sheet of the document's paper size. Your header, side panels, buttons, the toolbar and
+**Printing.** When the person presses Ctrl+P (or your code calls `window.print()`), only the editor's pages come out, on a sheet of the document's paper size (in Safari the person sets Paper Size and Orientation in the print dialog to match the document; Safari 27.0.1 sets neither from the document. On a larger paper, such as A4 for an A5 document, the text keeps the width of the document (since 0.32.4); a paper that is narrower or shorter can cut it off or add sheets). Your header, side panels, buttons, the toolbar and
 the ruler are left out, even though they are on the same web page. Behind the scenes the library hides everything that is not the editor (or a box that contains it) and removes
 the padding, border, size limit and clipping of the boxes around it, so the pages start at the corner of the paper and break exactly where they break on screen.
 It is on by default. To switch it off and print the whole web page (the pages still break like on screen), set `print-only="false"` on the tag, `printOnly: false` in
 `createDocumentEditor`, or `printOnly={false}` on `<DocsDesigner>`. Then style the rest of the page yourself with `@media print { ... }`.
 If a page has several editors with this switch on, they all print, one after the other, and nothing else does.
 Each of them starts on a new sheet (undo with CSS: `.ddt-root{page:auto!important;break-before:auto!important}`).
-In Chrome and Edge each also prints with its own paper size and page margins. The WebKit engine of Safari uses those of the last editor for all of them, so give them the same
+In Chrome and Edge each also prints with its own paper size and page margins. The WebKit engine of Safari uses the page margins of the last editor for all of them, and the paper chosen in the print dialog, so give them the same
 if your users print from Safari; Firefox 162 on Linux does the same (it starts a new sheet for each editor, since 0.32.2 without blank sheets). You can mix editors with and without a header or footer (since 0.32.1): while one of them prints a header or
-footer, Safari and Firefox get small `@page` top and bottom margins for every editor, and each makes its own top margin inside the page. Left and right margins and the paper
-size still come from the last editor in Safari.
+footer, Safari and Firefox get small `@page` top and bottom margins for every editor, and each makes its own top margin inside the page. Left and right margins still come from the last editor in Safari, and the paper
+size from the print dialog.
 Printed page numbers also start again at 1 for each editor, like on screen. Chrome and Edge print them into the bottom right corner of the paper margin, 15 mm above the bottom edge of the sheet like on screen (since 0.26.1; 10 mm before 0.27.0); with `printOnly: false`
 they count the whole print job there. Safari and Firefox cannot print into the margin, so since 0.26.0 the library draws the number into the document just before printing, at
 the right edge of the text area of each page, 15 mm above the bottom edge of the sheet like on screen (since 0.26.2; 10 mm before 0.27.0; the same text as on screen, so `pageNumberFormat` applies). Each number is placed from the top of its own sheet, so it stays at that height even

@@ -11,6 +11,17 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.4 - 2026-12-26
+
+### Fixed
+
+- Printed on a paper larger than the document, the text outside tables, the header and the footer wrapped at the width of that paper while the tables kept theirs: the lines broke differently from the screen and the line of a quote ran past its text. Safari takes the paper size from its print dialog, so an A5 document went to A4 unless the person changed it. The text now keeps the width of the document. On a paper of the document's size the lines break as before.
+
+### Changed
+
+- Tests: `header-footer-print.spec.mjs` prints an A5 document on A4 and checks that every word stands where it stands on A5.
+- Docs: README, USAGE and FEATURES say how to print a landscape page or another paper size from Safari: set Paper Size and Orientation in the print dialog to match the document. Safari 27.0.1 sets neither from the document. The notes on several editors no longer say that Safari takes the paper size from the last one. The demo says so next to its paper size menu.
+
 ## 0.32.3 - 2026-12-26
 
 ### Fixed

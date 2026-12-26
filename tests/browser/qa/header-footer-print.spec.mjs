@@ -463,7 +463,7 @@ await check('the printed width is never narrower than the text area (Safari 27.0
     await mount(doc(undefined, layout, body(4)))
     const r = await page.evaluate(() => {
       const css = [...document.querySelectorAll('style[data-ddt-print]')].map((s) => s.textContent).join('\n')
-      const m = /\.ddt-paper\{min-width:([\d.]+)mm!important\}/.exec(css)
+      const m = /\.ddt-paper\{width:([\d.]+)mm!important;min-width:\1mm!important\}/.exec(css)
       const l = window.ed.getLayout()
       const size = DDT.pageSizeMm(l)
       return { min: m ? +m[1] : null, text: size.width - l.marginsMm.left - l.marginsMm.right }
@@ -481,11 +481,42 @@ await chromiumCheck('the printed width changes nothing in Chromium: the text of 
   await printEvent('beforeprint')
   const a = wordsOf(await page.pdf({ preferCSSPageSize: true }))
   await printEvent('afterprint')
-  await page.evaluate(() => document.querySelectorAll('style[data-ddt-print]').forEach((s) => (s.textContent = s.textContent.replace(/\.ddt-paper\{min-width:[^}]*\}/, ''))))
+  await page.evaluate(() => document.querySelectorAll('style[data-ddt-print]').forEach((s) => (s.textContent = s.textContent.replace(/\.ddt-paper\{width:[^}]*\}/, ''))))
   await printEvent('beforeprint')
   const b = wordsOf(await page.pdf({ preferCSSPageSize: true }))
   await printEvent('afterprint')
   assert.equal(JSON.stringify(a), JSON.stringify(b))
+})
+
+await chromiumCheck('on a larger paper than the document (Safari takes the paper from its print dialog) every line stands where it stands on the own paper', async () => {
+  for (const [name, headerFooter] of [['with header and footer', { ...HEADER, ...FOOTER }], ['without', undefined]]) {
+    const print = async (paper) => {
+      await mount(doc(headerFooter, { size: 'A5' }, body(10)))
+      await printEvent('beforeprint')
+      const own = await page.evaluate(() => getComputedStyle(document.querySelector('.ddt-root')).page)
+      if (paper) await page.evaluate(([own, paper]) => {
+        const s = document.createElement('style')
+        s.id = 'other-paper'
+        s.textContent = `@media print{@page{size:${paper}}@page ${own}{size:${paper}}}`
+        document.head.appendChild(s)
+      }, [own, paper])
+      const sheets = wordsOf(await page.pdf({ preferCSSPageSize: true }))
+      await printEvent('afterprint')
+      await page.evaluate(() => document.getElementById('other-paper')?.remove())
+      return sheets
+    }
+    const a5 = await print()
+    const a4 = await print('210mm 297mm')
+    assert.ok(a5.length > 1, `${name}: more than one sheet`)
+    assert.equal(a4.length, a5.length, `${name}: the same number of sheets`)
+    a5.forEach((words, i) => {
+      assert.deepEqual(a4[i].map((w) => w.t), words.map((w) => w.t), `${name}: sheet ${i + 1} holds the same words`)
+      words.forEach((w, k) => {
+        near(a4[i][k].x0, w.x0, 1, `${name}: sheet ${i + 1} word ${k} x`)
+        near(a4[i][k].y0, w.y0, 1, `${name}: sheet ${i + 1} word ${k} y`)
+      })
+    })
+  }
 })
 
 /* Firefox (0.32.2). The layout and the rules are checked here with Chromium made to answer like Firefox where the library asks. What Firefox then prints was
