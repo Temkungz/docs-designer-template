@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-26 21:15 (Asia/Bangkok) - matches version 0.32.6_
+_Last edited: 2026-12-27 00:10 (Asia/Bangkok) - matches version 0.32.7_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.
@@ -22,6 +22,7 @@ How to read the tables:
 | Automatic page breaks (headings kept whole and with the next line, a table row, also one tied to others by a merged cell, is split over pages wherever a page ends, breaks inside long paragraphs; a table as wide as the page prints one pixel narrower so its right line stays whole, since 0.26.4) | ours | - | automatic | yes | unit + browser |
 | Prevent single lines at page breaks (widow / orphan control, on by default) | ours | in the line spacing menu | `setLayout({ widowControl: false })` to switch it off, `layout` attribute / prop | yes (the menu, and a "Try it" line) | unit + browser |
 | Page numbers `n / N` (off by default; on / off at run time); printed too: in the margin in Chrome and Edge (at the height of the screen number, since 0.26.1; 15 mm above the bottom edge of the sheet since 0.27.0, 10 mm before; the distance is the CSS variable `--ddt-page-number-bottom`), drawn into the document just before printing in Safari and Firefox (since 0.26.0, at the height of the screen number since 0.26.3, with the bottom margin of the page lowered to 5 mm there; checked in Firefox 162 on Linux since 0.32.2) | ours | yes (page with a number; follows the `show-page-numbers` attribute both ways) | `showPageNumbers` option / `show-page-numbers` attribute, `setShowPageNumbers()`, `pageNumberFormat`; the on / off switch is the entry "Page numbers" of the toolbar menu "Header & footer" since 0.30.0 (the separate button is the item `pageNumbers`, no longer in the default bar) | yes (switched on, with the menu entry) | unit + browser |
+| The paper does not take the text styles of the web page around it, on screen or in print (since 0.32.7) | ours | - | style the paper with rules that name the editor, such as `.ddt-host .ProseMirror h1 { ... }` | yes (automatic) | browser |
 | Print only the editor's pages (Ctrl/Cmd+P; Save as PDF in Chrome and Firefox uses the document's paper size, in Safari and on a real printer the person chooses it in the print dialog, see README, Known limits). Several editors on one web page each start on a new sheet; their own paper size and margins apply in Chrome and Edge, not in Safari (editors with and without a header or footer can be mixed there since 0.32.1); the Cmd+P preview of Safari 27.0.1 differs from the PDF it saves (a Safari bug, fixed in Safari Technology Preview 259; see README, Known limits) | ours | - | `printOnly` (on by default); the browser print dialog | no (use the browser print) | browser |
 | View mode and edit mode | ours | eye / pencil switch | `setEditable()`, `mode` / `editable` attribute | yes | unit + browser |
 | Document JSON `doc@1`, unknown nodes kept unchanged | ours | - | `getValue()` / `setValue()`, `value` | yes (live JSON box) | unit |
@@ -152,5 +153,6 @@ Template variables, signatures and anything tied to a database are out of scope 
 ## Making it your own
 
 - Toolbar: choose, order and replace buttons (`items`, your own buttons with `CustomToolbarItem`), fonts, icons, labels, sizes, margin presets. See "Toolbar and ruler" in [USAGE.md](USAGE.md).
+- Text on the paper: CSS rules that name the editor (`.ddt-host .ProseMirror ...`); rules of the page for plain elements do not reach it, see "Your page's CSS" in [USAGE.md](USAGE.md).
 - Editor: add your own Tiptap extensions with the `extensions` option (they are appended to the built-in ones). Their nodes and marks load and save like the built-in ones. The demo does not show this: it needs a build step.
 - Use only what you need: the core editor, the ruler, the toolbar, the Web Component and the React and Vue adapters are separate imports.

@@ -28,11 +28,12 @@ const printedRows = async () => {
   const found = await page.evaluate(() => {
     const pm = document.querySelector('.ddt-pcdoc .ProseMirror')
     const area = pm.getBoundingClientRect()
-    return [...pm.querySelectorAll('tr.ddt-pagebreak')].map((tr) => {
+    return [...pm.querySelectorAll('tr.ddt-pagebreak:not([data-ddt-end])')].map((tr) => {
       const cell = tr.querySelector(':scope>td')
       const rowRect = tr.getBoundingClientRect()
       return {
         display: getComputedStyle(tr).display,
+        ended: !!tr.previousElementSibling?.hasAttribute('data-ddt-end'),
         cellPosition: getComputedStyle(cell).position,
         cellOffset: cell.getBoundingClientRect().left - rowRect.left,
         boxes: [...cell.querySelectorAll(':scope>.ddt-hf-printed')].map((box) => {
@@ -51,6 +52,7 @@ const verify = (rows) => {
   assert.ok(rows.length >= 2, `spacer rows: ${rows.length}`)
   for (const [i, r] of rows.entries()) {
     assert.equal(r.display, browserName === 'firefox' ? 'table-row' : 'block', `row ${i}: display`)
+    assert.equal(r.ended, browserName === 'chromium', `row ${i}: an empty row ends the sheet before it (Chrome only)`)
     assert.equal(r.boxes.length, 2, `row ${i}: header and footer`)
     for (const [b, box] of r.boxes.entries()) {
       assert.ok(Math.abs(box.left) < 2 && Math.abs(box.width) < 2, `row ${i} box ${b}: off the text area by ${box.left}px, ${box.width}px`)

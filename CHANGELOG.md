@@ -11,6 +11,19 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.7 - 2026-12-27
+
+### Fixed
+
+- In a print from Firefox, a table with a row or a merged cell cut between two pages lost text: the first line of each following sheet of that table was cut off, a little more on every sheet. The rows of such a table now keep in print the height they have on screen (tried with Firefox 162 on Linux; 0.32.6 and 0.32.5 were wrong).
+- The text styles of the web page around the editor no longer change the text on the paper, on screen or in a PDF: styles set for the whole page (such as `body { text-align: center }`, `letter-spacing`, `text-transform`, `line-height`) and rules for plain elements (such as `p { ... }`, `h1 { ... }`, `ul { list-style: none }`). To style the paper on purpose, name the editor in the rule, for example `.ddt-host .ProseMirror h1 { ... }`. A web page that relied on a plain rule to style the paper has to change it in this way.
+- In Chrome, a sheet that started after a page end between two rows of a table, in a document with a header or a footer, had an extra thin line at its very top, above the header. It is gone.
+
+### Changed
+
+- Tests: new browser tests `host-styles.spec.mjs`, `print-window-rows.spec.mjs` and `print-stray-line.spec.mjs`; `print-row-break.spec.mjs` follows the change to the Chrome print.
+- Docs: README (Browser support and Known limits), docs/USAGE.md (styling the text on the paper), docs/FEATURES.md and docs/ARCHITECTURE.md.
+
 ## 0.32.6 - 2026-12-26
 
 ### Fixed

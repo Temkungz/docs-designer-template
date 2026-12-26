@@ -426,7 +426,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     const pm = getPm()
     if (!pm) return
     const m = metrics()
-    buildPrintCopy({ paper, pm, rowCuts, metrics: m, putNumber, sheet: printSheet() })
+    buildPrintCopy({ paper, pm, rowCuts, metrics: m, putNumber, sheet: printSheet(), freezeRows: firefox })
     if (firefox) anchorPrintBoxes(paper)
   }
   /**
@@ -464,6 +464,18 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
         const carrier = el.tagName === 'TR' ? (el.firstElementChild as HTMLElement | null) : el
         if (!carrier) return
         if (carrier !== el) imp(carrier, 'height', `${gap}px`)
+        // Chrome draws the line that the row above shares with a spacer row a second time, at the top of the sheet that the spacer row starts: a stray
+        // line over the header. So there the sheet is ended by an empty row before it. (Safari and Firefox are left as they are.)
+        if (el.tagName === 'TR' && marginBoxes && !firefox) {
+          const end = el.ownerDocument.createElement('tr')
+          end.className = 'ddt-pagebreak'
+          end.setAttribute('contenteditable', 'false')
+          end.setAttribute('data-ddt-end', '')
+          end.appendChild(el.ownerDocument.createElement('td')).colSpan = (carrier as HTMLTableCellElement).colSpan
+          el.before(end)
+          imp(el, 'break-before', 'auto')
+          imp(el, 'page-break-before', 'auto')
+        }
         // The boxes keep their place from where they would stand in the flow (the top of the sheet's text area) and are moved down by `margin-top`
         const { header, footer } = boxes(page - 1)
         for (const box of [header, footer]) {

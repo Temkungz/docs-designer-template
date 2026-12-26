@@ -150,6 +150,8 @@ export interface PrintCopyOptions {
   putNumber?: (el: HTMLElement, page: number) => void
   /** The sheets of a document with a header or footer: the copy is then made for every document. */
   sheet?: PrintSheet
+  /** Firefox: the rows of a table in a window keep the height they have on screen (see below). */
+  freezeRows?: boolean
 }
 
 /**
@@ -280,7 +282,7 @@ export function removePrintCopy(paper: HTMLElement): void {
  * Makes the print copy. Returns false (and makes nothing) when there is no table with a cut row, or when the page is already in print media:
  * the layout of the screen is gone then (the spacers are collapsed), so the printer lays the real document out as before.
  */
-export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet }: PrintCopyOptions): boolean {
+export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet, freezeRows }: PrintCopyOptions): boolean {
   removePrintCopy(paper)
   const win = pm.ownerDocument.defaultView
   if (!win || win.matchMedia?.('print').matches) return false
@@ -348,6 +350,15 @@ export function buildPrintCopy({ paper, pm, rowCuts, metrics, putNumber, sheet }
     }
     table.style.removeProperty('mask-image')
     table.style.removeProperty('-webkit-mask-image')
+    // Firefox prints the line of a cell thinner than it draws it on screen, so each row came out about a third of a pixel lower: after a few sheets
+    // the first lines of a window stood above it and were lost. There every row (also of a table in a cell) keeps the height it has on screen.
+    if (freezeRows) {
+      const realRows = real.querySelectorAll('tr')
+      table.querySelectorAll('tr').forEach((row, i) => {
+        const height = realRows[i]?.getBoundingClientRect().height
+        if (height) row.style.height = `${height / scale}px`
+      })
+    }
     // One window for each page the table stands on: from the top of the table or of the text area, to its bottom or the end of the text area.
     const windows: [number, number, number][] = []
     for (let page = Math.max(0, Math.floor((top - metrics.marginTop) / metrics.pitch)); ; page++) {

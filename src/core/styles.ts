@@ -62,6 +62,12 @@ export const BASE_CSS = `
 .ddt-root{position:relative;box-sizing:border-box;background:#f3f6fb;padding:24px 0;overflow:auto;display:flex}
 .ddt-root *,.ddt-root *::before,.ddt-root *::after{box-sizing:border-box}
 .ddt-paper{position:relative;flex:none;margin:0 auto}
+/* The paper does not take the text styles of the web page around the editor: a page that centres its text centred the paper and the PDF, while the toolbar
+   showed "left". First the styles the paper would inherit; then the rules a page writes for elements (p, h1, td, ul, strong, span, div or *). The second rule
+   weighs as much as two element selectors (:where() adds nothing), so it wins over "p{...}" and "*{...}" of the page wherever they stand and loses to any rule
+   with a class: a host styles its paper on purpose with rules like .ddt-host .ProseMirror{...} and .ddt-host .ProseMirror h1{...}. */
+.ddt-paper{text-align:start;text-align-last:auto;text-indent:0;text-transform:none;text-shadow:none;letter-spacing:normal;word-spacing:normal;word-break:normal;line-break:auto;-webkit-hyphens:manual;hyphens:manual;white-space:normal;line-height:normal;font-style:normal;font-variant:normal;font-weight:400;font-stretch:normal;font-feature-settings:normal}
+html :where(.ddt-paper,.ddt-host .ProseMirror,.ddt-hf-box,.ddt-hf-live) :is(div,p,h1,h2,h3,h4,h5,h6,ul,ol,li,blockquote,table,colgroup,col,thead,tbody,tfoot,tr,td,th,span,strong,em,b,i,u,s,code,a,br){font-family:revert;font-size:revert;font-style:revert;font-variant:revert;font-weight:revert;font-stretch:revert;font-feature-settings:revert;line-height:revert;color:revert;letter-spacing:revert;word-spacing:revert;text-align:revert;text-align-last:revert;text-indent:revert;text-transform:revert;text-shadow:revert;white-space:revert;word-break:revert;hyphens:revert;list-style:revert;text-decoration:revert}
 .ddt-pagecard{position:absolute;left:0;right:0;background:#fff;box-shadow:0 10px 28px rgba(15,23,42,.14)}
 .ddt-host{position:relative;z-index:1}
 /* The header and the footer of the pages (src/core/header-footer-view.ts): drawn read only between the white sheets and the text. Look: --ddt-hf-font-family,
