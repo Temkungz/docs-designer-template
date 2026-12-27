@@ -11,6 +11,18 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.32.9 - 2026-12-27
+
+### Fixed
+
+- React: with `ruler` on and the component's own box scrolling itself (a fixed height with `overflow: auto`), the top ruler stood off the paper by half the width of the scrollbar, where scrollbars take room (Windows, or a Mac set to always show them). The ruler now keeps the same room free. The Web Component and the Vue component did not have this problem.
+- WebKit, documents with a header or a footer: when the header or footer changed its height by itself (a web font that arrives, a changed font size variable), the browser reported "ResizeObserver loop completed with undelivered notifications" as an error on the web page. The pages are now laid out again in the next frame.
+- The correction for a line that a page break pushes onto an extra line of its own (it happens in Firefox on Windows) now tries up to six times instead of three. With three, one line could still run into the bottom margin in WebKit and Firefox in the test that forces this at every page break.
+
+### Changed
+
+- Tests: the React browser test checks the ruler over a box with a visible scrollbar. The page number room test no longer depends on where a page happens to end, so it also holds in Firefox. The typing speed test now names the number of characters it types (360, not 200).
+
 ## 0.32.8 - 2026-12-27
 
 No change to the library code.

@@ -130,12 +130,22 @@ export function createHeaderFooterView(options: { doc: Document; layer: HTMLElem
   let boxes: HTMLElement[] = []
   const heights = (): string => boxes.map((box) => box.offsetHeight).join(',')
   let measuredHeights = ''
+  const changed = (): boolean => !!measured && heights() !== measuredHeights
+  let frame = 0
   const observer =
     typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => {
-          if (!measured || heights() === measuredHeights) return
-          measured = null
-          options.onResize()
+          if (!changed() || frame) return
+          // Measured again in the next frame, not here: laying the pages out inside the observer's own turn changes sizes that are
+          // being watched, and browsers report that to the web page as an error ("ResizeObserver loop ...", seen in WebKit).
+          const view = doc.defaultView
+          if (!view) return
+          frame = view.requestAnimationFrame(() => {
+            frame = 0
+            if (!changed()) return
+            measured = null
+            options.onResize()
+          })
         })
       : null
 
@@ -232,6 +242,8 @@ export function createHeaderFooterView(options: { doc: Document; layer: HTMLElem
     },
     destroy() {
       observer?.disconnect()
+      if (frame) doc.defaultView?.cancelAnimationFrame(frame)
+      frame = 0
       layer.textContent = ''
     },
   }

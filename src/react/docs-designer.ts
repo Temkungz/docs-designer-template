@@ -109,6 +109,35 @@ export interface DocsDesignerProps {
   style?: CSSProperties
 }
 
+/**
+ * The top ruler stands above the component's own box, not in it. When that box scrolls itself (`style={{ height, overflow: 'auto' }}`),
+ * a scrollbar that takes room narrows the pages but not the ruler, so the ruler keeps the same room free: a see-through border, which
+ * still shows the ruler's background and leaves the padding (the room for the side ruler) alone. In the element the ruler is inside the box.
+ */
+function keepRulerClearOfScrollbar(body: HTMLElement, ruler: HTMLElement): () => void {
+  const view = body.ownerDocument.defaultView
+  if (!view?.ResizeObserver) return () => {}
+  const room = (px: number): string => (px >= 1 ? `${px}px solid transparent` : '')
+  const update = (): void => {
+    const css = view.getComputedStyle(body)
+    const borderLeft = Math.round(parseFloat(css.borderLeftWidth) || 0)
+    const borderRight = Math.round(parseFloat(css.borderRightWidth) || 0)
+    // The scrollbar is on the left in a right-to-left box.
+    const left = body.clientLeft - borderLeft
+    ruler.style.borderLeft = room(left)
+    ruler.style.borderRight = room(body.offsetWidth - body.clientWidth - borderLeft - borderRight - left)
+  }
+  // The observer hears of a scrollbar that comes or goes: it changes the room inside the box.
+  const observer = new view.ResizeObserver(update)
+  observer.observe(body)
+  update()
+  return () => {
+    observer.disconnect()
+    ruler.style.borderLeft = ''
+    ruler.style.borderRight = ''
+  }
+}
+
 /** The element adds the same with the style of its own host (src/element). */
 const RAIL_STYLE = sideRulerCss('[data-ddt-react-ruler]:has(+ [data-ddt-react] .ddt-element-vrail)')
 
@@ -380,7 +409,9 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     if (!wantRuler || !editor || !host || !body) return undefined
     const onMarginsChange = (marginsMm: PageLayout['marginsMm'], final: boolean): void => editor.setLayout({ marginsMm }, final ? { undoable: true } : { preview: true })
     const { labels, indentLabels, indentGuide, indentValueInput } = JSON.parse(rulerTexts) as RulerTextOptions
+    let releaseRoom: (() => void) | null = null
     if (parts !== 'side') {
+      releaseRoom = keepRulerClearOfScrollbar(body, host)
       rulerRef.current = createIndentRuler(editor, createRuler, {
         element: host,
         orientation: 'horizontal',
@@ -404,6 +435,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       sideRulerRef.current = createSideRuler({ editor, body, factory: createRuler, unit, labels, onMarginsChange })
     }
     return () => {
+      releaseRoom?.()
       sideRulerRef.current?.destroy()
       sideRulerRef.current = null
       rulerRef.current?.destroy()

@@ -25,6 +25,10 @@ const table = (rows) => ({
   ],
 })
 const PARAS = Array.from({ length: 14 }, (_, i) => words(`P${i}`, 22))
+// One paragraph of 200 short lines at line spacing 1 (5.6 mm a line) fills a page to within one line of its lowest point, which is 3 mm above
+// the bottom margin, so without the reserve the text surely reaches into the number. With lines of 7.3 mm (spacing 1.3, PARAS) it depends on a
+// fraction of a pixel where a page ends: in Firefox no page reached it.
+const LINES = [{ type: 'paragraph', content: Array.from({ length: 200 }, (_, i) => [...(i ? [{ type: 'hardBreak' }] : []), { type: 'text', text: `line ${i + 1}` }]).flat() }]
 const layoutOf = (bottom, extra = {}) => ({ marginsMm: { top: 20, right: 20, bottom, left: 20 }, ...extra })
 const MM = 96 / 25.4
 const LINE_MM = 16 / MM
@@ -85,8 +89,13 @@ for (const [name, opts, layout] of [
     const old = await screen(doc, { showPageNumbers: true, pageNumberReserve: false })
     // the number's box ends 15 mm above the edge and is 4.2 mm tall; no text may reach into it (1 px of rounding)
     on.fromFootMm.slice(0, -1).forEach((mm, i) => assert.ok(mm >= 15 + LINE_MM - 0.3, `page ${i + 1}: text ends ${mm.toFixed(2)} mm above the edge, the number needs ${(15 + LINE_MM).toFixed(2)}`))
-    // (where the lines of the first case land is by luck: only the A4 case has to show that the text would have reached the number)
-    if (name.startsWith('A4 portrait')) assert.ok(old.fromFootMm.some((mm) => mm < 15 + LINE_MM - 0.3), 'without the reserve the text does reach into the number (otherwise this case proves nothing)')
+    // (only the A4 cases have to show that the text would have reached the number: without that they would prove nothing)
+    if (name.startsWith('A4 portrait')) {
+      const free = await screen(makeDoc(LINES, { ...layout, lineHeight: 1 }), { showPageNumbers: true, pageNumberReserve: false })
+      assert.ok(free.fromFootMm.some((mm) => mm < 15 + LINE_MM - 0.3), 'without the reserve the text does reach into the number (otherwise this case proves nothing)')
+      const kept = await screen(makeDoc(LINES, { ...layout, lineHeight: 1 }), { showPageNumbers: true, ...opts })
+      kept.fromFootMm.slice(0, -1).forEach((mm, i) => assert.ok(mm >= 15 + LINE_MM - 0.3, `short lines, page ${i + 1}: text ends ${mm.toFixed(2)} mm above the edge`))
+    }
     assert.ok(on.pages >= old.pages, 'earlier breaks never make fewer pages')
     assert.deepEqual(on.layout.marginsMm, layout.marginsMm, 'the margins as set')
     assert.deepEqual(on.saved.marginsMm, layout.marginsMm, 'the saved layout')
@@ -94,7 +103,7 @@ for (const [name, opts, layout] of [
 }
 
 await check('numbers off: no reserve (the breaks are those of pageNumberReserve: false); switching them on moves the breaks, switching off brings them back', async () => {
-  const doc = makeDoc(PARAS.concat(PARAS), layoutOf(10))
+  const doc = makeDoc(LINES, layoutOf(10, { lineHeight: 1 }))
   const plain = await screen(doc, { showPageNumbers: false })
   const none = await screen(doc, { showPageNumbers: true, pageNumberReserve: false })
   assert.deepEqual(plain.breaks, none.breaks)

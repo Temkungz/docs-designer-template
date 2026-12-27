@@ -88,13 +88,13 @@ await check('300 pages: pure relayout cost (layoutNow after a 1-char edit) at st
   }
 })
 
-await check('300 pages: holding a key (200 chars, no waits) ends consistent after settle; no char lost or reordered', async () => {
+await check('300 pages: holding a key (360 chars, no waits) ends consistent after settle; no char lost or reordered', async () => {
   await focusEditor()
   const before = await page.evaluate(() => {
     window.ed.tiptap.commands.setTextSelection(3)
     return window.ed.tiptap.state.doc.textContent.length
   })
-  const text = Array.from({ length: 40 }, (_, i) => '\u0e01\u0e47\u0e17\u0e35\u0e48\u0e1c\u0e39\u0e49' + (i % 10)).join('') // 200 chars with combining marks
+  const text = Array.from({ length: 40 }, (_, i) => '\u0e01\u0e47\u0e17\u0e35\u0e48\u0e1c\u0e39\u0e49' + (i % 10)).join('') // 360 chars with combining marks
   const marker = text.replace(/[^\d]/g, '')
   const t0 = Date.now()
   await page.keyboard.type(text, { delay: 0 })
@@ -102,7 +102,7 @@ await check('300 pages: holding a key (200 chars, no waits) ends consistent afte
   await page.waitForTimeout(800)
   await settle()
   const doc = await page.evaluate(() => window.ed.tiptap.state.doc.textContent)
-  console.log(`      (200 chars typed with delay 0 into 300-page doc: ${typedMs} ms wall)`)
+  console.log(`      (360 chars typed with delay 0 into 300-page doc: ${typedMs} ms wall)`)
   assert.equal(doc.length, before + [...text].length, 'typed chars lost or duplicated')
   assert.ok(doc.includes(text), 'typed text altered/reordered')
   const r = await invariantTol()

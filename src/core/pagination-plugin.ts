@@ -808,7 +808,9 @@ export const Pagination = Extension.create<PaginationOptions>({
               }
               correct('round ' + round)
               pageCount = result.pageCount
-              if (round === 3) break
+              // Every try can show the next page that needs it. Three were not always enough (WebKit and Firefox needed five when the test
+              // forces an extra line at every break); a layout without such a line stops after the first.
+              if (round === 6) break
               const originEnd = originY()
               const drawn = view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak')
               if (drawn.length !== resolved.length) break

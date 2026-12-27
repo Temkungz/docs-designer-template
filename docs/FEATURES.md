@@ -1,6 +1,6 @@
 # Features
 
-_Last edited: 2026-12-27 03:34 (Asia/Bangkok) - matches version 0.32.8_
+_Last edited: 2026-12-27 05:20 (Asia/Bangkok) - matches version 0.32.9_
 
 What the library can do, where each thing comes from, and how to reach it when there is no toolbar button.
 Everything here is a default you can change: see "Making it your own" at the end.

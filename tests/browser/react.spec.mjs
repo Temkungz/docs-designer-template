@@ -1,7 +1,8 @@
 // The React adapter in a real browser (React 19, StrictMode). Run: node tests/browser/react.spec.mjs
 // A tiny app is bundled with esbuild; 'docs-designer-template/react' is aliased to src/react.
 import assert from 'node:assert/strict'
-import { launch, makeDoc } from './_shared/harness.mjs'
+import { chromium } from 'playwright'
+import { browserName, chromiumPath, launch, makeDoc } from './_shared/harness.mjs'
 import { bundleReactApp, openBlankPage, makeChecker } from './_shared/bundles.mjs'
 
 const appSource = `
@@ -220,6 +221,44 @@ await check('paper wider than the window: the top ruler follows sideways scrolli
   assert.ok(Math.abs(after.paper - after.ruler) <= 1, `after A4: paper ${after.paper} ruler ${after.ruler}`)
   assert.ok((await page.evaluate(() => window.__log.renders)) - before < 8, 'rendering must settle')
   await page.setViewportSize({ width: 1100, height: 900 })
+})
+
+// Headless Chromium draws no scrollbars, so this check has its own browser that does (they take room, as on Windows).
+await check('a component box that scrolls itself: its scrollbar does not push the pages out from under the top ruler', async () => {
+  if (browserName !== 'chromium') return console.log(`   (needs Chromium, running ${browserName}: not checked)`)
+  const withBars = await chromium.launch({ executablePath: chromiumPath(), args: ['--no-sandbox'], ignoreDefaultArgs: ['--hide-scrollbars'] })
+  try {
+    const { page } = await openBlankPage(withBars)
+    await page.addScriptTag({ content: await bundleReactApp(appSource) })
+    await page.evaluate((d) => window.__mount(d), initial)
+    const settled = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 40)))))
+    await settled()
+    await page.evaluate(() => {
+      window.__setRuler(true)
+      Object.assign(document.querySelector('.designer').style, { height: '400px', overflow: 'auto' })
+    })
+    const read = () => page.evaluate(() => {
+      const box = document.querySelector('.designer')
+      const left = (s) => document.querySelector(s).getBoundingClientRect().left
+      return { bar: box.offsetWidth - box.clientWidth, off: left('.ddt-ruler--horizontal') - left('.ddt-paper') }
+    })
+    for (const parts of ['both', 'top']) {
+      await page.evaluate((p) => window.__setRulerParts(p), parts)
+      await settled()
+      const s = await read()
+      assert.ok(s.bar > 0, 'no scrollbar to test with')
+      assert.ok(Math.abs(s.off) <= 1, `${parts}: ruler is ${s.off}px from the paper, scrollbar ${s.bar}px`)
+    }
+    // The scrollbar goes away again: so does the room kept for it.
+    await page.evaluate(() => Object.assign(document.querySelector('.designer').style, { height: '', overflow: '' }))
+    await settled()
+    const free = await read()
+    assert.equal(free.bar, 0)
+    assert.ok(Math.abs(free.off) <= 1, `without scrollbar: ${free.off}px`)
+    assert.equal(await page.evaluate(() => document.querySelector('[data-ddt-react-ruler]').style.borderRightWidth), '')
+  } finally {
+    await withBars.close()
+  }
 })
 
 await check('unmount removes the editor DOM and the <style data-ddt-print> from <head>', async () => {
