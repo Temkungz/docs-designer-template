@@ -24,8 +24,9 @@ export interface LayoutUnit {
    */
   repeat?: number
   /**
-   * The content of a unit that is split across pages although it is one box: a table row taller than a page. One entry per cell, with
+   * The content of a unit that is split across pages although it is one box: a table row that a page ends in. One entry per cell, with
    * that cell's lines and blocks in the same coordinates as this unit. Every cell is paginated on its own, next to the others.
+   * A unit in such a cell can have `cells` itself: a row of a table in the cell that is too tall for any page (and so on, level by level).
    */
   cells?: LayoutUnit[][]
   /** With `cells`: distance from the row's edge to a cell's content (padding and border), kept free at both ends of every page. */
@@ -67,6 +68,16 @@ export interface PageBreakResult {
   cellUnit?: number
   /** With `cell` of a group of rows tied by merged cells: the row the cell starts in. */
   row?: number
+  /**
+   * A break further in: `cellUnit` is then a row of a table in the cell that is split itself, and these are the cell and the unit in it,
+   * level by level ([cell, unit] or [cell, unit, cell, unit, ...]).
+   */
+  deeper?: number[]
+}
+
+/** Where a break is inside its unit: [] before the unit itself, else [cell, unit] for each level of split rows. */
+function breakPath(b: Pick<PageBreakResult, 'cell' | 'cellUnit' | 'deeper'>): number[] {
+  return b.cell === undefined ? [] : [b.cell, b.cellUnit as number, ...(b.deeper ?? [])]
 }
 
 export interface PaginationOptions {
@@ -82,7 +93,12 @@ export interface PaginationResult {
    * must not share the growth of a cell among themselves the way a table does, or what is placed under a row would not be where the
    * breaks were computed for.
    */
-  groups: { unitIndex: number; heights: number[] }[]
+  groups: {
+    unitIndex: number
+    heights: number[]
+    /** For a group of rows of a table inside a split row: the way to it from `units[unitIndex]`, [cell, unit] for each level. */
+    path?: number[]
+  }[]
 }
 
 /*
@@ -100,8 +116,7 @@ export function computePageBreaks(
   const n = units.length
   if (n === 0 || contentHeight <= 0 || pitch <= 0) return { breaks: [], pageCount: 1, groups: [] }
 
-  const groups: PaginationResult['groups'] = []
-  const { breaks, shift } = paginate(units, contentHeight, pitch, options.widowControl ?? true, 0, groups)
+  const { breaks, shift, groups } = paginate(units, contentHeight, pitch, options.widowControl ?? true, 0)
 
   const last = units[n - 1] as LayoutUnit
   const lastBottom = last.bottom + shift
@@ -117,10 +132,10 @@ function paginate(
   pitch: number,
   widowControl: boolean,
   initialShift: number,
-  groups?: PaginationResult['groups'],
-): { breaks: PageBreakResult[]; shift: number } {
+): { breaks: PageBreakResult[]; shift: number; groups: PaginationResult['groups'] } {
   const n = units.length
   const breaks: PageBreakResult[] = []
+  const groups: PaginationResult['groups'] = []
   const shiftAt: number[] = new Array<number>(n).fill(0)
   const forced = new Set<number>()
   let shift = initialShift
@@ -132,6 +147,31 @@ function paginate(
   const blockStart = (idx: number): number => {
     const u = units[idx] as LayoutUnit
     return Math.max(0, idx - u.lineIndex)
+  }
+
+  /**
+   * Paginates one cell of a split row and hands its breaks (and those of rows split inside it) on as breaks of unit `unitIndex` here.
+   * Seen from `inset` higher, a page with the inset kept free at both ends is just a shorter page.
+   */
+  const runCell = (u: LayoutUnit, unitIndex: number, cell: number, cellUnits: readonly LayoutUnit[], rowTop: number, inset: number, room: number, from: number, row?: number): number => {
+    // a line's text box can start a fraction above the cell's content box: it never starts above the row, or a row moved to a page top would begin 0.5 px before it
+    const moved = cellUnits.map((c) => ({ ...raise(c, inset), top: Math.max(c.top - inset, rowTop) }))
+    const flow = paginate(moved, room, pitch, widowControl, from)
+    for (const b of flow.breaks) {
+      const deeper = breakPath(b)
+      breaks.push({
+        unitIndex,
+        cell,
+        cellUnit: b.unitIndex,
+        spacer: b.spacer,
+        page: b.page,
+        ...(b.repeat ? { repeat: b.repeat } : {}),
+        ...(row !== undefined ? { row } : {}),
+        ...(deeper.length ? { deeper } : {}),
+      })
+    }
+    for (const g of flow.groups) groups.push({ unitIndex, heights: g.heights, path: [cell, g.unitIndex, ...(g.path ?? [])] })
+    return flow.shift
   }
 
   /**
@@ -149,12 +189,8 @@ function paginate(
     let bottom = u.bottom + shift
     ;(u.cells as LayoutUnit[][]).forEach((cellUnits, cell) => {
       if (cellUnits.length === 0) return
-      // Seen from `inset` higher, a page with the inset kept free at both ends is just a shorter page.
-      // a line's text box can start a fraction above the cell's content box: it never starts above the row, or a row moved to a page top would begin 0.5 px before it
-      const moved = cellUnits.map((c) => ({ ...c, top: Math.max(c.top - inset, u.top), bottom: c.bottom - inset }))
-      const flow = paginate(moved, room, pitch, widowControl, shift)
-      for (const b of flow.breaks) breaks.push({ unitIndex, cell, cellUnit: b.unitIndex, spacer: b.spacer, page: b.page, ...(b.repeat ? { repeat: b.repeat } : {}) })
-      bottom = Math.max(bottom, (cellUnits[cellUnits.length - 1] as LayoutUnit).bottom + flow.shift + (u.cellTails?.[0] ?? inset))
+      const after = runCell(u, unitIndex, cell, cellUnits, u.top, inset, room, shift)
+      bottom = Math.max(bottom, (cellUnits[cellUnits.length - 1] as LayoutUnit).bottom + after + (u.cellTails?.[0] ?? inset))
     })
     shift = bottom - u.bottom
   }
@@ -177,10 +213,8 @@ function paginate(
       const rowTop = row.top + base + growth
       cells.forEach((cellUnits, cell) => {
         if ((spans[cell] as { from: number }).from !== r || cellUnits.length === 0) return
-        const moved = cellUnits.map((c) => ({ ...c, top: Math.max(c.top - inset, row.top), bottom: c.bottom - inset }))
-        const flow = paginate(moved, room, pitch, widowControl, base + growth)
-        for (const b of flow.breaks) breaks.push({ unitIndex, cell, cellUnit: b.unitIndex, spacer: b.spacer, page: b.page, row: r })
-        finalBottom[cell] = (cellUnits[cellUnits.length - 1] as LayoutUnit).bottom + flow.shift + (u.cellTails?.[(spans[cell] as { to: number }).to] ?? inset)
+        const after = runCell(u, unitIndex, cell, cellUnits, row.top, inset, room, base + growth, r)
+        finalBottom[cell] = (cellUnits[cellUnits.length - 1] as LayoutUnit).bottom + after + (u.cellTails?.[(spans[cell] as { to: number }).to] ?? inset)
       })
       let height = row.bottom - row.top
       cells.forEach((_, cell) => {
@@ -189,7 +223,7 @@ function paginate(
       heights.push(height)
       growth += height - (row.bottom - row.top)
     })
-    groups?.push({ unitIndex, heights })
+    groups.push({ unitIndex, heights })
     const last = rows[rows.length - 1] as { bottom: number }
     shift = last.bottom + base + growth - u.bottom
   }
@@ -216,6 +250,9 @@ function paginate(
       // in a group of rows only the cells of the first row can begin here: the others start lower, after them
       if (u.cellRows && (u.cellRows[cell] as { from: number }).from !== 0) return false
       if (c.length === 0) return false
+      const first = c[0] as LayoutUnit
+      // the cell starts with a row of a table that is split itself: it is that row that has to be able to start here
+      if (first.cells) return startsHere(first, pageEnd - (u.cellInset ?? 0))
       const last = c[Math.min(firstChunk(c), c.length) - 1] as LayoutUnit
       return last.bottom + shift + (u.cellInset ?? 0) <= pageEnd + EPS
     })
@@ -281,5 +318,13 @@ function paginate(
     i++
   }
 
-  return { breaks, shift }
+  return { breaks, shift, groups }
+}
+
+/** A unit seen from `by` higher, with the lines and rows inside it (a split row of a table in a cell has its own). */
+function raise(u: LayoutUnit, by: number): LayoutUnit {
+  const moved: LayoutUnit = { ...u, top: u.top - by, bottom: u.bottom - by }
+  if (u.cells) moved.cells = u.cells.map((cell) => cell.map((line) => raise(line, by)))
+  if (u.rows) moved.rows = u.rows.map((row) => ({ top: row.top - by, bottom: row.bottom - by }))
+  return moved
 }

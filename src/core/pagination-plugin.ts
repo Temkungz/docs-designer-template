@@ -17,9 +17,9 @@ interface ResolvedBreak {
   page: number
   /** Index of the measured unit the break belongs to. */
   unit: number
-  /** '' for the document; the cell, for a break inside a split table row (cells run over the pages side by side). */
+  /** '' for the document; for a break inside a split table row the way to its cell (cells run over the pages side by side). */
   flow: string
-  /** How far below the page top a break inside a cell ends: the cell's padding and border. */
+  /** How far below the page top a break inside a cell ends: the cell's padding and border (of every cell around the break). */
   inset: number
   /** In a group of rows tied by merged cells: the row the cell starts in. Breaks of a lower row depend on the rows above it. */
   row?: number
@@ -45,11 +45,51 @@ interface BreakSource {
   local: number
   cell?: number
   cellUnit?: number
+  /** For a break inside a row of a table in that cell, the cells and units further in (see `PageBreakResult.deeper`). */
+  deeper?: number[]
   /** The height of the spacer as worked out, before it was corrected on the page. */
   natural: number
   repeat: number
   /** Its position counted from the start of the block. */
   rel: number
+}
+
+/** The key of the flow a break belongs to: '' for the document, else its unit and the way to the cell (without the unit in it). */
+const flowOf = (unit: number, path: readonly number[]): string => (path.length ? [unit, ...path.slice(0, -1)].join('.') : '')
+
+/** What the spacers above are about to gain in the flow of `path`: in that flow, else in the one around it, up to the document. */
+function carriedInto(cum: ReadonlyMap<string, number>, unit: number, path: readonly number[]): number {
+  for (let length = path.length; length >= 2; length -= 2) {
+    const own = cum.get(flowOf(unit, path.slice(0, length)))
+    if (own !== undefined) return own
+  }
+  return cum.get('') ?? 0
+}
+
+/**
+ * True when the break at `path` stands under a row of a table in a cell whose own height the break at `moved` is changing (`moved` is
+ * deeper than one level): it comes later in a flow that row is part of. Cells side by side do not wait for each other.
+ */
+function standsUnder(path: readonly number[], moved: readonly number[]): boolean {
+  for (let level = 0; level + 3 < moved.length && level + 1 < path.length; level += 2) {
+    if (path[level] !== moved[level]) return false
+    if (path[level + 1] !== moved[level + 1]) return (path[level + 1] as number) > (moved[level + 1] as number)
+  }
+  return false
+}
+
+/** Where a break is inside its unit: [] before the unit itself, else [cell, unit] for each level of split rows. */
+const breakPath = (b: { cell?: number; cellUnit?: number; deeper?: number[] }): number[] =>
+  b.cell === undefined ? [] : [b.cell, b.cellUnit as number, ...(b.deeper ?? [])]
+
+/** The unit a path leads to (see `breakPath`), and the padding and border of all the cells around it. */
+function followPath(unit: LayoutUnit | undefined, path: readonly number[]): { unit: LayoutUnit | undefined; inset: number } {
+  let inset = 0
+  for (let at = 0; unit && at < path.length; at += 2) {
+    inset += unit.cellInset ?? 0
+    unit = unit.cells?.[path[at] as number]?.[path[at + 1] as number]
+  }
+  return { unit, inset }
 }
 
 /** Attributes for a table with a split row (hides its borders between the pages, marks it for printing) and for that row. */
@@ -378,14 +418,14 @@ function nativeSide(view: EditorView, head: number): 'up' | 'down' | null {
 function pinRows(
   doc: Parameters<typeof DecorationSet.create>[0],
   rows: readonly SplitRow[],
-  groups: readonly { unitIndex: number; heights: number[] }[],
+  groups: PaginationResult['groups'],
   cutUnits: ReadonlySet<number>,
 ): SplitMark[] {
   const marks: SplitMark[] = []
   for (const g of groups) {
     // a group that no page break runs through is laid out by the browser as it is
     if (!cutUnits.has(g.unitIndex)) continue
-    const row = rows.find((r) => r.unitIndex === g.unitIndex)
+    const row = rows.find((r) => r.unitIndex === g.unitIndex && String(r.path ?? '') === String(g.path ?? ''))
     if (!row) continue
     row.rowPositions.forEach((pos, i) => {
       const node = doc.nodeAt(pos)
@@ -449,7 +489,9 @@ function cutSplitRows(
   const marks: SplitMark[] = []
   if (!rows.length) return { marks, cuts }
   const domRect = view.dom.getBoundingClientRect()
-  for (const { tablePos, rowPos, rowPositions } of rows) {
+  for (const { tablePos, rowPos, rowPositions, path } of rows) {
+    // a row of a table in a cell: the mask and the lines of the row around it are all there is to draw
+    if (path) continue
     const row = view.nodeDOM(rowPos) as HTMLElement | null
     // the last row of a group of rows tied by merged cells ends the box
     const lastRow = (view.nodeDOM(rowPositions[rowPositions.length - 1] ?? rowPos) as HTMLElement | null) ?? row
@@ -902,7 +944,14 @@ export const Pagination = Extension.create<PaginationOptions>({
                   }
                 }
                 look(String(local), unit.top)
-                unit.cells?.forEach((cellUnits, cell) => cellUnits.forEach((u, k) => look(`${local}:${cell}:${k}`, u.top)))
+                const inside = (u: LayoutUnit, key: string): void =>
+                  u.cells?.forEach((cellUnits, cell) =>
+                    cellUnits.forEach((line, k) => {
+                      look(`${key}:${cell}:${k}`, line.top)
+                      inside(line, `${key}:${cell}:${k}`)
+                    }),
+                  )
+                inside(unit, String(local))
               })
               return dropped
             }
@@ -952,8 +1001,9 @@ export const Pagination = Extension.create<PaginationOptions>({
                 const was = drawn[k] as ResolvedBreak
                 const src = was.src
                 if (src.layout !== layouts[i] || src.local !== measured.unitLocal[b.unitIndex] || src.cell !== b.cell || src.cellUnit !== b.cellUnit) return false
+                if (String(src.deeper ?? '') !== String(b.deeper ?? '')) return false
                 if (was.page !== b.page || Math.abs(src.natural - b.spacer) >= 0.05 || src.repeat !== (b.repeat ?? 0)) return false
-                const at = measured.place(b.unitIndex, b.cell, b.cellUnit)
+                const at = measured.place(b.unitIndex, breakPath(b))
                 return !!at && was.pos === (at.pos ?? block.pos + src.rel)
               })
             }
@@ -1018,7 +1068,9 @@ export const Pagination = Extension.create<PaginationOptions>({
             // Every cut row can need two passes (the pass that moves it and the pass that finds it in place) and Firefox on Linux does:
             // with fewer passes the last rows of a long table were left a few pixels off.
             const correct = (note: string): void => {
-              const passes = 8 + 2 * Math.min(120, new Set(resolved.slice(0, fresh).filter((b) => b.flow).map((b) => b.unit)).size)
+              // (a row of a table in a cell that is cut counts for itself: what stands under it waits for it too)
+              const split = resolved.slice(0, fresh).filter((b) => b.flow)
+              const passes = 8 + 2 * Math.min(120, new Set(split.map((b) => b.flow.slice(0, b.flow.lastIndexOf('.')))).size)
               let exit = 'budget'
               const log: number[] = []
               for (let pass = 0; pass < passes && fresh; pass++) {
@@ -1034,13 +1086,16 @@ export const Pagination = Extension.create<PaginationOptions>({
                 const cum = new Map<string, number>()
                 let movedRow: number | undefined
                 let movedFrom = 0
+                /** The ways to the breaks that changed inside a row of a table in a cell. */
+                const movedDeep: number[][] = []
                 let again = false
                 let changed = false
                 let worst = 0
                 const corrected = resolved.map((b, i) => {
                   if (i >= fresh) return b
                   // the cells of a lower row start where the rows above end: they wait until that row is in place
-                  if (movedRow !== undefined && (b.unit !== movedRow || (b.row ?? 0) > movedFrom)) {
+                  const path = breakPath(b.src)
+                  if (movedRow !== undefined && (b.unit !== movedRow || (b.row ?? 0) > movedFrom || movedDeep.some((moved) => standsUnder(path, moved)))) {
                     again = true
                     return b
                   }
@@ -1049,7 +1104,7 @@ export const Pagination = Extension.create<PaginationOptions>({
                   // by its page number, not its place in the list: a block taller than a page leaves pages without a break
                   const off = b.page * metrics.pitch + b.inset + b.repeat - (el.getBoundingClientRect().bottom - originNow) / scale
                   worst = Math.max(worst, Math.abs(off))
-                  const carried = cum.get(b.flow) ?? cum.get('') ?? 0
+                  const carried = carriedInto(cum, b.unit, path)
                   // a break that was left alone stays as it is while it is in place: nothing under it is laid out again for a fraction of a pixel
                   if (kept.has(b) && Math.abs(off - carried) <= 0.2) return b
                   const spacer = quarterPx(b.spacer + off - carried)
@@ -1060,6 +1115,7 @@ export const Pagination = Extension.create<PaginationOptions>({
                       movedRow = b.unit
                       movedFrom = b.row ?? 0
                     }
+                    if (path.length > 2) movedDeep.push(path)
                   }
                   return { ...b, spacer }
                 })
@@ -1126,13 +1182,15 @@ export const Pagination = Extension.create<PaginationOptions>({
               const above: ({ unit: LayoutUnit; index: number; key: string } | undefined)[] = []
               const lineAbove = (b: PageBreakResult): (typeof above)[number] => {
                 const local = measured.unitLocal[b.unitIndex] as number
-                const k = (b.cellUnit ?? b.unitIndex) - 1
-                if (b.cell === undefined) {
+                const path = breakPath(b)
+                if (!path.length) {
+                  const k = b.unitIndex - 1
                   const unit = measured.units[k]
                   return unit && { unit, index: k, key: String(measured.unitLocal[k]) }
                 }
-                const unit = measured.units[b.unitIndex]?.cells?.[b.cell]?.[k]
-                return unit && { unit, index: b.unitIndex, key: `${local}:${b.cell}:${k}` }
+                const at = [...path.slice(0, -1), (path[path.length - 1] as number) - 1]
+                const unit = followPath(measured.units[b.unitIndex], at).unit
+                return unit && { unit, index: b.unitIndex, key: `${local}:${at.join(':')}` }
               }
               // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next one of its flow
               const carry = new Map<string, { wanted: number; written: number }>()
@@ -1145,7 +1203,7 @@ export const Pagination = Extension.create<PaginationOptions>({
                   const was = drawn.get(i) as ResolvedBreak[]
                   own.forEach((b, k) => {
                     const old = was[k] as ResolvedBreak
-                    const flow = b.cell === undefined ? '' : `${b.unitIndex}.${b.cell}`
+                    const flow = flowOf(b.unitIndex, breakPath(b))
                     // units are counted through the document: an edit above moves the number of this one
                     const next = old.unit === b.unitIndex && old.flow === flow && old.row === b.row ? old : { ...old, unit: b.unitIndex, flow, row: b.row }
                     resolved.push(next)
@@ -1156,22 +1214,23 @@ export const Pagination = Extension.create<PaginationOptions>({
                   continue
                 }
                 for (const b of own) {
-                  const t = measured.target(b.unitIndex, b.cell, b.cellUnit)
+                  const path = breakPath(b)
+                  const t = measured.target(b.unitIndex, path)
                   if (!t) continue
-                  const flow = b.cell === undefined ? '' : `${b.unitIndex}.${b.cell}`
+                  const flow = flowOf(b.unitIndex, path)
                   const c = carry.get(flow) ?? { wanted: 0, written: 0 }
                   c.wanted += b.spacer
                   const spacer = quarterPx(c.wanted - c.written)
                   c.written += spacer
                   carry.set(flow, c)
-                  const inset = b.cell === undefined ? 0 : (measured.units[b.unitIndex]?.cellInset ?? 0)
+                  const inset = followPath(measured.units[b.unitIndex], path).inset
                   // inside a cell of a split row, the strip for the header rows (the header rows are those of the row's table)
                   const head = b.cell === undefined ? t.header : (b.repeat ?? 0) > 0 ? measured.target(b.unitIndex)?.header : undefined
                   const gap = b.cell !== undefined && head ? (b.repeat ?? 0) : 0
                   const hostKey = `${b.unitIndex}:${b.page}`
                   const host = gap > 0 && !hosted.has(hostKey)
                   if (host) hosted.add(hostKey)
-                  const src: BreakSource = { layout: layouts[i] as BlockLayout, local: measured.unitLocal[b.unitIndex] as number, cell: b.cell, cellUnit: b.cellUnit, natural: b.spacer, repeat: b.repeat ?? 0, rel: t.pos - (blocks[i] as Block).pos }
+                  const src: BreakSource = { layout: layouts[i] as BlockLayout, local: measured.unitLocal[b.unitIndex] as number, cell: b.cell, cellUnit: b.cellUnit, ...(b.deeper ? { deeper: b.deeper } : {}), natural: b.spacer, repeat: b.repeat ?? 0, rel: t.pos - (blocks[i] as Block).pos }
                   resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset, row: b.row, repeat: b.cell === undefined && t.header ? (b.repeat ?? 0) : 0, header: head, gap, host, src })
                   above.push(t.kind === 'line' ? lineAbove(b) : undefined)
                 }

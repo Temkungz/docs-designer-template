@@ -605,16 +605,82 @@ await check('ArrowDown and ArrowUp walk the rows of a nested table over a page c
   await sound('after Backspace')
 })
 
-await check('a nested row taller than a page is the limit: it is not cut, but the layout settles, no text is lost and the other nested rows are still cut', async () => {
-  const tallRow = row(cell(paras(12)), cell([para('ค่า')]))
-  await mount(tableDoc([row(cell([para('ก่อน'), nestedTable(10), { type: 'table', content: [tallRow] }, nestedTable(30, 100), para('หลัง')]), cell(paras(1, 10)))]))
+// A row of a table in a cell that is taller than a page is split like a row of the document (0.33.2); before, it ran through the margins.
+const tallInner = (n, from = 0) => ({ type: 'table', content: [row(cell(paras(n, 40, from)), cell([para('ค่า')]))] })
+const tallShapes = () => [
+  ['a tall inner row between short ones', [row(cell([para('ก่อน'), nestedTable(10), tallInner(14), nestedTable(30, 100), para('หลัง')]), cell(paras(1, 10)))]],
+  ['a tall inner row in a narrow column of four', [row(cell([{ type: 'table', content: [row(cell(paras(5)), cell([para('ก')]), cell([para('ข')]), cell([para('ค')]))] }]), cell(paras(1, 10)), cell(paras(1, 10)))]],
+  ['a tall row three levels deep', [row(cell([{ type: 'table', content: [row(cell([para('ก่อน'), tallInner(14, 30), para('หลัง')]), cell([para('ค่า')]))] }]), cell(paras(1, 10)))]],
+  [
+    'an inner merged cell taller than a page',
+    [row(cell([{ type: 'table', content: [row(cell(paras(14), span(2)), cell([para('บน')])), row(cell(paras(2, 30, 20)))] }]), cell(paras(1, 10)))],
+  ],
+  [
+    'an inner group of short rows tied by a merged cell, together taller than a page',
+    [row(cell([{ type: 'table', content: [row(cell(paras(2), span(3)), cell(paras(5, 40, 2))), row(cell(paras(5, 40, 7))), row(cell(paras(5, 40, 12))), nrow(1)] }]), cell(paras(1, 10)))],
+  ],
+  ['tall inner rows in two cells', [row(cell([tallInner(12)]), cell([para('ขวา'), tallInner(16, 40)]))]],
+  ['a tall inner row in an outer merged cell', [row(cell([tallInner(14)], span(2)), cell(paras(1, 20, 2))), row(cell(paras(1, 20, 3)))]],
+]
+const linesOf = () => page.evaluate(() => [...document.querySelectorAll('.ProseMirror p')].map((p) => p.textContent).join('|'))
+
+await check('a row of a table in a cell that is taller than a page is split over the pages: no line at a page end is cut, no text is lost', async () => {
+  for (const [shape, rows] of tallShapes()) {
+    for (const [name, layout] of layouts) {
+      await mount(tableDoc(rows))
+      if (layout) await page.evaluate((l) => window.ed.setLayout(l), layout)
+      await settle()
+      await settle()
+      const label = `${shape} / ${name}`
+      await sound(label)
+      const text = await linesOf()
+      const pages = (await marks()).pages
+      await page.evaluate(() => window.ed.layoutNow())
+      await settle()
+      await sound(label + ' (again)')
+      assert.equal(await linesOf(), text, label + ': text changed by a second layout')
+      assert.equal((await marks()).pages, pages, label + ': pages changed by a second layout')
+      const inside = await page.evaluate(() => document.querySelectorAll('.ProseMirror td table td .ddt-pagebreak, .ProseMirror td table th .ddt-pagebreak').length)
+      assert.ok(inside >= 1, label + ': no break inside the inner row')
+    }
+  }
+})
+
+await check('typing in a tall inner cell keeps every page start in place, and deleting its text makes the row whole again; undo splits it again', async () => {
+  await mount(tableDoc([row(cell([para('ก่อน'), tallInner(14), para('หลัง')]), cell(paras(1, 10)))]))
   await settle()
-  const before = await textOf()
-  await page.evaluate(() => window.ed.layoutNow())
+  const breaksInside = () => page.evaluate(() => document.querySelectorAll('.ProseMirror td table td .ddt-pagebreak').length)
+  assert.ok((await breaksInside()) >= 1)
+  await focusEditor()
+  await page.evaluate(() => {
+    let at = 0
+    window.ed.tiptap.state.doc.descendants((node, pos) => {
+      if (!at && node.type.name === 'paragraph' && node.textContent.length > 100 && window.ed.tiptap.state.doc.resolve(pos).depth >= 5) at = pos + 10
+    })
+    window.ed.tiptap.commands.setTextSelection(at)
+  })
+  for (let step = 0; step < 8; step++) {
+    await page.keyboard.type('พิมพ์ต่อเนื่องในช่องย่อย ', { delay: 0 })
+    await settle()
+    await sound(`typing step ${step}`)
+  }
+  await page.waitForTimeout(600)
+  await page.evaluate(() => {
+    let found = null
+    window.ed.tiptap.state.doc.descendants((node, pos) => {
+      if (!found && node.type.name === 'tableCell' && window.ed.tiptap.state.doc.resolve(pos).depth >= 4 && node.childCount > 10) found = { pos, node }
+    })
+    window.ed.tiptap.commands.insertContentAt({ from: found.pos + 1, to: found.pos + found.node.nodeSize - 1 }, { type: 'paragraph', content: [{ type: 'text', text: 'สั้น' }] })
+  })
   await settle()
-  assert.equal(await textOf(), before, 'text changed by a second layout')
-  assert.ok((await marks()).pages >= 2)
-  assert.ok((await nestedGeometry()).cuts >= 1, 'the rows after the tall row are not cut')
+  await settle()
+  await sound('after deleting')
+  assert.equal(await breaksInside(), 0, 'the inner row is still split')
+  await page.evaluate(() => window.ed.tiptap.commands.undo())
+  await settle()
+  await settle()
+  await sound('after undo')
+  assert.ok((await breaksInside()) >= 1, 'the inner row is not split again')
 })
 
 await check('a nested split table in a zoomed page (CSS zoom 1.5 and 0.7)', async () => {
@@ -633,7 +699,7 @@ await check('a nested split table in a zoomed page (CSS zoom 1.5 and 0.7)', asyn
 })
 
 await chromiumCheck('print: a nested split table has the pages of the screen in the PDF (at most one fewer), rows in order', async () => {
-  for (const [shape, doc] of nestedShapes()) {
+  for (const [shape, doc] of [...nestedShapes(), ...tallShapes().map(([name, rows]) => [name, tableDoc(rows)])]) {
     await mount(doc)
     await settle()
     const { pages } = await marks()

@@ -289,3 +289,65 @@ describe('computePageBreaks: rows tied by a merged cell, split cell by cell', ()
     expect(r.breaks.some((b) => b.cell === 0)).toBe(true)
   })
 })
+
+describe('computePageBreaks: a row of a table in a cell that is too tall for any page', () => {
+  const inset = 2
+  const lines = (from: number, count: number, blockId: number): LayoutUnit[] =>
+    Array.from({ length: count }, (_, l): LayoutUnit => ({ top: from + l * 10, bottom: from + (l + 1) * 10, blockId, lineIndex: l, lineCount: count }))
+  /** A line, then an outer row at `top` whose only cell holds one inner row (itself with cells) of `count` lines of 10px, then a line. */
+  function tallInner(count: number, top = 10): LayoutUnit[] {
+    const height = count * 10 + 2 * inset
+    const innerRow: LayoutUnit = { top: top + inset, bottom: top + inset + height, blockId: 20, lineIndex: 0, lineCount: 1, cells: [lines(top + 2 * inset, count, 30)], cellInset: inset }
+    const end = top + height + 2 * inset
+    return [
+      { top: 0, bottom: top, blockId: 10, lineIndex: 0, lineCount: 1 },
+      { top, bottom: end, blockId: 11, lineIndex: 0, lineCount: 1, cells: [[innerRow]], cellInset: inset },
+      { top: end, bottom: end + 10, blockId: 12, lineIndex: 0, lineCount: 1 },
+    ]
+  }
+
+  it('cuts its lines at the page ends, with the padding of both rows kept free', () => {
+    const r = computePageBreaks(tallInner(20), geo, { widowControl: false })
+    // 8 lines fit from 14 to 96 (100 minus both insets); page 2 takes 9 lines from 134
+    expect(r.breaks.map((b) => [b.unitIndex, b.cell, b.cellUnit, b.deeper, b.page])).toEqual([
+      [1, 0, 0, [0, 8], 1],
+      [1, 0, 0, [0, 17], 2],
+    ])
+    expect(r.breaks[0]?.spacer).toBe(134 - (14 + 80))
+    expect(r.pageCount).toBe(3)
+  })
+
+  it('moves the outer row first when no line of the inner row gets onto the page', () => {
+    const r = computePageBreaks(tallInner(12, 90), geo, { widowControl: false })
+    expect(r.breaks[0]?.cell).toBeUndefined()
+    expect(r.breaks[0]?.unitIndex).toBe(1)
+    expect(r.breaks[1]?.deeper).toEqual([0, 9])
+  })
+
+  it('gives the heights of a tall inner group of merged cells, with the way to it', () => {
+    const group: LayoutUnit = {
+      top: 12,
+      bottom: 134,
+      blockId: 20,
+      lineIndex: 0,
+      lineCount: 1,
+      rows: [
+        { top: 12, bottom: 104 },
+        { top: 104, bottom: 134 },
+      ],
+      cells: [lines(14, 12, 30), lines(106, 2, 31)],
+      cellRows: [
+        { from: 0, to: 1 },
+        { from: 1, to: 1 },
+      ],
+      cellInset: inset,
+    }
+    const units: LayoutUnit[] = [{ top: 10, bottom: 136, blockId: 11, lineIndex: 0, lineCount: 1, cells: [[group]], cellInset: inset }]
+    const r = computePageBreaks(units, geo, { widowControl: false })
+    expect(r.groups).toHaveLength(1)
+    expect(r.groups[0]?.unitIndex).toBe(0)
+    expect(r.groups[0]?.path).toEqual([0, 0])
+    expect(r.groups[0]?.heights).toHaveLength(2)
+    expect(r.breaks.filter((b) => b.deeper?.[0] === 0).map((b) => b.row)).toEqual([undefined])
+  })
+})

@@ -416,8 +416,8 @@ export interface ToolbarOptions {
   tablePicker?: TablePickerOptions | false
   /**
    * How many tables may stand inside each other where the caret is: 1 = no table inside a table, 2 (default) = a table
-   * inside a cell of a table, `Infinity` = no limit. Pages are cut inside a table that stands in a cell of another one, but not
-   * one level deeper, so a third level can run over the margins of a page where the outer rows are cut.
+   * inside a cell of a table, `Infinity` = no limit. Page ends are handled at every depth: a table in a cell is cut between
+   * its rows, and a row of it that is too tall for any page is split over the pages.
    */
   tableMaxDepth?: number
   /**

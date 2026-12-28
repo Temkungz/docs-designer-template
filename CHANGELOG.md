@@ -11,6 +11,22 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.33.2 - 2026-12-28
+
+A row of a table inside a table cell that is taller than a page is now split over the pages (patch, bug fix). Until now such a row ran through the bottom margin, the gap between the pages and the top margin of the next page, and the line at the page end was cut in half on screen and in print.
+
+### Fixed
+
+- A nested row that no page can hold is split cell by cell, like a row of the outer table: it starts where it stands, and its lines go on at the top of the next pages, inside the padding of the cells around it. The same holds for a group of nested rows tied by a merged cell, and for tables nested deeper. It was so since tables in a cell were first cut between their rows (0.17.11).
+- A nested row that a page can hold is laid out as before: it is not split, and no page break moves in a document whose nested rows all fit.
+
+### Changed
+
+- Where a nested row is cut, the nested table is closed and opened by the lines of the outer row at the page edge; it has no lines of its own there.
+- In the result of `computePageBreaks`, a break inside such a nested row carries the way to it (`deeper`), and so does its group of rows (`groups[].path`). Both are set only in that case.
+- Tests: `tests/browser/qa/table-split.spec.mjs` replaces the check that accepted a nested row running over the page end with seven shapes over four page layouts, typing, deleting and undo in such a row, and the PDF page count; `tests/unit/pagination.test.ts` has three tests of a split row inside a split row.
+- Docs: README, `docs/FEATURES.md`, `docs/ARCHITECTURE.md`, the limits table in `docs/journal/M5-review-and-hardening.md` and the `tableMaxDepth` comment no longer name the old limit.
+
 ## 0.33.1 - 2026-12-28
 
 ### Fixed
