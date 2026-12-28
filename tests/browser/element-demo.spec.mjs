@@ -553,6 +553,20 @@ await check('page size button: another paper and landscape change the sheet and 
   assert.ok(await page.isVisible('aside li:has-text("two arrows")'))
 })
 
+await check('the JSON box is written when typing pauses, and is up to date before it is loaded', async () => {
+  const boxed = () => page.evaluate(() => JSON.parse(document.getElementById('json').value))
+  await page.evaluate(() => document.getElementById('editor').focus())
+  await page.keyboard.type('pausing')
+  await page.waitForTimeout(700)
+  assert.deepEqual(await boxed(), await value())
+  // pressed before the pause is over: the box catches up first, so what was just typed is not lost
+  await page.keyboard.type('quick')
+  await page.click('#load')
+  await settle()
+  assert.match(json(await value()), /quick/)
+  assert.deepEqual(await boxed(), await value())
+})
+
 await check('no console / page errors', async () => {
   assert.deepEqual(errors, [])
 })

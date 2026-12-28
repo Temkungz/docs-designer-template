@@ -599,6 +599,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `tab-key="tab\|focus"` | `tabKey` (`'tab' \| 'focus'`) | What the Tab key does in the page. `tab` (default, like Word): Tab inserts a tab stop (in a list it indents the item, in a table it moves to the next cell). `focus`: Tab and Shift+Tab move the focus out of the editor like in any form field. In both modes, **Escape then Tab** (or Shift+Tab) leaves the editor, so a keyboard user is never trapped (WCAG 2.1.2). Changing it rebuilds the editor from its content. |
 | `repeat-table-headers="false"` | `repeatTableHeaders` (default `true`) | `false` never draws the copy of a table's header row at the top of the next pages, whatever the tables say (section 10, "Repeating the header row"). Changing it rebuilds the editor from its content. |
 | `page-number-reserve="false"` | `pageNumberReserve` (default `true`) | `false` lets the text run down to the bottom margin as set even when the page number (15 mm above the bottom edge, `--ddt-page-number-bottom`) would lie over it. On by default: with the page numbers on and a bottom margin that is too small for the number, the pages break a little earlier (screen and print alike); the margins and the saved layout do not change, and usual margins change nothing. Changing it rebuilds the editor from its content. |
+| `incremental-layout="false"` | `incrementalLayout` (default `true`) | `false` measures and draws every page after every edit, as before 0.33.0, which takes longer the longer the document is. On by default: only what an edit changed is measured again (see "Long documents" in section 9). Changing it rebuilds the editor from its content. |
 | `header-footer="false"` | `headerFooter` (default `true`) | `false` switches the header and footer of the pages off: nothing is drawn, no room is kept, and the `headerFooter` key of the document passes through unchanged. On by default (see "Header and footer" in section 8). Changing it rebuilds the editor from its content. |
 | (none) | `headerFooterOptions` | `{ footerMinDistanceMm, gapMm, doubleClickToEdit, labels }`: how close to the bottom edge the footer may stand (default 24 mm), the clear space between a header or footer and the text (default 3 mm), whether a double click opens a header or footer (default `true`) and the words of the tab (`labels`: `header`, `footer`, `firstPageHeader`, `firstPageFooter`, `editorLabel`). Changing it rebuilds the editor. |
 | `shrink-indent="false"` | `shrinkIndent` (default `true`) | `false` draws a paragraph indent as stored even when it is larger than the text area of the page (on narrow paper the text then breaks into one character per line). On by default: the indent is drawn no further than the text area allows, at least 10 mm are left for the text; the value in the document does not change. Changing it rebuilds the editor from its content. |
@@ -610,7 +611,7 @@ editor.addEventListener('layoutchange', () => { clearTimeout(timer); timer = set
 | `thai-input-check="strict\|basic\|off"` | `thaiInputCheck` (`'strict' \| 'basic' \| false`; also takes `true` or `{ mode, typing, paste }`, reading gives the mode) | Refuses repeated or stacked Thai tone marks and vowels while typing and pasting. On (`strict`) by default. See [THAI-INPUT.md](https://github.com/Temkungz/docs-designer-template/blob/main/docs/THAI-INPUT.md). |
 | (none) | `extensions` | Your own Tiptap extensions. Set it before the tag is in the page; setting it later rebuilds the editor. |
 
-Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch, options?)`, `getPageCount()`, `getHeaderFooter()`, `setHeaderFooter(value | null, options?)`, `editHeaderFooter(kind, { page }?)`, `closeHeaderFooter()`, `getHeaderFooterEditing()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
+Methods: `getValue()`, `setValue(doc)`, `getLayout()`, `setLayout(patch, options?)`, `getPageCount()`, `relayout()`, `getHeaderFooter()`, `setHeaderFooter(value | null, options?)`, `editHeaderFooter(kind, { page }?)`, `closeHeaderFooter()`, `getHeaderFooterEditing()`, `getShowPageNumbers()`, `setShowPageNumbers(show)`, `getSpellcheck()`, `setSpellcheck(on)`, `getParagraphIndent()`, `setParagraphIndent({ leftMm, firstLineMm })`, `focus()`, and the getter `editor` (the `DocumentEditor`; `null` while the element is not in the DOM).
 
 Events (`CustomEvent`, bubbles + composed): `change` (`detail` = the whole document JSON), `layoutchange` (`detail` = the layout; only when the layout really changes), `headerfooterchange` (`detail` = the header and footer, or `null`; from `setHeaderFooter`, a new value and the typing in a header or footer), `pageschange` (`detail` = the page count), `modechange` (`detail` = `'view'` or `'edit'`; the view / edit switch of the toolbar), `ready`, `invaliddata` (`detail` = `{ code, errors }`, see "When the data is wrong" in section 8).
 The `change` of the element is only its own: the browser's `change` of a form control inside it (a toolbar number field, a control drawn by one of your extensions) stops inside the element and reaches listeners on that control, not on the element or above it.
@@ -629,9 +630,9 @@ registerToolbar(createToolbar) // then add the `toolbar` attribute to the tag
 
 ### `<DocsDesigner>` (React)
 
-Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `headerFooter`, `headerFooterOptions`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onHeaderFooterChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
+Props: `value`, `layout`, `editable`, `showPageNumbers`, `spellcheck`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `incrementalLayout`, `headerFooter`, `headerFooterOptions`, `editorLabel`, `extensions`, `toolbar`, `ruler`, `rulerUnit`, `rulerParts`, `rulerIndent`, `rulerOptions`, `onModeChange`, `onChange`, `onLayoutChange`, `onHeaderFooterChange`, `onPagesChange`, `onReady`, `onInvalidData`, `className`, `style`
 (`toolbar` is `true` or the toolbar options of section 10. `ruler` switches the margin ruler on, `rulerUnit` is `'cm' | 'mm' | 'in' | 'pt'` and `rulerParts` is `'both' | 'top' | 'side'`; those three are off or default unless you set them. `rulerIndent` is on unless you pass `false`.)
-Ref: `getValue setValue getLayout setLayout getPageCount getHeaderFooter setHeaderFooter editHeaderFooter closeHeaderFooter getHeaderFooterEditing getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
+Ref: `getValue setValue getLayout setLayout getPageCount relayout getHeaderFooter setHeaderFooter editHeaderFooter closeHeaderFooter getHeaderFooterEditing getShowPageNumbers setShowPageNumbers getSpellcheck setSpellcheck getParagraphIndent setParagraphIndent setEditable focus tiptap editor`
 
 ### `<DocsDesigner>` (Vue)
 
@@ -646,9 +647,24 @@ const ed = createDocumentEditor({ element: document.getElementById('app'), value
 // ed.getValue() / ed.setValue() / ed.setLayout() / ed.destroy() ...
 ```
 
-Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `headerFooter`, `headerFooterOptions`, `onHeaderFooterChange`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
+Options include `editable`, `layout`, `printOnly`, `thaiInputCheck`, `tabKey`, `tallLineOverflow`, `repeatTableHeaders`, `layoutHistory`, `keepUnknownMarks`, `keepExtraKeys`, `shrinkIndent`, `pageNumberReserve`, `incrementalLayout`, `headerFooter`, `headerFooterOptions`, `onHeaderFooterChange`, `editorLabel` (the accessible name of the page) and `onInvalidData`; the full list is the type `DocumentEditorOptions`.
 
 ---
+
+### Long documents
+
+What the library does (since 0.33.0, `incrementalLayout`, on by default): after an edit it measures only what changed, works out the pages in view and at the caret at once, and brings the pages further down up to date in short steps in the background. The pages break where they would if everything were measured again.
+
+- While pages further down are waiting, the editable area has the attribute `data-ddt-pending`, and `getPageCount()` / `onPagesChange` can still give the earlier count for a moment. Printing finishes them first. In a document of more than 48 pages the background work waits until typing pauses for half a second.
+- An editor that is hidden (another tab of your page, a closed dialog) keeps its pages, and lays them out again when it is shown.
+- Some changes measure every page at once, and that takes longer the longer the document is: the first load and every new value, a change of paper, margins, line spacing or the width of the editor, a font or an image that arrives, and a very large paste or delete.
+- If your page changes what the text on the paper looks like while the editor is open (you add a CSS rule, you switch a theme that changes sizes), the next edit notices it and measures everything again (since 0.33.1). Call `editor.relayout()` to have the pages right at once.
+
+What stays your part:
+
+- `onChange` and the `change` event run on every edit and get the whole document. Writing it out as text, sending it or drawing it on your page each time grows with the document: wait until typing pauses (a 300 to 1000 ms delay), as the demo does for its JSON box.
+- Re-rendering a large part of your own page from `onChange` or `onPagesChange` also costs time on every key.
+- Every page has a soft shadow. On a very long document a browser can spend noticeable time drawing them; `.ddt-host .ddt-pagecard { box-shadow: none }` removes them.
 
 ## 10. Toolbar and ruler
 

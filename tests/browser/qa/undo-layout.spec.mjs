@@ -20,8 +20,9 @@ const steady = () =>
           const now = read()
           same = now === last ? same + 1 : 0
           last = now
-          if (same >= 3) done(true)
-          else if (performance.now() - t0 > 2000) done(false)
+          // in a long document the pages further down follow when the changes pause; the editor says while they are waiting
+          if (same >= 3 && !document.querySelector('[data-ddt-pending]')) done(true)
+          else if (performance.now() - t0 > 10000) done(false)
           else requestAnimationFrame(tick)
         }
         requestAnimationFrame(tick)
@@ -104,7 +105,7 @@ const assertInv = async (label) => {
     await page.evaluate(() => window.ed.layoutNow())
     const again = await invariant()
     assert.fail(
-      `${label}: overflow, worst line ${r.worst.toFixed(1)} px past its page; layout ${still ? 'had settled' : 'was still moving after 2 s'}; ` +
+      `${label}: overflow, worst line ${r.worst.toFixed(1)} px past its page; layout ${still ? 'had settled' : 'was still moving after 10 s'}; ` +
         `after one more layout ${again.overflow} lines overflow; layout ${JSON.stringify(await page.evaluate(() => window.ed.getLayout()))}; ` +
         `${JSON.stringify(r.worstLine)}; block ${detail}`,
     )

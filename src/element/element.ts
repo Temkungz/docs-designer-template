@@ -81,7 +81,7 @@ export interface DocsDesignerTemplateElement {
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class DocsDesignerTemplateElement extends BaseElement {
   static get observedAttributes(): string[] {
-    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'shrink-indent', 'page-number-reserve', 'header-footer', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
+    return ['value', 'layout', 'mode', 'editable', 'show-page-numbers', 'spell-check', 'print-only', 'ruler', 'toolbar', 'thai-input-check', 'tab-key', 'tall-line-overflow', 'repeat-table-headers', 'layout-history', 'keep-unknown-marks', 'keep-extra-keys', 'shrink-indent', 'page-number-reserve', 'incremental-layout', 'header-footer', 'editor-label', 'ruler-unit', 'ruler-parts', 'ruler-indent']
   }
 
   private _editor: DocumentEditor | null = null
@@ -108,6 +108,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
   private _keepExtraKeys = true
   private _shrinkIndent = true
   private _pageNumberReserve = true
+  private _incrementalLayout = true
   private _headerFooter = true
   private _headerFooterOptions: HeaderFooterOptions | null = null
   private _thaiInputCheck: false | ThaiInputMode | Partial<ThaiInputCheckOptions> = 'strict'
@@ -285,6 +286,21 @@ export class DocsDesignerTemplateElement extends BaseElement {
     const flag = Boolean(next)
     if (flag === this._pageNumberReserve) return
     this._pageNumberReserve = flag
+    this._rebuildEditor()
+  }
+
+  /**
+   * Whether only what an edit changed is measured and drawn again (attribute `incremental-layout`, default on), so typing does not get slower as
+   * the document gets longer. The pages break where they would if everything were measured again. `incremental-layout="false"` measures every
+   * page after every edit. Changing it rebuilds the editor from its content.
+   */
+  get incrementalLayout(): boolean {
+    return this._incrementalLayout
+  }
+  set incrementalLayout(next: boolean) {
+    const flag = Boolean(next)
+    if (flag === this._incrementalLayout) return
+    this._incrementalLayout = flag
     this._rebuildEditor()
   }
 
@@ -517,6 +533,11 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._pendingLayout = mergeLayoutPatch(this._pendingLayout ?? {}, patch)
   }
 
+  /** Measures every page again and draws the page breaks anew (see `DocumentEditor.relayout`). Does nothing before the editor exists. */
+  relayout(): void {
+    this._editor?.relayout()
+  }
+
   getPageCount(): number {
     return this._editor ? this._editor.getPageCount() : this._pages
   }
@@ -602,6 +623,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
     this._upgradeProperty('keepExtraKeys')
     this._upgradeProperty('shrinkIndent')
     this._upgradeProperty('pageNumberReserve')
+    this._upgradeProperty('incrementalLayout')
     this._upgradeProperty('headerFooter')
     this._upgradeProperty('headerFooterOptions')
     this._upgradeProperty('editorLabel')
@@ -677,6 +699,9 @@ export class DocsDesignerTemplateElement extends BaseElement {
         break
       case 'page-number-reserve':
         this.pageNumberReserve = next === null || !isFalse(next)
+        break
+      case 'incremental-layout':
+        this.incrementalLayout = next === null || !isFalse(next)
         break
       case 'header-footer':
         this.headerFooter = next === null || !isFalse(next)
@@ -847,6 +872,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       keepExtraKeys: this._keepExtraKeys,
       shrinkIndent: this._shrinkIndent,
       pageNumberReserve: this._pageNumberReserve,
+      incrementalLayout: this._incrementalLayout,
       headerFooter: this._headerFooter,
       ...(this._headerFooterOptions ? { headerFooterOptions: this._headerFooterOptions } : {}),
       editorLabel: this._editorLabel ?? undefined,

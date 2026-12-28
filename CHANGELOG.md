@@ -11,6 +11,35 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.33.1 - 2026-12-28
+
+### Fixed
+
+- A CSS rule the web page added or removed while the editor was open could leave the page breaks wrong until `relayout()` or a reload: after an edit 0.33.0 looked at only a few blocks. Every block that did not change is now checked, and the next edit measures everything again when one stands otherwise.
+- An editor hidden while pages further down were still waiting (a tab of the web page) reported one page until it was shown again. It now keeps its pages.
+
+### Changed
+
+- The pages further down follow an edit sooner (300 pages of long paragraphs, cloud machine: Firefox 2 to 4 s instead of 5 to 7 s, WebKit about 1.5 s instead of 5 to 6 s). In a document of more than 48 pages that work now waits until the changes pause for half a second, so that a key does not wait for it; until then `data-ddt-pending` stays on the editable area.
+- Tests: `incremental-layout.spec.mjs` checks a CSS rule added while the editor is open, and an editor hidden while pages wait. `undo-layout.spec.mjs` waits for `data-ddt-pending` to go before it checks the pages.
+
+## 0.33.0 - 2026-12-28
+
+### Added
+
+- The editor option `incrementalLayout` (default `true`; attribute `incremental-layout`, React and Vue prop `incrementalLayout`): `false` measures and draws every page after every edit, as before this version.
+- `relayout()` on the editor, the Web Component and the React and Vue refs: measures every page again, now. For a change the library cannot see, such as a CSS rule the web page adds while the editor is open.
+
+### Changed
+
+- Typing in a long document is much faster. After an edit only what changed is measured, the pages in view and at the caret are worked out at once, and the pages further down follow in short steps in the background (the editable area has `data-ddt-pending` while some are waiting; `onPagesChange` and `getPageCount()` settle when they are done, and printing finishes them first). The pages break in the same places as in 0.32.9, apart from the half-pixel case under Fixed. A new value, a change of paper, margins, line spacing or width, a font or an image that arrives, and a very large paste or delete still measure everything. Two kinds of typing still slow down with the number of pages: in WebKit far down a very long document, where the browser takes that long to paint the page sheets, and in Firefox below many tables with merged cells that are cut by a page, which are drawn again on every edit.
+- Demo: the box with the document JSON is written 400 ms after typing pauses instead of on every key (on a long document writing it took longer than the edit).
+- Tests: the element demo test checks that the JSON box waits for the pause and is up to date before "Load JSON".
+
+### Fixed
+
+- A line that ends exactly half a pixel past the end of a page (seen in Firefox) could stay on that page or move to the next one, depending on rounding noise in the measured numbers. It now always stays on the page.
+
 ## 0.32.9 - 2026-12-27
 
 ### Fixed

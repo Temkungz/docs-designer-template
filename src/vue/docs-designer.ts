@@ -44,6 +44,8 @@ export interface DocsDesignerProps {
   shrinkIndent?: boolean
   /** The text leaves room for the page number at the foot of the page (default true; see `DocumentEditorOptions.pageNumberReserve`). */
   pageNumberReserve?: boolean
+  /** Only what an edit changed is measured and drawn again (default true; see `DocumentEditorOptions.incrementalLayout`). */
+  incrementalLayout?: boolean
   /** The header and footer of the pages (default true; `false` switches the feature off and the stored `headerFooter` passes through). Changing it rebuilds the editor. */
   headerFooter?: boolean
   /** Where the header and footer are drawn (see `HeaderFooterOptions`). Changing it rebuilds the editor. */
@@ -98,6 +100,7 @@ const component = defineComponent({
     keepExtraKeys: { type: Boolean, default: true },
     shrinkIndent: { type: Boolean, default: true },
     pageNumberReserve: { type: Boolean, default: true },
+    incrementalLayout: { type: Boolean, default: true },
     headerFooter: { type: Boolean, default: true },
     headerFooterOptions: { type: Object as PropType<HeaderFooterOptions>, default: undefined },
     thaiInputCheck: { type: [Boolean, String, Object] as PropType<boolean | ThaiInputMode | Partial<ThaiInputCheckOptions>>, default: 'strict' },
@@ -187,6 +190,7 @@ const component = defineComponent({
       el.keepExtraKeys = props.keepExtraKeys
       el.shrinkIndent = props.shrinkIndent
       el.pageNumberReserve = props.pageNumberReserve
+      el.incrementalLayout = props.incrementalLayout
       el.headerFooter = props.headerFooter
       el.headerFooterOptions = raw(props.headerFooterOptions)
       el.thaiInputCheck = raw(props.thaiInputCheck)
@@ -254,6 +258,7 @@ const component = defineComponent({
     watch(() => props.keepExtraKeys, (value) => element && (element.keepExtraKeys = value))
     watch(() => props.shrinkIndent, (value) => element && (element.shrinkIndent = value))
     watch(() => props.pageNumberReserve, (value) => element && (element.pageNumberReserve = value))
+    watch(() => props.incrementalLayout, (value) => element && (element.incrementalLayout = value))
     watch(() => props.headerFooter, (value) => element && (element.headerFooter = value))
     watch(() => props.headerFooterOptions, (value) => element && (element.headerFooterOptions = raw(value)), { deep: true })
     watch(() => props.tabKey, (value) => element && (element.tabKey = value))
@@ -270,6 +275,7 @@ const component = defineComponent({
       getLayout: () => current().getLayout(),
       setLayout: (patch, options) => current().setLayout(patch, options),
       getPageCount: () => current().getPageCount(),
+      relayout: () => current().relayout(),
       getHeaderFooter: () => current().getHeaderFooter(),
       setHeaderFooter: (value, options) => current().setHeaderFooter(value, options),
       editHeaderFooter: (kind, options) => current().editHeaderFooter(kind, options),

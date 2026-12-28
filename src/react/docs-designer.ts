@@ -44,6 +44,8 @@ export interface DocsDesignerProps {
   shrinkIndent?: boolean
   /** The text leaves room for the page number at the foot of the page (default true; see `DocumentEditorOptions.pageNumberReserve`). */
   pageNumberReserve?: boolean
+  /** Only what an edit changed is measured and drawn again (default true; see `DocumentEditorOptions.incrementalLayout`). */
+  incrementalLayout?: boolean
   /**
    * The header and footer of the pages (the `headerFooter` of the document): drawn on every page, and the text of the page kept clear of them.
    * Default true; `false` switches the feature off (the stored key passes through). Changing it rebuilds the editor from its current content.
@@ -159,7 +161,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   DocsDesignerHandle,
   DocsDesignerProps
 >(function DocsDesigner(props, ref) {
-  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', repeatTableHeaders = true, layoutHistory = true, keepUnknownMarks = true, keepExtraKeys = true, shrinkIndent = true, pageNumberReserve = true, headerFooter = true, headerFooterOptions, editorLabel } = props
+  const { className, style, showPageNumbers = false, printOnly = true, thaiInputCheck = 'strict', tabKey = 'tab', tallLineOverflow = 'clip', repeatTableHeaders = true, layoutHistory = true, keepUnknownMarks = true, keepExtraKeys = true, shrinkIndent = true, pageNumberReserve = true, incrementalLayout = true, headerFooter = true, headerFooterOptions, editorLabel } = props
   // By content: an object written inline is new on every render and must not rebuild the editor (that would lose the caret).
   const thaiKey = JSON.stringify(thaiInputCheck)
   const headerFooterKey = JSON.stringify(headerFooterOptions ?? null)
@@ -215,6 +217,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       getLayout: () => editorRef.current?.getLayout() ?? normalizeLayout(mergeLayoutPatch(propsRef.current.value?.layout ?? {}, propsRef.current.layout ?? {})),
       setLayout: (patch, options) => editorRef.current?.setLayout(patch, options),
       getPageCount: () => editorRef.current?.getPageCount() ?? 1,
+      relayout: () => editorRef.current?.relayout(),
       getHeaderFooter: () => editorRef.current?.getHeaderFooter() ?? null,
       setHeaderFooter: (value, options) => editorRef.current?.setHeaderFooter(value, options),
       editHeaderFooter: (kind, options) => editorRef.current?.editHeaderFooter(kind, options),
@@ -282,6 +285,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       keepExtraKeys,
       shrinkIndent,
       pageNumberReserve,
+      incrementalLayout,
       headerFooter,
       ...(headerFooterOptions ? { headerFooterOptions: JSON.parse(headerFooterKey) as HeaderFooterOptions } : {}),
       onHeaderFooterChange: (value) => {
@@ -322,7 +326,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       editor.destroy()
     }
     // The editor is rebuilt only when something that cannot change at runtime does.
-  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, headerFooter, headerFooterKey, editorLabel])
+  }, [showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, incrementalLayout, headerFooter, headerFooterKey, editorLabel])
 
   const { value, layout, editable } = props
 
@@ -393,7 +397,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       toolbarApiRef.current = null
       toolbar.destroy()
     }
-  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, headerFooter, headerFooterKey, editorLabel])
+  }, [wantToolbar, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, incrementalLayout, headerFooter, headerFooterKey, editorLabel])
 
   // The rulers: built when switched on and the document is editable, rebuilt with the editor, the scale or the parts.
   const wantRuler = Boolean(props.ruler) && editableNow
@@ -441,7 +445,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
       rulerRef.current?.destroy()
       rulerRef.current = null
     }
-  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, headerFooter, headerFooterKey, editorLabel])
+  }, [wantRuler, unit, parts, indentMarkers, rulerTexts, showPageNumbers, printOnly, thaiKey, tabKey, tallLineOverflow, repeatTableHeaders, layoutHistory, keepUnknownMarks, keepExtraKeys, shrinkIndent, pageNumberReserve, incrementalLayout, headerFooter, headerFooterKey, editorLabel])
 
   return createElement(
     Fragment,

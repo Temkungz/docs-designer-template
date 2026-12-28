@@ -2,9 +2,10 @@ import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
-import { computePageBreaks, type LayoutUnit, type PageMetricsPx } from '../spec/index.js'
+import { computePageBreaks, type LayoutUnit, type PageBreakResult, type PageMetricsPx, type PaginationResult } from '../spec/index.js'
 import { handleDeleteKey, handleHorizontalKey, handleLineBoundaryKey, handleVerticalKey } from './caret-nav.js'
-import { measureDocument, type SplitRow } from './measure.js'
+import { blockAt, LayoutCache } from './layout-cache.js'
+import { assemble, blocksOf, gapAbove, measureBlock, type Block, type BlockLayout, type SplitRow } from './measure.js'
 import { quoteParts } from './quote-cut.js'
 import { createTallCaret } from './tall-caret.js'
 
@@ -33,6 +34,22 @@ interface ResolvedBreak {
   gap: number
   /** The one break of a page in a split row that draws the copy of the header rows, over the strip (all of them have the strip). */
   host: boolean
+  /** What the break was worked out from: the next layout keeps it as it is while this stays the same. */
+  src: BreakSource
+}
+
+interface BreakSource {
+  /** The measurements of the block the break belongs to; a block that changed is measured anew. */
+  layout: BlockLayout
+  /** The unit of the block it stands before, and for a break inside a cell the cell and the unit of the cell. */
+  local: number
+  cell?: number
+  cellUnit?: number
+  /** The height of the spacer as worked out, before it was corrected on the page. */
+  natural: number
+  repeat: number
+  /** Its position counted from the start of the block. */
+  rel: number
 }
 
 /** Attributes for a table with a split row (hides its borders between the pages, marks it for printing) and for that row. */
@@ -80,7 +97,36 @@ export interface PaginationOptions {
   tallLines: () => boolean
   /** Read on every layout. Off: a table never draws its header rows again on the next page, whatever the table says (`repeatTableHeaders: false`). */
   repeatHeaders: () => boolean
+  /**
+   * Read on every layout. On (`incrementalLayout`, the default): after an edit only the blocks that changed are measured, only the page
+   * breaks that changed are drawn again, and the pages below the ones on screen follow in the background. Off: everything, every time.
+   */
+  incremental: () => boolean
 }
+
+/** Pages below the screen (and the caret) that are brought up to date with it at once, before the rest follows in the background. */
+const PAGES_AHEAD = 2
+
+/** The fewest pages one step in the background brings up to date. */
+const STEP_MIN = 16
+
+/**
+ * In a document with more than LONG_DOC pages, the pages further down wait for a pause in the typing this long (ms), so that a key never
+ * waits for them. In a shorter one a step costs little, and they follow at once.
+ */
+const TYPING_PAUSE = 500
+const LONG_DOC = 48
+
+/** How a block stood on the page when the last layout was done: its element, its height and its distance to the block above. */
+interface Stood {
+  el: HTMLElement
+  height: number
+  above: HTMLElement | null
+  gap: number
+}
+
+/** A mark that changes how a table is laid out (the clips of tall lines and quotes only change what is painted). */
+const changesLayout = (m: SplitMark): boolean => 'data-ddt-pin' in m.attrs || 'data-ddt-split' in m.attrs || 'data-ddt-split-row' in m.attrs
 
 /**
  * Spacer heights go in quarter pixels. An engine stores a height in steps of 1/64 px (1/60 in Firefox) and drops the rest, which adds up
@@ -512,8 +558,10 @@ function cutQuotes(view: EditorView, metrics: PageMetricsPx, originY: number, sc
 }
 
 export interface PaginationController {
-  /** Re-measure and re-paginate synchronously. */
+  /** Re-measure and re-paginate synchronously, every page. */
   flush(): void
+  /** The same, only when a re-pagination is waiting or some pages are not up to date yet. */
+  settle(): void
   /** Schedule a re-pagination on the next animation frame. */
   schedule(): void
 }
@@ -541,6 +589,7 @@ export const Pagination = Extension.create<PaginationOptions>({
       onRowCuts: () => {},
       tallLines: () => true,
       repeatHeaders: () => true,
+      incremental: () => true,
     }
   },
 
@@ -555,7 +604,7 @@ export const Pagination = Extension.create<PaginationOptions>({
           init: () => ({ breaks: [], marks: [], deco: DecorationSet.empty, version: 0, upstream: null }),
           apply(tr, value) {
             const meta = tr.getMeta(paginationKey) as
-              | { breaks?: ResolvedBreak[]; marks?: SplitMark[]; relayout?: boolean; upstream?: number | null }
+              | { breaks?: ResolvedBreak[]; marks?: SplitMark[]; partial?: boolean; relayout?: boolean; upstream?: number | null }
               | undefined
             const sel = tr.selection
             // the remembered side only holds while the caret stays exactly there
@@ -567,7 +616,8 @@ export const Pagination = Extension.create<PaginationOptions>({
               const marks = meta.marks ?? []
               let upstream = kept(value.upstream)
               // a new layout that has no line break there any more (the margins changed, a line was added above) ends it too
-              if (upstream !== null && meta.breaks.length && !meta.breaks.some((b) => b.kind === 'line' && b.pos === upstream)) upstream = null
+              // (not a partial one: it takes breaks out for a moment, to look at the text without them)
+              if (upstream !== null && !meta.partial && meta.breaks.length && !meta.breaks.some((b) => b.kind === 'line' && b.pos === upstream)) upstream = null
               return { breaks: meta.breaks, marks, deco: buildDeco(tr.doc, meta.breaks, marks, upstream), version: value.version, upstream }
             }
             if (meta && meta.upstream !== undefined && !tr.docChanged) {
@@ -624,13 +674,92 @@ export const Pagination = Extension.create<PaginationOptions>({
           let lastScale = 1
           let lastVersion = -1
           let lastDoc = view.state.doc
+          let lastSelection = view.state.selection
           let deferredForPrint = false
+          // What is kept from the last layout, so that the next one only does what an edit changed (`incrementalLayout`).
+          const cache = new LayoutCache()
+          /** The settings the cache was measured under. */
+          let known = ''
+          /** Something changed what the text looks like without changing it (a font or an image arrived, the width changed). */
+          let forced = true
+          /** After the last full layout: how far off its page top the worst break was, and whether the last block ended on the last page. */
+          let fullWorst = 0
+          let fullFits = true
+          /** The page (0-based) through which the pages were brought up to date since the last edit. */
+          let reached = 0
+          /** Pages further down still show the breaks of before the last edit. */
+          let pending = false
+          let timer = 0
+          /** How many more pages one step in the background brings up to date; it grows while the steps are quick. */
+          let step = STEP_MIN
+          /** When the document was last edited. */
+          let editedAt = -Infinity
+          /** The editor has had a width: when it has none later it is hidden, and nothing in it can be measured. */
+          let sized = false
+          /** Every block as the last layout left it, by its node (one node can stand in more than one place, hence the list). */
+          let stood = new Map<PMNode, (Stood | null)[]>()
 
-          const run = (): void => {
-            raf = 0
-            if (destroyed) return
+          /** Every block as it stands on the page now, in document order. */
+          const standNow = (blocks: readonly Block[], originY: number, scale: number): (Stood | null)[] => {
+            const seen = new Map<PMNode, number>()
+            let above: HTMLElement | null = null
+            let bottom = originY
+            return blocks.map((block) => {
+              const n = seen.get(block.node) ?? 0
+              seen.set(block.node, n + 1)
+              // the element it had, when it still shows this node: looking it up by position takes longer the further down it is
+              let el: Node | null | undefined = stood.get(block.node)?.[n]?.el
+              if (!el || !el.isConnected || (el as { pmViewDesc?: { node?: PMNode } }).pmViewDesc?.node !== block.node) el = view.nodeDOM(block.pos)
+              if (!(el instanceof HTMLElement)) {
+                above = null
+                return null
+              }
+              const r = el.getBoundingClientRect()
+              const now: Stood = { el, height: r.height / scale, above, gap: (r.top - bottom) / scale }
+              above = el
+              bottom = r.bottom
+              return now
+            })
+          }
+
+          const remember = (blocks: readonly Block[], originY: number, scale: number): void => {
+            const next = new Map<PMNode, (Stood | null)[]>()
+            standNow(blocks, originY, scale).forEach((now, i) => {
+              const node = (blocks[i] as Block).node
+              const list = next.get(node)
+              if (list) list.push(now)
+              else next.set(node, [now])
+            })
+            stood = next
+          }
+
+          /**
+           * Something other than an edit can change what the text looks like: a style of the host page, added or changed while the
+           * editor is open. True when a block that did not change is higher or lower, or nearer to or further from the block above, than
+           * the last layout left it: then what was measured before is no longer true.
+           */
+          const standsOtherwise = (blocks: readonly Block[], need: ReadonlySet<number>, originY: number, scale: number): boolean => {
+            const seen = new Map<PMNode, number>()
+            const now = standNow(blocks, originY, scale)
+            return blocks.some((block, i) => {
+              const n = seen.get(block.node) ?? 0
+              seen.set(block.node, n + 1)
+              const was = stood.get(block.node)?.[n]
+              const is = now[i]
+              if (need.has(i) || !was || !is || was.el !== is.el) return false
+              if (Math.abs(is.height - was.height) > 0.5) return true
+              return was.above === is.above && !need.has(i - 1) && Math.abs(is.gap - was.gap) > 0.5
+            })
+          }
+
+          const run = (through = 0): void => {
             const win = view.dom.ownerDocument.defaultView
-            if (!win || !view.dom.isConnected) return
+            if (raf && win) win.cancelAnimationFrame(raf)
+            raf = 0
+            if (destroyed || !win || !view.dom.isConnected) return
+            // Hidden (another tab of the host page, a closed dialog): keep the pages there are. A width again lays it out anew.
+            if (view.dom.offsetWidth > 0) sized = true
+            else if (sized) return
             if (view.composing) {
               // Never rewrite the DOM in the middle of IME composition (Thai input); retry right after.
               view.dom.addEventListener('compositionend', () => schedule(), { once: true })
@@ -646,9 +775,12 @@ export const Pagination = Extension.create<PaginationOptions>({
               return
             }
             deferredForPrint = false
-            const st = paginationKey.getState(view.state)
-            if (st && st.breaks.length) {
-              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: [] }).setMeta('addToHistory', false))
+            if (timer) win.clearTimeout(timer)
+            timer = 0
+            const started = win.performance.now()
+            const current = (): PaginationState => paginationKey.getState(view.state) as PaginationState
+            const dispatch = (breaks: ResolvedBreak[], marks: SplitMark[], partial = false): void => {
+              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks, marks, partial }).setMeta('addToHistory', false))
             }
             const metrics = options.getMetrics()
             const rect = view.dom.getBoundingClientRect()
@@ -666,13 +798,183 @@ export const Pagination = Extension.create<PaginationOptions>({
             // values within 0.3 % of 1 are rounding noise, not a zoom
             const scale = Math.abs(rawScale - 1) < 0.003 ? 1 : rawScale
             const capLines = options.tallLines()
-            const measured = measureDocument(view, rect.top + padTop * scale, scale, metrics.contentHeight, capLines, options.repeatHeaders())
-            // A spacer can take the end of the line above it onto a line of its own (Firefox on Windows does with a Thai word), and
-            // that line then runs past the page. Such a line is marked as one that does not fit, and the breaks are computed again.
+            const repeatHeaders = options.repeatHeaders()
+            const widowControl = options.widowControl()
+            const settings = { scale, contentHeight: metrics.contentHeight, capLines, repeatHeaders }
             const originY = (): number => view.dom.getBoundingClientRect().top + padTop * scale
+
+            // ---- what has to be measured
+            const signature = JSON.stringify([metrics, style.width, style.fontFamily, style.fontSize, style.lineHeight, style.letterSpacing, scale, current().version, capLines, repeatHeaders, widowControl])
+            if (signature !== known) {
+              known = signature
+              forced = true
+            }
+            const blocks = blocksOf(view.state.doc)
+            const need = new Set<number>()
+            let full = forced || !options.incremental()
+            if (!full) {
+              blocks.forEach((block, i) => {
+                if (cache.layout(block) === undefined) need.add(i)
+              })
+              // most of the document is new (it was replaced, or a lot was pasted): measure it all at once
+              if (need.size > Math.max(40, blocks.length / 4)) full = true
+            }
+            if (!full) full = standsOtherwise(blocks, need, originY(), scale)
+            // The pages that are brought up to date now: through the one on screen or with the caret, and a little further.
+            let needed = Infinity
+            if (!full && through !== Infinity) {
+              const top = originY()
+              const pageAt = (y: number): number => Math.floor(Math.max(0, (y - top) / scale) / metrics.pitch)
+              let caret = 0
+              try {
+                caret = pageAt(view.coordsAtPos(view.state.selection.head).top)
+              } catch {
+                // no caret to go by
+              }
+              needed = Math.max(through, pageAt(win.innerHeight), caret) + PAGES_AHEAD
+            }
+            // blocks whose distance to the block above is measured anew
+            const gapNeed = new Set<number>()
+            blocks.forEach((block, i) => {
+              if (full || need.has(i) || need.has(i - 1) || cache.gap(blocks[i - 1] ?? null, block) === undefined) gapNeed.add(i)
+            })
+
+            // ---- take out what stands in the way of measuring
+            // What is taken out only to measure, from blocks that did not change. The pages that wait their turn get it back as it was.
+            const taken: { breaks: ResolvedBreak[]; marks: SplitMark[] } = { breaks: [], marks: [] }
+            if (full) {
+              cache.clear()
+              if (current().breaks.length || current().marks.length) dispatch([], [])
+            } else {
+              // every break and mark of a block that is measured, and the breaks above a block whose distance is measured
+              const st = current()
+              const breaks = st.breaks.filter((b) => {
+                const i = blockAt(blocks, b.pos)
+                const block = blocks[i]
+                if (!block || need.has(i)) return false
+                if (!(gapNeed.has(i) && b.pos <= block.pos)) return true
+                taken.breaks.push(b)
+                return false
+              })
+              const marks = st.marks.filter((m) => !need.has(blockAt(blocks, m.from)))
+              if (breaks.length !== st.breaks.length || marks.length !== st.marks.length) dispatch(breaks, marks, true)
+            }
+
+            // ---- measure
+            const layouts: (BlockLayout | null)[] = []
+            const gaps: number[] = []
+            const measure = (i: number): void => {
+              const layout = measureBlock(view, blocks[i] as Block, settings)
+              cache.setLayout(blocks[i] as Block, layout)
+              layouts[i] = layout
+            }
+            const top = originY()
+            blocks.forEach((block, i) => {
+              if (full || need.has(i)) measure(i)
+              else layouts[i] = cache.layout(block) ?? null
+              const above = blocks[i - 1] ?? null
+              if (gapNeed.has(i)) cache.setGap(above, block, gapAbove(view, above, block, top, scale))
+              gaps[i] = cache.gap(above, block) ?? 0
+            })
+            let measured = assemble(view, blocks, layouts, gaps, settings)
+            const compute = (): PaginationResult => computePageBreaks(measured.units, { contentHeight: metrics.contentHeight, pitch: metrics.pitch }, { widowControl })
+            // Where a line stands on its page, in quarter pixels: below the last block or line that starts a page.
+            const standing = (result: PaginationResult, index: number, y: number): number => {
+              let from = 0
+              for (const b of result.breaks) {
+                if (b.unitIndex > index) break
+                if (b.cell === undefined) from = measured.units[b.unitIndex]?.top ?? from
+              }
+              return Math.round((y - from) * 4)
+            }
+            // A line that was marked as not fitting (see below) is looked at again once it stands elsewhere on its page.
+            const unmarkMoved = (result: PaginationResult): boolean => {
+              let dropped = false
+              measured.units.forEach((unit, index) => {
+                const layout = layouts[measured.unitBlock[index] as number]
+                if (!layout?.tight.size) return
+                const local = measured.unitLocal[index] as number
+                const look = (key: string, y: number): void => {
+                  const was = layout.tight.get(key)
+                  if (was !== undefined && Math.abs(was - standing(result, index, y)) > 1) {
+                    layout.tight.delete(key)
+                    dropped = true
+                  }
+                }
+                look(String(local), unit.top)
+                unit.cells?.forEach((cellUnits, cell) => cellUnits.forEach((u, k) => look(`${local}:${cell}:${k}`, u.top)))
+              })
+              return dropped
+            }
+            let result = compute()
+            for (let attempt = 0; ; attempt++) {
+              if (measured.unready.size) {
+                // a table with breaks drawn in it has a row that now has to be measured cell by cell: take them out and measure it again
+                if (attempt === 3) {
+                  forced = true
+                  run(Infinity)
+                  return
+                }
+                const again = measured.unready
+                const st = current()
+                taken.breaks.push(...st.breaks.filter((b) => again.has(blockAt(blocks, b.pos))))
+                taken.marks.push(...st.marks.filter((m) => again.has(blockAt(blocks, m.from))))
+                dispatch(
+                  st.breaks.filter((b) => !again.has(blockAt(blocks, b.pos))),
+                  st.marks.filter((m) => !again.has(blockAt(blocks, m.from))),
+                  true,
+                )
+                for (const i of again) measure(i)
+              } else if (attempt >= 3 || !unmarkMoved(result)) break
+              measured = assemble(view, blocks, layouts, gaps, settings)
+              result = compute()
+            }
+            // rows are measured cell by cell while the pages are worked out: they have to be measured before any break is drawn
+            measured.seal()
+
+            // ---- draw
+            /** The drawn (or planned) breaks of each block. */
+            const byBlock = <T>(list: readonly T[], blockOf: (item: T) => number): Map<number, T[]> => {
+              const map = new Map<number, T[]>()
+              for (const item of list) {
+                const i = blockOf(item)
+                const own = map.get(i)
+                if (own) own.push(item)
+                else map.set(i, [item])
+              }
+              return map
+            }
+            // True when the breaks drawn in a block are the ones the plan asks for, so they can stay as they are.
+            const stays = (i: number, drawn: readonly ResolvedBreak[], plan: readonly PageBreakResult[]): boolean => {
+              if (drawn.length !== plan.length) return false
+              const block = blocks[i] as Block
+              return plan.every((b, k) => {
+                const was = drawn[k] as ResolvedBreak
+                const src = was.src
+                if (src.layout !== layouts[i] || src.local !== measured.unitLocal[b.unitIndex] || src.cell !== b.cell || src.cellUnit !== b.cellUnit) return false
+                if (was.page !== b.page || Math.abs(src.natural - b.spacer) >= 0.05 || src.repeat !== (b.repeat ?? 0)) return false
+                const at = measured.place(b.unitIndex, b.cell, b.cellUnit)
+                return !!at && was.pos === (at.pos ?? block.pos + src.rel)
+              })
+            }
+            const sameList = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === b.length && a.every((item, i) => item === b[i])
+            const sameMarks = (a: readonly SplitMark[], b: readonly SplitMark[]): boolean => JSON.stringify(a) === JSON.stringify(b)
+            const isPin = (m: SplitMark): boolean => 'data-ddt-pin' in m.attrs
+            const splitMarks = (): SplitMark[] => current().marks.filter((m) => changesLayout(m) && !isPin(m))
+
             let resolved: ResolvedBreak[] = []
-            let pins: SplitMark[]
-            let pageCount: number
+            /** How many of them, from the start, are up to date; the ones after them belong to pages that wait their turn. */
+            let fresh = 0
+            /** Those of them that were left as they were. */
+            let kept = new Set<ResolvedBreak>()
+            let pins: SplitMark[] = []
+            /** The pins made in this pass. Only these are trimmed: one that was kept was trimmed already, and trimming it again can take more off. */
+            let newPins: SplitMark[] = []
+            let boundary = blocks.length
+            let pageCount = 1
+            let drew = full
+            /** A block with a table changed or was drawn again: what is drawn around its split rows is made again. */
+            let tables = full
             // Opt-in notes on how the correction went (a page sets `data-ddt-trace-on` on the editor to get them in `data-ddt-trace`):
             // they are for the tests, which can then say why a break stayed off on a runner that cannot be reproduced anywhere else.
             const traceOn = view.dom.hasAttribute('data-ddt-trace-on')
@@ -682,8 +984,11 @@ export const Pagination = Extension.create<PaginationOptions>({
             const endsAt = (els: HTMLElement[]): HTMLElement[] => {
               if (!resolved.some((b) => b.repeat > 0)) return els
               const copies = new Map<string, HTMLElement>()
-              for (const copy of Array.from(view.dom.querySelectorAll<HTMLElement>('[data-ddt-repeat-last]'))) copies.set(copy.getAttribute('data-ddt-repeat-page') ?? '', copy)
-              return els.map((el, i) => ((resolved[i] as ResolvedBreak).repeat > 0 ? (copies.get(String((resolved[i] as ResolvedBreak).page)) ?? el) : el))
+              for (const copy of Array.from(view.dom.querySelectorAll<HTMLElement>('[data-ddt-repeat-last]'))) {
+                const page = copy.getAttribute('data-ddt-repeat-page') ?? ''
+                if (!copies.has(page)) copies.set(page, copy)
+              }
+              return els.map((el, i) => (i < fresh && (resolved[i] as ResolvedBreak).repeat > 0 ? (copies.get(String((resolved[i] as ResolvedBreak).page)) ?? el) : el))
             }
             const worstOff = (): { worst: number; at: number } | null => {
               const originNow = originY()
@@ -692,15 +997,19 @@ export const Pagination = Extension.create<PaginationOptions>({
               const ends = endsAt(els)
               let worst = 0
               let at = -1
-              ends.forEach((el, i) => {
+              for (let i = 0; i < fresh; i++) {
                 const b = resolved[i] as ResolvedBreak
-                const off = Math.abs(b.page * metrics.pitch + b.inset + b.repeat - (el.getBoundingClientRect().bottom - originNow) / scale)
+                const off = Math.abs(b.page * metrics.pitch + b.inset + b.repeat - ((ends[i] as HTMLElement).getBoundingClientRect().bottom - originNow) / scale)
                 if (off > worst) {
                   worst = off
                   at = i
                 }
-              })
+              }
               return { worst, at }
+            }
+            const redraw = (): void => {
+              dispatch(resolved, full ? pins : [...splitMarks(), ...pins])
+              drew = true
             }
             // Closed-loop correction: line positions are estimated from text rects, so measure where the
             // spacers really ended up and nudge each height so every page starts exactly on its page top.
@@ -709,13 +1018,11 @@ export const Pagination = Extension.create<PaginationOptions>({
             // Every cut row can need two passes (the pass that moves it and the pass that finds it in place) and Firefox on Linux does:
             // with fewer passes the last rows of a long table were left a few pixels off.
             const correct = (note: string): void => {
-              const passes = 8 + 2 * Math.min(120, new Set(resolved.filter((b) => b.flow).map((b) => b.unit)).size)
+              const passes = 8 + 2 * Math.min(120, new Set(resolved.slice(0, fresh).filter((b) => b.flow).map((b) => b.unit)).size)
               let exit = 'budget'
               const log: number[] = []
-              for (let pass = 0; pass < passes && resolved.length; pass++) {
-                if (trimPins(view, measured.splitRows, pins, scale)) {
-                  view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
-                }
+              for (let pass = 0; pass < passes && fresh; pass++) {
+                if (trimPins(view, measured.splitRows, newPins, scale)) redraw()
                 const originNow = originY()
                 const els = Array.from(view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak'))
                 if (els.length !== resolved.length) {
@@ -731,6 +1038,7 @@ export const Pagination = Extension.create<PaginationOptions>({
                 let changed = false
                 let worst = 0
                 const corrected = resolved.map((b, i) => {
+                  if (i >= fresh) return b
                   // the cells of a lower row start where the rows above end: they wait until that row is in place
                   if (movedRow !== undefined && (b.unit !== movedRow || (b.row ?? 0) > movedFrom)) {
                     again = true
@@ -742,6 +1050,8 @@ export const Pagination = Extension.create<PaginationOptions>({
                   const off = b.page * metrics.pitch + b.inset + b.repeat - (el.getBoundingClientRect().bottom - originNow) / scale
                   worst = Math.max(worst, Math.abs(off))
                   const carried = cum.get(b.flow) ?? cum.get('') ?? 0
+                  // a break that was left alone stays as it is while it is in place: nothing under it is laid out again for a fraction of a pixel
+                  if (kept.has(b) && Math.abs(off - carried) <= 0.2) return b
                   const spacer = quarterPx(b.spacer + off - carried)
                   cum.set(b.flow, carried + spacer - b.spacer)
                   if (Math.abs(off) > 0.2) {
@@ -759,111 +1069,233 @@ export const Pagination = Extension.create<PaginationOptions>({
                   break
                 }
                 resolved = corrected
-                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
+                redraw()
                 if (!again) {
                   exit = 'last pass applied'
                   break
                 }
               }
-              if (traceOn) trace.push({ note, passes, exit, worstPerPass: log.slice(-12), breaks: resolved.length })
+              if (traceOn) trace.push({ note, passes, exit, worstPerPass: log.slice(-12), breaks: fresh })
             }
+
             for (let round = 0; ; round++) {
-              const result = computePageBreaks(
-                measured.units,
-                { contentHeight: metrics.contentHeight, pitch: metrics.pitch },
-                { widowControl: options.widowControl() },
-              )
-              // rows are measured cell by cell while the pages are worked out: they have to be measured before any break is drawn
-              measured.seal()
+              const st = current()
+              const drawn = byBlock(st.breaks, (b) => blockAt(blocks, b.pos))
+              const plan = byBlock(result.breaks, (b) => measured.unitBlock[b.unitIndex] as number)
+              // the pages brought up to date now end with the block where the first page after them starts
+              const beyond = result.breaks.find((b) => b.page > needed)
+              boundary = beyond ? (measured.unitBlock[beyond.unitIndex] as number) + 1 : blocks.length
+              // below the boundary nothing is drawn now: what measuring took out there goes back, or those pages would show unbroken
+              const back = round === 0 ? taken.marks.filter((m) => blockAt(blocks, m.from) >= boundary) : []
+              if (round === 0) {
+                for (const [i, list] of byBlock(taken.breaks, (b) => blockAt(blocks, b.pos))) {
+                  if (i < boundary) continue
+                  drawn.set(i, [...list, ...(drawn.get(i) ?? [])].sort((a, b) => a.pos - b.pos))
+                  tables = true
+                }
+              }
+              // the blocks whose breaks are taken out and drawn again
+              const cutUnits = new Set(result.breaks.filter((b) => b.cell !== undefined).map((b) => b.unitIndex))
+              // Rows tied by a merged cell that a page end runs through are drawn again every time: the height each row is held at is trimmed
+              // to what the drawn page shows, so it has to start from the same place as in a full layout (in Firefox it ends a few pixels off).
+              const held = new Set(measured.splitRows.filter((r) => r.rowPositions.length > 1 && cutUnits.has(r.unitIndex)).map((r) => measured.unitBlock[r.unitIndex] as number))
+              const active = new Set<number>()
+              for (const i of new Set([...drawn.keys(), ...plan.keys()])) {
+                if (i < boundary && (full || held.has(i) || !stays(i, drawn.get(i) ?? [], plan.get(i) ?? []))) active.add(i)
+              }
+              const touched = (i: number): boolean => need.has(i) || active.has(i)
+              tables ||= measured.splitRows.some((r) => touched(measured.unitBlock[r.unitIndex] as number))
+              const rest = st.breaks.filter((b) => !active.has(blockAt(blocks, b.pos)))
+              const restMarks = st.marks.filter((m) => !active.has(blockAt(blocks, m.from)))
+              if (rest.length !== st.breaks.length || restMarks.length !== st.marks.length) {
+                tables ||= restMarks.length !== st.marks.length
+                dispatch(rest, restMarks, true)
+                drew = true
+              }
+
+              const oldPins = [...current().marks, ...back].filter((m) => {
+                const i = blockAt(blocks, m.from)
+                return isPin(m) && (i >= boundary || plan.has(i))
+              })
+              newPins = pinRows(view.state.doc, measured.splitRows, result.groups, cutUnits).filter((m) => active.has(blockAt(blocks, m.from)))
+              pins = [...oldPins, ...newPins].sort((a, b) => a.from - b.from)
+
               resolved = []
-              pins = pinRows(view.state.doc, measured.splitRows, result.groups, new Set(result.breaks.filter((b) => b.cell !== undefined).map((b) => b.unitIndex)))
+              kept = new Set()
               // the line just above each break that sits inside a paragraph
-              const above: (LayoutUnit | undefined)[] = []
+              const above: ({ unit: LayoutUnit; index: number; key: string } | undefined)[] = []
+              const lineAbove = (b: PageBreakResult): (typeof above)[number] => {
+                const local = measured.unitLocal[b.unitIndex] as number
+                const k = (b.cellUnit ?? b.unitIndex) - 1
+                if (b.cell === undefined) {
+                  const unit = measured.units[k]
+                  return unit && { unit, index: k, key: String(measured.unitLocal[k]) }
+                }
+                const unit = measured.units[b.unitIndex]?.cells?.[b.cell]?.[k]
+                return unit && { unit, index: b.unitIndex, key: `${local}:${b.cell}:${k}` }
+              }
               // what the pages asked for and what was written so far: the rounding rest of one spacer goes into the next one of its flow
               const carry = new Map<string, { wanted: number; written: number }>()
               // the pages of a split row whose copy of the header rows is already drawn by an earlier cell
               const hosted = new Set<string>()
-              for (const b of result.breaks) {
-                const t = measured.target(b.unitIndex, b.cell, b.cellUnit)
-                if (!t) continue
-                const flow = b.cell === undefined ? '' : `${b.unitIndex}.${b.cell}`
-                const c = carry.get(flow) ?? { wanted: 0, written: 0 }
-                c.wanted += b.spacer
-                const spacer = quarterPx(c.wanted - c.written)
-                c.written += spacer
-                carry.set(flow, c)
-                const inset = b.cell === undefined ? 0 : (measured.units[b.unitIndex]?.cellInset ?? 0)
-                // inside a cell of a split row, the strip for the header rows (the header rows are those of the row's table)
-                const head = b.cell === undefined ? t.header : (b.repeat ?? 0) > 0 ? measured.target(b.unitIndex)?.header : undefined
-                const gap = b.cell !== undefined && head ? (b.repeat ?? 0) : 0
-                const hostKey = `${b.unitIndex}:${b.page}`
-                const host = gap > 0 && !hosted.has(hostKey)
-                if (host) hosted.add(hostKey)
-                resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset, row: b.row, repeat: b.cell === undefined && t.header ? (b.repeat ?? 0) : 0, header: head, gap, host })
-                const units = b.cell === undefined ? measured.units : measured.units[b.unitIndex]?.cells?.[b.cell]
-                above.push(t.kind === 'line' ? units?.[(b.cellUnit ?? b.unitIndex) - 1] : undefined)
+              for (const i of Array.from(plan.keys()).sort((a, b) => a - b)) {
+                if (i >= boundary) break
+                const own = plan.get(i) as PageBreakResult[]
+                if (!active.has(i)) {
+                  const was = drawn.get(i) as ResolvedBreak[]
+                  own.forEach((b, k) => {
+                    const old = was[k] as ResolvedBreak
+                    const flow = b.cell === undefined ? '' : `${b.unitIndex}.${b.cell}`
+                    // units are counted through the document: an edit above moves the number of this one
+                    const next = old.unit === b.unitIndex && old.flow === flow && old.row === b.row ? old : { ...old, unit: b.unitIndex, flow, row: b.row }
+                    resolved.push(next)
+                    kept.add(next)
+                    above.push(next.kind === 'line' ? lineAbove(b) : undefined)
+                  })
+                  carry.clear()
+                  continue
+                }
+                for (const b of own) {
+                  const t = measured.target(b.unitIndex, b.cell, b.cellUnit)
+                  if (!t) continue
+                  const flow = b.cell === undefined ? '' : `${b.unitIndex}.${b.cell}`
+                  const c = carry.get(flow) ?? { wanted: 0, written: 0 }
+                  c.wanted += b.spacer
+                  const spacer = quarterPx(c.wanted - c.written)
+                  c.written += spacer
+                  carry.set(flow, c)
+                  const inset = b.cell === undefined ? 0 : (measured.units[b.unitIndex]?.cellInset ?? 0)
+                  // inside a cell of a split row, the strip for the header rows (the header rows are those of the row's table)
+                  const head = b.cell === undefined ? t.header : (b.repeat ?? 0) > 0 ? measured.target(b.unitIndex)?.header : undefined
+                  const gap = b.cell !== undefined && head ? (b.repeat ?? 0) : 0
+                  const hostKey = `${b.unitIndex}:${b.page}`
+                  const host = gap > 0 && !hosted.has(hostKey)
+                  if (host) hosted.add(hostKey)
+                  const src: BreakSource = { layout: layouts[i] as BlockLayout, local: measured.unitLocal[b.unitIndex] as number, cell: b.cell, cellUnit: b.cellUnit, natural: b.spacer, repeat: b.repeat ?? 0, rel: t.pos - (blocks[i] as Block).pos }
+                  resolved.push({ pos: t.pos, kind: t.kind, columns: t.columns ?? 1, spacer, page: b.page, unit: b.unitIndex, flow, inset, row: b.row, repeat: b.cell === undefined && t.header ? (b.repeat ?? 0) : 0, header: head, gap, host, src })
+                  above.push(t.kind === 'line' ? lineAbove(b) : undefined)
+                }
               }
-              if (resolved.length || round > 0 || (st && st.breaks.length)) {
-                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: pins }).setMeta('addToHistory', false))
-              }
+              fresh = resolved.length
+              for (const i of Array.from(drawn.keys()).sort((a, b) => a - b)) if (i >= boundary && i < blocks.length) resolved.push(...(drawn.get(i) as ResolvedBreak[]))
+              // what stays is in the page as it was; a change of numbers alone draws nothing again
+              if (active.size || !sameList(current().breaks, resolved)) redraw()
               correct('round ' + round)
               pageCount = result.pageCount
               // Every try can show the next page that needs it. Three were not always enough (WebKit and Firefox needed five when the test
               // forces an extra line at every break); a layout without such a line stops after the first.
               if (round === 6) break
               const originEnd = originY()
-              const drawn = view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak')
-              if (drawn.length !== resolved.length) break
-              const over = Array.from(drawn).flatMap((el, i) => {
-                const unit = above[i]
-                const b = resolved[i]
-                // a line taller than the page runs past it wherever it goes
-                if (!unit || !b || unit.bottom - unit.top >= metrics.contentHeight) return []
-                // the spacer starts where the line above it ends
-                const end = (el.getBoundingClientRect().top - originEnd) / scale
-                return end > (b.page - 1) * metrics.pitch + metrics.contentHeight + 2 ? [unit] : []
-              })
+              const els = view.dom.querySelectorAll<HTMLElement>('.ddt-pagebreak')
+              if (els.length !== resolved.length) break
+              const over = Array.from(els)
+                .slice(0, fresh)
+                .flatMap((el, i) => {
+                  const line = above[i]
+                  const b = resolved[i]
+                  // a line taller than the page runs past it wherever it goes
+                  if (!line || !b || line.unit.bottom - line.unit.top >= metrics.contentHeight) return []
+                  // the spacer starts where the line above it ends
+                  const end = (el.getBoundingClientRect().top - originEnd) / scale
+                  return end > (b.page - 1) * metrics.pitch + metrics.contentHeight + 2 ? [line] : []
+                })
               if (!over.length) break
-              for (const unit of over) unit.bottom += metrics.contentHeight
-              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: [] }).setMeta('addToHistory', false))
+              for (const line of over) {
+                layouts[measured.unitBlock[line.index] as number]?.tight.set(line.key, standing(result, line.index, line.unit.top))
+                line.unit.bottom += metrics.contentHeight
+              }
+              result = compute()
             }
-            let { marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale)
+
+            // ---- what is drawn around the breaks
+            let marks = splitMarks()
+            let cuts: RowCut[] | null = null
+            let worst: number
+            if (tables || drew) {
+              // the split marks are worked out from the page as it is without them
+              if (marks.length) dispatch(resolved, pins)
+              ;({ marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale))
+            }
             // The last correction was applied without looking at it again, and the split marks come after it: look at the result once
             // more and correct again while a break is more than half a pixel off (a few tries, so a layout that never settles ends).
             for (let attempt = 0; ; attempt++) {
-              if (marks.length) {
-                view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: [...marks, ...pins] }).setMeta('addToHistory', false))
-              }
-              const w = resolved.length ? worstOff() : { worst: 0, at: -1 }
+              const next = [...marks, ...pins]
+              if (next.length && !sameMarks(current().marks.filter(changesLayout), next)) dispatch(resolved, next)
+              const w = fresh ? worstOff() : { worst: 0, at: -1 }
               if (traceOn) trace.push({ verify: attempt, worst: w ? Math.round(w.worst * 100) / 100 : null, at: w?.at ?? null, marks: marks.length })
+              worst = w ? w.worst : Infinity
               if (!w || w.worst <= 0.5 || attempt === 2) break
               correct('verify ' + attempt)
               ;({ marks, cuts } = cutSplitRows(view, measured.splitRows, metrics, originY(), scale))
             }
             // What the glyphs of a tall line draw outside the paper is cut off, and the line at the side of a quote where no text is beside it.
-            // A clip does not move anything: it is made last.
-            const clips = [
-              ...(capLines && measured.tallBlocks.length ? clipToPaper(view, measured.tallBlocks, metrics, originY(), scale) : []),
-              ...(resolved.length ? cutQuotes(view, metrics, originY(), scale) : []),
-            ]
-            if (clips.length) {
-              view.dispatch(view.state.tr.setMeta(paginationKey, { breaks: resolved, marks: [...marks, ...clips, ...pins] }).setMeta('addToHistory', false))
+            // A clip does not move anything: it is made last (and only when something was measured or drawn anew).
+            if (drew || need.size > 0) {
+              const clips = [
+                ...(capLines && measured.tallBlocks.length ? clipToPaper(view, measured.tallBlocks, metrics, originY(), scale) : []),
+                ...(resolved.length ? cutQuotes(view, metrics, originY(), scale) : []),
+              ]
+              const all = [...marks, ...clips, ...pins]
+              if (!sameMarks(current().marks, all) || !sameList(current().breaks, resolved)) dispatch(resolved, all)
             }
-            if (traceOn) view.dom.setAttribute('data-ddt-trace', JSON.stringify(trace).slice(0, 4000))
             lastScale = scale
-            placeCopies(view, scale)
-            options.onRowCuts(cuts)
+            placeCopies(view, scale, !(drew || tables))
+            if (cuts) options.onRowCuts(cuts)
             if (pageCount !== lastPages) {
               lastPages = pageCount
               options.onPages(pageCount)
             }
+            if (options.incremental()) remember(blocks, originY(), scale)
+
+            // ---- what is left for later
+            const drawnNow = byBlock(current().breaks, (b) => blockAt(blocks, b.pos))
+            const planNow = byBlock(result.breaks, (b) => measured.unitBlock[b.unitIndex] as number)
+            // the first block below those brought up to date whose breaks are not the ones it should have now
+            const waiting = Array.from(new Set([...drawnNow.keys(), ...planNow.keys()]))
+              .sort((a, b) => a - b)
+              .find((i) => i >= boundary && !stays(i, drawnNow.get(i) ?? [], planNow.get(i) ?? []))
+            pending = waiting !== undefined
+            // True while the text ends on the last page.
+            const fits = (): boolean => {
+              const last = blocks[blocks.length - 1]
+              const el = last ? view.nodeDOM(last.pos) : null
+              return !(el instanceof HTMLElement) || (el.getBoundingClientRect().bottom - originY()) / scale <= (pageCount - 1) * metrics.pitch + metrics.contentHeight + 1
+            }
+            if (full) {
+              forced = false
+              fullWorst = worst
+              fullFits = fits()
+            } else if (worst > Math.max(0.5, fullWorst + 0.25) || (!pending && fullFits && !fits())) {
+              // Something the measurements kept do not know about moved the text (a style of the host page, say): measure everything again.
+              forced = true
+              run(Infinity)
+              return
+            }
+            if (traceOn) view.dom.setAttribute('data-ddt-trace', JSON.stringify([{ full, need: need.size, boundary, blocks: blocks.length, pending }, ...trace]).slice(0, 4000))
+            if (waiting !== undefined) {
+              // for tests and curious hosts: pages further down are still to be brought up to date
+              view.dom.setAttribute('data-ddt-pending', '')
+              const spent = win.performance.now() - started
+              // most of a step costs the same however many pages it covers, so small steps only make the whole take longer
+              if (through > 0 && drew) step = spent > 180 ? Math.max(STEP_MIN, step >> 1) : spent < 90 ? Math.min(64, step * 2) : step
+              // the pages between are right already (an edit starts over from the screen): go straight to the first that is not
+              const from = planNow.get(waiting)?.[0]?.page ?? drawnNow.get(waiting)?.[0]?.page ?? 0
+              reached = Math.max(reached, needed, from - 1)
+              timer = win.setTimeout(
+                () => {
+                  timer = 0
+                  run(reached + step)
+                },
+                pageCount > LONG_DOC && win.performance.now() - editedAt < TYPING_PAUSE ? TYPING_PAUSE : 30,
+              )
+            } else view.dom.removeAttribute('data-ddt-pending')
           }
 
           const schedule = (): void => {
             if (destroyed || raf) return
             const win = view.dom.ownerDocument.defaultView
             if (!win) return
-            raf = win.requestAnimationFrame(run)
+            raf = win.requestAnimationFrame(() => run())
           }
 
           const controller: PaginationController = {
@@ -871,13 +1303,24 @@ export const Pagination = Extension.create<PaginationOptions>({
               const win = view.dom.ownerDocument.defaultView
               if (raf && win) win.cancelAnimationFrame(raf)
               raf = 0
-              run()
+              run(Infinity)
+            },
+            settle() {
+              if (raf || pending) controller.flush()
             },
             schedule,
           }
           controllers.set(view, controller)
 
-          const onLoad = (): void => schedule()
+          // an image or a font arrived, or the width changed: what was measured before is not to be trusted
+          const onLoad = (): void => {
+            forced = true
+            schedule()
+          }
+          // pages that wait their turn are done as soon as they are about to be seen
+          const onScroll = (): void => {
+            if (pending) schedule()
+          }
           view.dom.addEventListener('load', onLoad, true)
           const fonts = (view.dom.ownerDocument as Document & { fonts?: FontFaceSet }).fonts
           fonts?.addEventListener?.('loadingdone', onLoad)
@@ -891,7 +1334,7 @@ export const Pagination = Extension.create<PaginationOptions>({
                 const width = entries[entries.length - 1]?.contentRect.width ?? 0
                 if (Math.abs(width - lastWidth) > 0.5) {
                   lastWidth = width
-                  if (width > 0) schedule()
+                  if (width > 0) onLoad()
                 }
               })
             : null
@@ -901,6 +1344,8 @@ export const Pagination = Extension.create<PaginationOptions>({
             if (deferredForPrint && !printQuery?.matches) schedule()
           }
           printQuery?.addEventListener?.('change', onPrintChange)
+          view.dom.ownerDocument.addEventListener('scroll', onScroll, { capture: true, passive: true })
+          win0?.addEventListener('resize', onScroll)
           schedule()
 
           const tallCaret = createTallCaret(view, {
@@ -915,10 +1360,13 @@ export const Pagination = Extension.create<PaginationOptions>({
               placeCopies(v, lastScale, true)
               const st = paginationKey.getState(v.state)
               if (v.state.doc !== lastDoc || (st && st.version !== lastVersion)) {
+                if (v.state.doc !== lastDoc) editedAt = v.dom.ownerDocument.defaultView?.performance.now() ?? -Infinity
                 lastDoc = v.state.doc
                 lastVersion = st?.version ?? 0
+                reached = 0
                 schedule()
-              }
+              } else if (pending && !v.state.selection.eq(lastSelection)) schedule()
+              lastSelection = v.state.selection
             },
             destroy() {
               tallCaret.destroy()
@@ -926,6 +1374,9 @@ export const Pagination = Extension.create<PaginationOptions>({
               destroyed = true
               const win = view.dom.ownerDocument.defaultView
               if (raf && win) win.cancelAnimationFrame(raf)
+              if (timer) win?.clearTimeout(timer)
+              view.dom.ownerDocument.removeEventListener('scroll', onScroll, { capture: true })
+              win?.removeEventListener('resize', onScroll)
               view.dom.removeEventListener('load', onLoad, true)
               fonts?.removeEventListener?.('loadingdone', onLoad)
               resizeObserver?.disconnect()

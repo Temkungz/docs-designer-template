@@ -211,6 +211,23 @@
       }
 
       const show = () => (jsonBox.value = JSON.stringify(el.getValue(), null, 2))
+      // Writing a long document out as JSON takes a moment: it is done when typing pauses, not after every key. Reaching for the box
+      // (to read, copy or load it) brings it up to date first.
+      let waiting = 0
+      const showNow = () => {
+        clearTimeout(waiting)
+        waiting = 0
+        show()
+      }
+      const showSoon = () => {
+        clearTimeout(waiting)
+        waiting = setTimeout(showNow, 400)
+      }
+      const catchUp = () => {
+        if (waiting) showNow()
+      }
+      jsonBox.addEventListener('pointerenter', catchUp)
+      jsonBox.addEventListener('focus', catchUp)
       function init() {
         show()
         document.getElementById('pages').textContent = 'Pages: ' + el.getPageCount()
@@ -232,7 +249,7 @@
         hfLabel()
         show()
       })
-      el.addEventListener('change', show)
+      el.addEventListener('change', showSoon)
       el.addEventListener('layoutchange', show)
       el.addEventListener('pageschange', (e) => (document.getElementById('pages').textContent = 'Pages: ' + e.detail))
       // A value or layout the editor cannot use as it is. preventDefault() replaces the console warning with a message of your own.
@@ -243,6 +260,7 @@
       })
 
       document.getElementById('load').addEventListener('click', () => {
+        catchUp()
         status.textContent = ''
         let data
         try {

@@ -29,17 +29,51 @@ export interface Measured {
   splitRows: SplitRow[]
   /** The text blocks (document positions) with a line taller than the content area of a page: the glyphs of such a line are drawn beyond its box. */
   tallBlocks: number[]
+  /** For each entry of `units`: the block (index in the assembled list) it comes from, and its index within that block. */
+  unitBlock: number[]
+  unitLocal: number[]
+  /** Blocks of a table whose rows had to be measured cell by cell while breaks were drawn in it: measure them again without, then assemble again. */
+  unready: Set<number>
   /** After this, rows that were not measured cell by cell yet stay as they are (the document has changed since it was measured). */
   seal(): void
-  /** Resolve the document position (and spacer kind) for the break before unit `index`, or before `cellUnit` of its cell `cell`. */
+  /**
+   * Resolve the document position (and spacer kind) for the break before unit `index`, or before `cellUnit` of its cell `cell`.
+   * A break inside a paragraph is found on the page: there must be no break drawn in that paragraph then.
+   */
   target(index: number, cell?: number, cellUnit?: number): BreakTarget | null
+  /** The same without looking at the page: null as the position of a break inside a paragraph. */
+  place(index: number, cell?: number, cellUnit?: number): { kind: BreakTarget['kind']; pos: number | null } | null
 }
 
-interface UnitInfo {
-  blockPos: number
+export interface MeasureSettings {
+  /** How much the browser magnifies the editor (CSS `zoom` / `transform: scale`): client rects are in magnified pixels, the page metrics are not. */
+  scale: number
+  contentHeight: number
+  /** A line is never taller than the content area of a page (the `tallLineOverflow` option). */
+  capLines: boolean
+  repeatHeaders: boolean
+}
+
+interface Ancestor {
   node: PMNode
-  el: HTMLElement | null
+  pos: number
+}
+
+/** What the document is measured by: every block that is not a container (lists and quotes are walked into). */
+export interface Block {
+  node: PMNode
+  pos: number
+  ancestors: Ancestor[]
+}
+
+/** A paragraph, an atomic block or a table row inside a measured block. Positions count from the start of the block. */
+interface UnitInfo {
+  rel: number
+  /** Where a break in front of it goes: before every container inside the block that it is the first thing of. */
+  before: number
+  node: PMNode
   kind: 'text' | 'atomic' | 'row'
+  /** From the top of the element of the node. */
   lineTops: number[]
   lineBottoms: number[]
   columns?: number
@@ -47,6 +81,49 @@ interface UnitInfo {
   header?: number[]
   /** A line of the block is taller than the content area: its glyph boxes stick out of the line box, so its lines are told apart by the middle of the caret. */
   tall?: boolean
+}
+
+/** One flow of units (the block, or one cell of a split row) and what each unit stands for. */
+interface Flow {
+  units: LayoutUnit[]
+  refs: { info: number; line: number }[]
+}
+
+/** The cells of a row (or a group of rows tied by merged cells) that was measured cell by cell. */
+interface RowCells {
+  flows: Flow[]
+  inset: number
+  tails: number[]
+  rows?: { top: number; bottom: number }[]
+  cellRows?: { from: number; to: number }[]
+  rowRels: number[]
+}
+
+/**
+ * Everything measured of one block, from its own top edge and its own start: it stays true while the block does not change, wherever
+ * the edits around it move it.
+ */
+export interface BlockLayout {
+  height: number
+  units: LayoutUnit[]
+  refs: { info: number; line: number }[]
+  infos: UnitInfo[]
+  /** How many paragraphs and boxes the units belong to (`blockId` counts from 0 within the block). */
+  blocks: number
+  /** The cells of rows that were measured cell by cell, by the index of their unit. */
+  rows: Map<number, RowCells>
+  /**
+   * Rows whose cells are only looked at when the row reaches the end of a page, by the index of their unit: the function measures them into
+   * `rows` (false when the table has breaks drawn in it). The entry stays after that, so that a row that was measured once is still taken
+   * cell by cell only where it reaches the end of a page.
+   */
+  lazy: Map<number, (pos: number) => boolean>
+  tall: number[]
+  /**
+   * Lines that the browser was seen to push past the end of their page once a break was drawn under them, by unit ("12", or
+   * "12:0:3" for a line in a cell): where on its page each stood then. The mark holds only while it stands there.
+   */
+  tight: Map<string, number>
 }
 
 const CONTAINERS = new Set(['bulletList', 'orderedList', 'listItem', 'blockquote'])
@@ -124,12 +201,6 @@ function textLines(el: HTMLElement, cap = Infinity): { tops: number[]; bottoms: 
   return { tops, bottoms, tall: tall.some(Boolean) }
 }
 
-/** One flow of units (the document, or one cell of a split row) and what each unit stands for. */
-interface Flow {
-  units: LayoutUnit[]
-  refs: { info: number; line: number }[]
-}
-
 /** A cell with nothing to see in it never needs a break, and must not keep its row on a page that has no room for it. */
 function isBlank(cell: PMNode): boolean {
   return cell.childCount === 1 && !!cell.firstChild?.isTextblock && cell.firstChild.content.size === 0
@@ -141,47 +212,76 @@ function cellInset(el: HTMLElement): number {
   return style ? (parseFloat(style.paddingTop) || 0) + (parseFloat(style.borderTopWidth) || 0) : 0
 }
 
+function isHeaderRow(row: PMNode): boolean {
+  let header = row.childCount > 0
+  row.forEach((cell) => {
+    if (cell.type.name !== 'tableHeader') header = false
+  })
+  return header
+}
+
+/** Move a break position before every container for which the block at `pos` is the first child. */
+function climb(pos: number, ancestors: readonly Ancestor[]): number {
+  let p = pos
+  for (let d = ancestors.length - 1; d >= 0; d--) {
+    const a = ancestors[d] as Ancestor
+    if (p !== a.pos + 1) break
+    p = a.pos
+  }
+  return p
+}
+
+/** The blocks of the document in order (see `Block`). */
+export function blocksOf(doc: PMNode): Block[] {
+  const out: Block[] = []
+  const walk = (node: PMNode, pos: number, ancestors: Ancestor[]): void => {
+    if (!node.isTextblock && CONTAINERS.has(node.type.name)) {
+      const inside = [...ancestors, { node, pos }]
+      node.forEach((child, offset) => walk(child, pos + 1 + offset, inside))
+    } else out.push({ node, pos, ancestors })
+  }
+  doc.forEach((node, offset) => walk(node, offset, []))
+  return out
+}
+
 /**
- * Measures the laid-out document. Must be called while NO page spacers are in the DOM.
- * `originY` = client Y of the top of the first page's content area.
- * `scale` = how much the browser magnifies the editor (CSS `zoom` / `transform: scale`): client rects are in
- * magnified pixels, the page metrics are not, so every measured distance is divided by it.
+ * Measures one block. Must be called while NO page spacers are in it (spacers elsewhere do not matter).
+ * Null when the block has no element on the page.
  */
-export function measureDocument(view: EditorView, originY: number, scale: number, contentHeight: number, capLines = false, repeatHeaders = true): Measured {
-  const infos: UnitInfo[] = []
-  const main: Flow = { units: [], refs: [] }
-  const cellFlows = new Map<number, Flow[]>()
-  const splitRows: SplitRow[] = []
-  const tallBlocks: number[] = []
-  // a line is never taller than the content area of a page (the `tallLineOverflow` option)
-  const lineCap = capLines ? contentHeight * scale : Infinity
-  let sealed = false
-
-  interface Anc {
-    node: PMNode
-    pos: number
+export function measureBlock(view: EditorView, block: Block, settings: MeasureSettings): BlockLayout | null {
+  const { scale, contentHeight, repeatHeaders } = settings
+  const root = view.nodeDOM(block.pos)
+  if (!(root instanceof HTMLElement)) return null
+  const rootRect = root.getBoundingClientRect()
+  const layout: BlockLayout = {
+    height: rootRect.height / scale,
+    units: [],
+    refs: [],
+    infos: [],
+    blocks: 0,
+    rows: new Map(),
+    lazy: new Map(),
+    tall: [],
+    tight: new Map(),
   }
-
-  /** Move the break position before every container for which this block is the first child. */
-  const climb = (pos: number, anc: Anc[]): number => {
-    let p = pos
-    for (let d = anc.length - 1; d >= 0; d--) {
-      const a = anc[d] as Anc
-      if (p !== a.pos + 1) break
-      p = a.pos
-    }
-    return p
-  }
-
+  const main: Flow = { units: layout.units, refs: layout.refs }
+  const lineCap = settings.capLines ? contentHeight * scale : Infinity
   let blockId = 0
-  const addBlock = (flow: Flow, info: UnitInfo, keepWithNext: boolean) => {
-    const idx = infos.length
-    infos.push(info)
+
+  /** Where lengths count from: a client y, and what that y is from the top of the block. */
+  interface Origin {
+    y: number
+    add: number
+  }
+
+  const addBlock = (flow: Flow, info: UnitInfo, offset: number, keepWithNext: boolean) => {
+    const idx = layout.infos.length
+    layout.infos.push(info)
     const count = info.lineTops.length
     for (let l = 0; l < count; l++) {
       const u: LayoutUnit = {
-        top: ((info.lineTops[l] as number) - originY) / scale,
-        bottom: ((info.lineBottoms[l] as number) - originY) / scale,
+        top: offset + (info.lineTops[l] as number),
+        bottom: offset + (info.lineBottoms[l] as number),
         blockId,
         lineIndex: l,
         lineCount: count,
@@ -193,202 +293,300 @@ export function measureDocument(view: EditorView, originY: number, scale: number
     blockId++
   }
 
-  const visit = (flow: Flow, node: PMNode, pos: number, anc: Anc[]): void => {
+  /** `start` is the position of the block now, `rel` the position of `node` from it. */
+  const visit = (flow: Flow, node: PMNode, start: number, rel: number, anc: Ancestor[], origin: Origin): void => {
     const name = node.type.name
     if (node.isTextblock) {
-      const el = view.nodeDOM(pos) as HTMLElement | null
-      if (!el || !(el instanceof HTMLElement)) return
+      const el = view.nodeDOM(start + rel)
+      if (!(el instanceof HTMLElement)) return
       const { tops, bottoms, tall } = textLines(el, lineCap)
-      if (tall) tallBlocks.push(pos)
+      const top = el.getBoundingClientRect().top
+      if (tall) layout.tall.push(rel)
       addBlock(
         flow,
-        { blockPos: climb(pos, anc), node, el, kind: 'text', lineTops: tops, lineBottoms: bottoms, tall },
+        { rel, before: climb(rel, anc), node, kind: 'text', lineTops: tops.map((t) => (t - top) / scale), lineBottoms: bottoms.map((b) => (b - top) / scale), tall },
+        (top - origin.y) / scale + origin.add,
         KEEP_WITH_NEXT.has(name),
       )
       return
     }
     if (CONTAINERS.has(name)) {
-      node.forEach((child, offset) => {
-        visit(flow, child, pos + 1 + offset, [...anc, { node, pos }])
-      })
+      const inside = [...anc, { node, pos: rel }]
+      node.forEach((child, offset) => visit(flow, child, start, rel + 1 + offset, inside, origin))
       return
     }
     // The rows of a table are units of their own, in the document and (since 0.17.11) in a cell of a row that is split over pages:
     // a table inside a cell is cut between its rows, as Word does. A row of such a table is not split itself, and a table inside
     // that row stays one box with it (one level of nesting is cut; a nested row taller than a page still runs over the page end).
     if (name === 'table') {
-      // A cell with rowspan > 1 ties the rows it covers together: a page break between two of them would put the
-      // spacer row inside the cell (the rows below shift one column left). Such rows form ONE unit, so the break
-      // can only come before a row that no cell above reaches into.
-      let pending: number[] = []
-      interface Member {
-        pos: number
-        node: PMNode
-        top: number
-        bottom: number
-      }
-      const groups: { pos: number; node: PMNode; el: HTMLElement; top: number; bottom: number; rows: number; members: Member[] }[] = []
-      node.forEach((row, offset) => {
-        const rowPos = pos + 1 + offset
-        const el = view.nodeDOM(rowPos) as HTMLElement | null
-        if (!el || !(el instanceof HTMLElement)) return
-        const r = el.getBoundingClientRect()
-        const covered = pending.some((n) => n > 0)
-        const next = pending.map((n) => Math.max(0, n - 1))
-        let col = 0
-        row.forEach((cell) => {
-          while ((pending[col] ?? 0) > 0) col++
-          const span = (cell.attrs.colspan as number | undefined) ?? 1
-          const rows = (cell.attrs.rowspan as number | undefined) ?? 1
-          for (let k = 0; k < span; k++) next[col + k] = Math.max(next[col + k] ?? 0, rows - 1)
-          col += span
-        })
-        pending = next
-        const last = groups[groups.length - 1]
-        const member = { pos: rowPos, node: row, top: r.top, bottom: r.bottom }
-        if (covered && last) {
-          last.bottom = r.bottom
-          last.rows++
-          last.members.push(member)
-        } else groups.push({ pos: rowPos, node: row, el, top: r.top, bottom: r.bottom, rows: 1, members: [member] })
-      })
-      // The header rows at the top of a table stay with the first row under them (as long as the table has one).
-      let headerRows = 0
-      while (headerRows < groups.length && isHeaderRow((groups[headerRows] as (typeof groups)[number]).node)) headerRows++
-      if (headerRows === groups.length) headerRows = 0
-      // A table at the top level of the document that asks for it draws its header rows again at the top of every page it continues
-      // on (Word does not do it for a table inside a cell, and neither does this). Header rows that take up half a page or more are
-      // not repeated: the copy would leave too little room for anything else.
-      const headerBlock = headerRows > 0 ? ((groups[headerRows - 1] as (typeof groups)[number]).bottom - (groups[0] as (typeof groups)[number]).top) / scale : 0
-      const repeat = repeatHeaders && flow === main && node.attrs.repeatHeader === true && headerBlock > 0 && headerBlock <= contentHeight / 2 ? headerBlock : 0
-      const headerPositions = repeat ? groups.slice(0, headerRows).flatMap((g) => g.members.map((m) => m.pos)) : undefined
-      groups.forEach((g, index) => {
-        const body = repeat > 0 && index >= headerRows
-        // a row that cannot fit under the copy of the header on a page of its own is cut like a row taller than a page
-        const tall = (g.bottom - g.top) / scale > contentHeight - (body ? repeat : 0)
-        addBlock(
-          flow,
-          { blockPos: g.pos, node: g.node, el: g.el, kind: 'row', lineTops: [g.top], lineBottoms: [g.bottom], columns: countColumns(g.node), header: body ? headerPositions : undefined },
-          index < headerRows && !tall,
-        )
-        if (body) (flow.units[flow.units.length - 1] as LayoutUnit).repeat = repeat
-        // Every row, or group of rows tied by a merged cell, can be cut where a page ends: its cells run over the pages on their own.
-        // (The pagination moves the whole row to the next page when no cell can get a line onto this one.) The cells are measured only
-        // when the row reaches the end of a page, which is where it matters.
-        if (flow !== main) return
-        const unitIndex = flow.units.length - 1
-        const unit = flow.units[unitIndex] as LayoutUnit
-        // a row cut over pages shows the copy of the header rows above each part (not a group of rows tied by merged cells)
-        const again = body && g.rows === 1 ? repeat : 0
-        if (tall) splitRow(unitIndex, pos, g.members, again)
-        else {
-          unit.load = () => {
-            if (sealed) return
-            unit.load = undefined
-            splitRow(unitIndex, pos, g.members, again)
-          }
-        }
-      })
+      table(flow, node, start, rel, origin)
       return
     }
     // Any other block (image, rule, opaque node, ...) is atomic.
-    const el = view.nodeDOM(pos) as HTMLElement | null
-    if (!el || !(el instanceof HTMLElement)) return
+    const el = view.nodeDOM(start + rel)
+    if (!(el instanceof HTMLElement)) return
     const r = el.getBoundingClientRect()
-    addBlock(flow, { blockPos: climb(pos, anc), node, el, kind: 'atomic', lineTops: [r.top], lineBottoms: [r.bottom] }, false)
+    addBlock(flow, { rel, before: climb(rel, anc), node, kind: 'atomic', lineTops: [0], lineBottoms: [r.height / scale] }, (r.top - origin.y) / scale + origin.add, false)
   }
 
-  function isHeaderRow(row: PMNode): boolean {
-    let header = row.childCount > 0
-    row.forEach((cell) => {
-      if (cell.type.name !== 'tableHeader') header = false
+  interface Member {
+    rel: number
+    node: PMNode
+    /** From the top of the block. */
+    top: number
+    bottom: number
+  }
+
+  const table = (flow: Flow, node: PMNode, start: number, rel: number, origin: Origin): void => {
+    // A cell with rowspan > 1 ties the rows it covers together: a page break between two of them would put the
+    // spacer row inside the cell (the rows below shift one column left). Such rows form ONE unit, so the break
+    // can only come before a row that no cell above reaches into.
+    let pending: number[] = []
+    const groups: { rel: number; node: PMNode; top: number; bottom: number; rows: number; members: Member[] }[] = []
+    node.forEach((row, offset) => {
+      const rowRel = rel + 1 + offset
+      const el = view.nodeDOM(start + rowRel)
+      if (!(el instanceof HTMLElement)) return
+      const r = el.getBoundingClientRect()
+      const covered = pending.some((n) => n > 0)
+      const next = pending.map((n) => Math.max(0, n - 1))
+      let col = 0
+      row.forEach((cell) => {
+        while ((pending[col] ?? 0) > 0) col++
+        const span = (cell.attrs.colspan as number | undefined) ?? 1
+        const rows = (cell.attrs.rowspan as number | undefined) ?? 1
+        for (let k = 0; k < span; k++) next[col + k] = Math.max(next[col + k] ?? 0, rows - 1)
+        col += span
+      })
+      pending = next
+      const top = (r.top - origin.y) / scale + origin.add
+      const bottom = (r.bottom - origin.y) / scale + origin.add
+      const last = groups[groups.length - 1]
+      const member = { rel: rowRel, node: row, top, bottom }
+      if (covered && last) {
+        last.bottom = bottom
+        last.rows++
+        last.members.push(member)
+      } else groups.push({ rel: rowRel, node: row, top, bottom, rows: 1, members: [member] })
     })
-    return header
+    // The header rows at the top of a table stay with the first row under them (as long as the table has one).
+    let headerRows = 0
+    while (headerRows < groups.length && isHeaderRow((groups[headerRows] as (typeof groups)[number]).node)) headerRows++
+    if (headerRows === groups.length) headerRows = 0
+    // A table at the top level of the document that asks for it draws its header rows again at the top of every page it continues
+    // on (Word does not do it for a table inside a cell, and neither does this). Header rows that take up half a page or more are
+    // not repeated: the copy would leave too little room for anything else.
+    const headerBlock = headerRows > 0 ? (groups[headerRows - 1] as (typeof groups)[number]).bottom - (groups[0] as (typeof groups)[number]).top : 0
+    const repeat = repeatHeaders && flow === main && node.attrs.repeatHeader === true && headerBlock > 0 && headerBlock <= contentHeight / 2 ? headerBlock : 0
+    const headerRels = repeat ? groups.slice(0, headerRows).flatMap((g) => g.members.map((m) => m.rel)) : undefined
+    groups.forEach((g, index) => {
+      const body = repeat > 0 && index >= headerRows
+      // a row that cannot fit under the copy of the header on a page of its own is cut like a row taller than a page
+      const tall = g.bottom - g.top > contentHeight - (body ? repeat : 0)
+      addBlock(
+        flow,
+        { rel: g.rel, before: g.rel, node: g.node, kind: 'row', lineTops: [0], lineBottoms: [g.bottom - g.top], columns: countColumns(g.node), header: body ? headerRels : undefined },
+        g.top,
+        index < headerRows && !tall,
+      )
+      if (body) (flow.units[flow.units.length - 1] as LayoutUnit).repeat = repeat
+      // Every row, or group of rows tied by a merged cell, can be cut where a page ends: its cells run over the pages on their own.
+      // (The pagination moves the whole row to the next page when no cell can get a line onto this one.) The cells are measured only
+      // when the row reaches the end of a page, which is where it matters.
+      if (flow !== main) return
+      const unitIndex = flow.units.length - 1
+      // a row cut over pages shows the copy of the header rows above each part (not a group of rows tied by merged cells)
+      const again = body && g.rows === 1 ? repeat : 0
+      if (tall) splitRow(unitIndex, start, g.members, again)
+      else {
+        layout.lazy.set(unitIndex, (now) => {
+          const el = view.nodeDOM(now + rel)
+          // the cells are measured as they are without breaks: a table that has some drawn in it looks different (its borders, for one)
+          if (!(el instanceof HTMLElement) || el.hasAttribute('data-ddt-split') || el.querySelector('.ddt-pagebreak,.ddt-rh-gap,[data-ddt-pin]')) return false
+          splitRow(unitIndex, now, g.members, again)
+          return true
+        })
+      }
+    })
   }
 
-  function splitRow(unitIndex: number, tablePos: number, members: { pos: number; node: PMNode; top: number; bottom: number }[], repeat: number): void {
+  const splitRow = (unitIndex: number, start: number, members: Member[], repeat: number): void => {
     const flows: Flow[] = []
     const spans: { from: number; to: number }[] = []
     let inset = 0
     members.forEach((member, rowIndex) => {
+      const row = view.nodeDOM(start + member.rel)
+      const origin = { y: row instanceof HTMLElement ? row.getBoundingClientRect().top : 0, add: member.top }
       member.node.forEach((cell, cellOffset) => {
-        const cellPos = member.pos + 1 + cellOffset
+        const cellRel = member.rel + 1 + cellOffset
         const flow: Flow = { units: [], refs: [] }
         flows.push(flow)
         // a merged cell covers the rows below it, as far as the group goes
         const covered = Math.max(1, Math.min(members.length - rowIndex, (cell.attrs.rowspan as number | undefined) ?? 1))
         spans.push({ from: rowIndex, to: rowIndex + covered - 1 })
-        const el = view.nodeDOM(cellPos) as HTMLElement | null
-        if (!el || !(el instanceof HTMLElement) || isBlank(cell)) return
+        const el = view.nodeDOM(start + cellRel)
+        if (!(el instanceof HTMLElement) || isBlank(cell)) return
         inset = Math.max(inset, cellInset(el))
         // No ancestors: a break position never climbs out of the cell.
-        cell.forEach((child, offset) => visit(flow, child, cellPos + 1 + offset, []))
+        cell.forEach((child, offset) => visit(flow, child, start, cellRel + 1 + offset, [], origin))
       })
     })
     // Each part of a cell on a later page starts below the copy of the header rows. Not in a row with a table in one of its cells: the
     // rows of that table can be cut by a page, and a copy cannot be drawn between them, so the part of the cell there would run under it.
-    const nested = flows.some((f) => f.refs.some((ref) => (infos[ref.info] as UnitInfo).kind === 'row'))
+    const nested = flows.some((f) => f.refs.some((ref) => (layout.infos[ref.info] as UnitInfo).kind === 'row'))
     if (repeat > 0 && !nested) for (const f of flows) f.units.forEach((u) => { u.repeat = repeat })
-    const unit = main.units[unitIndex] as LayoutUnit
-    unit.cells = flows.map((f) => f.units)
-    unit.cellInset = inset
-    if (members.length > 1) {
-      unit.rows = members.map((m) => ({ top: (m.top - originY) / scale, bottom: (m.bottom - originY) / scale }))
-      unit.cellRows = spans
-    }
     // how far the tallest cell of each row ends above the row's bottom: the padding and border as the browser really lays them out
     const tails: number[] = members.map((m, r) => {
-      const rowBottom = (m.bottom - originY) / scale
       let tail = Infinity
       flows.forEach((f, cell) => {
         const last = f.units[f.units.length - 1]
-        if (last && (spans[cell] as { to: number }).to === r) tail = Math.min(tail, rowBottom - last.bottom)
+        if (last && (spans[cell] as { to: number }).to === r) tail = Math.min(tail, m.bottom - last.bottom)
       })
       return Number.isFinite(tail) && tail >= 0 ? tail : inset
     })
-    unit.cellTails = tails
-    cellFlows.set(unitIndex, flows)
-    splitRows.push({ unitIndex, tablePos, rowPos: (members[0] as { pos: number }).pos, rowPositions: members.map((m) => m.pos) })
+    const cells: RowCells = { flows, inset, tails, rowRels: members.map((m) => m.rel) }
+    if (members.length > 1) {
+      cells.rows = members.map((m) => ({ top: m.top, bottom: m.bottom }))
+      cells.cellRows = spans
+    }
+    layout.rows.set(unitIndex, cells)
   }
 
-  view.state.doc.forEach((node, offset) => visit(main, node, offset, []))
+  visit(main, block.node, block.pos, 0, [], { y: rootRect.top, add: 0 })
+  layout.blocks = blockId
+  return layout
+}
 
-  const linePos = (info: UnitInfo, line: number): number | null => {
-    if (line === 0) return info.blockPos
-    // Find the first document position whose caret is at or below the line's top.
-    const tops = info.lineTops
-    const prevBottom = info.lineBottoms[line - 1] as number
-    const threshold = (prevBottom + (tops[line] as number)) / 2 - 1
-    return findLineStart(view, info, threshold)
+/** The distance from the block above (from `originY` for the first one) to this block, as laid out with no page spacer between them. */
+export function gapAbove(view: EditorView, above: Block | null, block: Block, originY: number, scale: number): number {
+  const el = view.nodeDOM(block.pos)
+  if (!(el instanceof HTMLElement)) return 0
+  const prev = above ? view.nodeDOM(above.pos) : null
+  return (el.getBoundingClientRect().top - (prev instanceof HTMLElement ? prev.getBoundingClientRect().bottom : originY)) / scale
+}
+
+/**
+ * Puts the measured blocks under each other: the units of the whole document, from the top of the first page's content area.
+ * `gaps[i]` is the distance above block `i` (see `gapAbove`). The full layout and the one after an edit both come from here, so they
+ * cannot differ unless a block that was not measured again did change.
+ */
+export function assemble(view: EditorView, blocks: readonly Block[], layouts: readonly (BlockLayout | null)[], gaps: readonly number[], settings: MeasureSettings): Measured {
+  const units: LayoutUnit[] = []
+  const unitBlock: number[] = []
+  const unitLocal: number[] = []
+  const splitRows: SplitRow[] = []
+  const tallBlocks: number[] = []
+  const unready = new Set<number>()
+  let sealed = false
+
+  const attach = (unit: LayoutUnit, index: number, pos: number, cells: RowCells, top: number, layout: BlockLayout, local: number): void => {
+    const move = <T extends { top: number; bottom: number }>(u: T): T => ({ ...u, top: u.top + top, bottom: u.bottom + top })
+    unit.cells = cells.flows.map((f, cell) =>
+      f.units.map((u, k) => {
+        const moved = move(u)
+        if (layout.tight.size && layout.tight.has(`${local}:${cell}:${k}`)) moved.bottom += settings.contentHeight
+        return moved
+      }),
+    )
+    unit.cellInset = cells.inset
+    unit.cellTails = cells.tails
+    if (cells.rows) {
+      unit.rows = cells.rows.map(move)
+      unit.cellRows = cells.cellRows
+    }
+    splitRows.push({ unitIndex: index, tablePos: pos, rowPos: pos + (cells.rowRels[0] as number), rowPositions: cells.rowRels.map((r) => pos + r) })
+  }
+
+  let y = 0
+  let blockBase = 0
+  blocks.forEach((block, i) => {
+    const layout = layouts[i]
+    if (!layout) return
+    y += gaps[i] ?? 0
+    const top = y
+    layout.units.forEach((u, local) => {
+      const unit: LayoutUnit = { ...u, top: u.top + top, bottom: u.bottom + top, blockId: u.blockId + blockBase }
+      if (layout.tight.size && layout.tight.has(String(local))) unit.bottom += settings.contentHeight
+      const index = units.length
+      units.push(unit)
+      unitBlock.push(i)
+      unitLocal.push(local)
+      const lazy = layout.lazy.get(local)
+      if (lazy) {
+        unit.load = () => {
+          if (sealed) return
+          unit.load = undefined
+          if (!layout.rows.has(local) && !lazy(block.pos)) {
+            unready.add(i)
+            return
+          }
+          attach(unit, index, block.pos, layout.rows.get(local) as RowCells, top, layout, local)
+        }
+      } else {
+        const cells = layout.rows.get(local)
+        if (cells) attach(unit, index, block.pos, cells, top, layout, local)
+      }
+    })
+    blockBase += layout.blocks
+    for (const rel of layout.tall) tallBlocks.push(block.pos + rel)
+    y += layout.height
+  })
+
+  const find = (index: number, cell?: number, cellUnit?: number) => {
+    const i = unitBlock[index]
+    if (i === undefined) return null
+    const block = blocks[i] as Block
+    const layout = layouts[i] as BlockLayout
+    const local = unitLocal[index] as number
+    const ref = cell === undefined ? layout.refs[local] : layout.rows.get(local)?.flows[cell]?.refs[cellUnit as number]
+    if (!ref) return null
+    const info = layout.infos[ref.info] as UnitInfo
+    const before = cell === undefined && info.rel === 0 && info.kind !== 'row' ? climb(block.pos, block.ancestors) : block.pos + info.before
+    return { block, info, line: ref.line, before }
+  }
+
+  const place: Measured['place'] = (index, cell, cellUnit) => {
+    const found = find(index, cell, cellUnit)
+    if (!found) return null
+    const { info, line, before } = found
+    if (info.kind === 'row') return { kind: 'row', pos: before }
+    if (line === 0 || info.kind !== 'text') return { kind: 'block', pos: before }
+    return { kind: 'line', pos: null }
   }
 
   return {
-    units: main.units,
+    units,
     splitRows,
     tallBlocks,
+    unitBlock,
+    unitLocal,
+    unready,
     seal: () => {
       sealed = true
     },
-    target(index: number, cell?: number, cellUnit?: number): BreakTarget | null {
-      const ui = cell === undefined ? main.refs[index] : cellFlows.get(index)?.[cell]?.refs[cellUnit as number]
-      if (!ui) return null
-      const info = infos[ui.info] as UnitInfo
-      if (info.kind === 'row') return { pos: info.blockPos, kind: 'row', columns: info.columns ?? 1, ...(info.header ? { header: info.header } : {}) }
-      if (ui.line === 0 || info.kind !== 'text') return { pos: info.blockPos, kind: 'block' }
-      const pos = linePos(info, ui.line)
+    place,
+    target(index, cell, cellUnit): BreakTarget | null {
+      const found = find(index, cell, cellUnit)
+      if (!found) return null
+      const { block, info, line, before } = found
+      if (info.kind === 'row') return { pos: before, kind: 'row', columns: info.columns ?? 1, ...(info.header ? { header: info.header.map((r) => block.pos + r) } : {}) }
+      if (line === 0 || info.kind !== 'text') return { pos: before, kind: 'block' }
+      const el = view.nodeDOM(block.pos + info.rel)
+      if (!(el instanceof HTMLElement)) return null
+      // Find the first document position whose caret is at or below the line's top.
+      const middle = ((info.lineBottoms[line - 1] as number) + (info.lineTops[line] as number)) / 2
+      const pos = findLineStart(view, el, info, el.getBoundingClientRect().top + middle * settings.scale - 1)
       return pos == null ? null : { pos, kind: 'line' }
     },
   }
 }
 
 /** Binary search for the smallest position inside the textblock whose caret top >= threshold. */
-function findLineStart(view: EditorView, info: UnitInfo, threshold: number): number | null {
+function findLineStart(view: EditorView, el: HTMLElement, info: UnitInfo, threshold: number): number | null {
   // Text positions inside the textblock node.
-  const el = info.el
-  if (!el) return null
   const pmPos = view.posAtDOM(el, 0)
   const startPos = pmPos
-  const endPos = startPos + contentSize(info.node)
+  const endPos = startPos + info.node.content.size
   let lo = startPos
   let hi = endPos
   const below = (p: number): boolean => {
@@ -406,8 +604,4 @@ function findLineStart(view: EditorView, info: UnitInfo, threshold: number): num
     else lo = mid + 1
   }
   return lo > startPos ? lo : null
-}
-
-function contentSize(node: PMNode): number {
-  return node.content.size
 }

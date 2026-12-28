@@ -56,6 +56,15 @@ export interface DocumentEditorOptions {
    */
   pageNumberReserve?: boolean
   /**
+   * How the page breaks are worked out after an edit (since 0.33.0). Default true: only the paragraphs and tables that changed are measured
+   * and only the page breaks that changed are drawn again; the pages on screen and with the caret follow at once, the pages further down in
+   * the background a moment later. The pages break where they would if everything were measured again. `false` measures and draws every page
+   * after every edit, as before 0.33.0, which takes longer the longer the document is. If your page changes what the text looks like while
+   * the editor is open (a CSS rule of your own, for example), the next edit notices it and measures everything again (since 0.33.1); call
+   * `relayout()` to have the pages right at once. Read when the editor is created.
+   */
+  incrementalLayout?: boolean
+  /**
    * What happens to a mark in the loaded JSON that this editor does not have (a `link` or `highlight` from another system). Default
    * true: it stays on its text, draws nothing, and is saved again unchanged, so a document passes through without losing it. `false`
    * removes it on load (the text stays) and reports each one as `unknown-mark`, as before 0.22.3. Marks of your own `extensions` count as
@@ -189,6 +198,12 @@ export interface DocumentEditor {
    */
   setLayout(patch: Partial<PageLayout>, options?: SetLayoutOptions): void
   getPageCount(): number
+  /**
+   * Measures every page again and draws the page breaks anew, now (since 0.33.0). The editor does this by itself after a change of the page
+   * layout or the value, when a font or an image arrives, when its width changes, and at the next edit after your own page changed what the
+   * text looks like (a CSS rule you added or removed). Call it after such a change to have the pages right at once.
+   */
+  relayout(): void
   /** Whether the page numbers are drawn (on screen and in print). */
   getShowPageNumbers(): boolean
   /** Turns the page numbers on or off at run time. Pagination is not affected; fires `onShowPageNumbersChange`. */

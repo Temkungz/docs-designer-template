@@ -100,9 +100,13 @@ await check('300 pages: holding a key (360 chars, no waits) ends consistent afte
   await page.keyboard.type(text, { delay: 0 })
   const typedMs = Date.now() - t0
   await page.waitForTimeout(800)
+  // the pages further down are brought up to date in the background: wait for the library to say it is done
+  const t1 = Date.now()
+  await page.waitForFunction(() => !window.ed.tiptap.view.dom.hasAttribute('data-ddt-pending'), null, { timeout: 60000 })
+  const pendingMs = Date.now() - t1
   await settle()
   const doc = await page.evaluate(() => window.ed.tiptap.state.doc.textContent)
-  console.log(`      (360 chars typed with delay 0 into 300-page doc: ${typedMs} ms wall)`)
+  console.log(`      (360 chars typed with delay 0 into 300-page doc: ${typedMs} ms wall; far pages done ${pendingMs + 800} ms after the last key)`)
   assert.equal(doc.length, before + [...text].length, 'typed chars lost or duplicated')
   assert.ok(doc.includes(text), 'typed text altered/reordered')
   const r = await invariantTol()

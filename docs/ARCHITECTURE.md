@@ -83,7 +83,7 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
 1. The editor is one tall column. Its left/right padding are the page margins and its top padding is the top margin.
    The white pages are drawn behind the text as absolutely positioned cards (`.ddt-pagecard`, one per page, the size of the sheet, with a shadow),
    and the grey gap between pages is the host background showing through.
-2. After every change, a plugin measures the laid-out document **without** page spacers (natural positions).
+2. After every change, a plugin measures the laid-out document **without** page spacers (natural positions). Since 0.33.0 it measures only what the change touched, see "Only what changed is measured" below.
 3. A pure function (`spec/pagination`) walks the measured lines top to bottom and decides, greedily,
    where each page ends: a line that does not fit in the remaining page height moves to the next page.
    Blocks that must not be split (images, table rows, headings) move as a unit; a heading also stays with the next line, and the header rows of a table stay with the row under them.
@@ -138,6 +138,16 @@ IME (Thai), undo/redo and copy/paste are all native and Word-like.
    hides every element that neither contains nor belongs to the editor, and resets the box styling of the elements that contain it.
 
 The decorations are not part of the document, so `getValue()` is never polluted by layout.
+
+### Only what changed is measured (since 0.33.0, `incrementalLayout`)
+
+`measure.ts` measures block by block (a block is a paragraph, a heading, a table or another child of the document; in lists and quotes each paragraph is a block of its own) and `assemble` puts the blocks into the flow the pure function reads. A block's layout is measured from its own top, so it stays right when the block moves. `layout-cache.ts` keeps it under the ProseMirror node (and the nodes around it): an untouched node is the same object after an edit, so its layout is found again, and a changed node is not.
+
+A pass in `pagination-plugin.ts` works through the pages only as far as it has to: two pages past the window and the caret. It takes the spacers out of that part, measures the blocks the cache does not have, runs `computePageBreaks` over the whole flow (cached and new), draws the breaks that differ and leaves the others in the DOM. Blocks past that point keep their spacers for now (also the ones that were taken out only to measure from, which are put back), `data-ddt-pending` is on the editable area, and timers, scrolling and `flush()` continue from the first block that is not up to date, in steps sized to stay short (at least 16 pages: most of a step costs the same however many pages it covers). In a document of more than 48 pages the timer waits half a second after an edit, so that a key never waits for a step. Table rows are measured cell by cell only when they reach a page end, as before. Rows tied by a merged cell that a page end runs through are drawn again on every pass, because the height each row is held at is trimmed to what the drawn page shows and has to start from the same place as in a full layout. Only the heights pinned in the pass itself are trimmed. This is what limits the gain for a document with many such tables, most of all in Firefox.
+
+A line may end half a pixel past the page and still fit (`EPS` in `spec/pagination.ts`, 0.51 px: the extra hundredth keeps a line that ends exactly on the half pixel from changing pages with the noise of the measured numbers).
+
+Everything is measured again when the cache cannot be trusted: the metrics, the width, the font settings or the zoom changed, a font or an image arrived, the value or the layout was set, many blocks changed at once, a block that did not change is higher or lower, or nearer to or further from the block above, than the last layout left it (a style of the web page, say; every block is looked at, which costs a few milliseconds on 300 pages), a line ends up past the edge of its page after the pass, or `relayout()` was called. A hidden editor (no width) is not laid out at all until it has a width again. `incrementalLayout: false` takes this way every time. The test `tests/browser/qa/incremental-layout.spec.mjs` compares the breaks after edits with the ones drawn from scratch.
 
 ## Paragraph indent limit
 

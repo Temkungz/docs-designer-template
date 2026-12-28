@@ -11,6 +11,8 @@ export interface DocsDesignerHandle {
   /** Merges into the layout. `{ undoable: true }` makes it one undo step (the toolbar and the rulers do that). */
   setLayout(patch: Partial<PageLayout>, options?: SetLayoutOptions): void
   getPageCount(): number
+  /** Measures every page again and draws the page breaks anew (see `DocumentEditor.relayout`). */
+  relayout(): void
   /** The header and footer of the document (a copy), or `null` before mount / when the document has none / when the feature is off. */
   getHeaderFooter(): HeaderFooterJson | null
   /** Replaces the header and the footer (`null` removes them). It is an edit: `onChange` and `onHeaderFooterChange` are called; `{ undoable: true }` makes it one undo step. */

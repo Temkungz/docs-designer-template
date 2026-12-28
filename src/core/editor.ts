@@ -129,6 +129,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
   const repeatTableHeaders = options.repeatTableHeaders !== false
   const layoutHistory = options.layoutHistory !== false
   const pageNumberReserve = options.pageNumberReserve !== false
+  const incrementalLayout = options.incrementalLayout !== false
   // The header and footer of the pages (0.29.0). `headerFooter: false` switches the whole feature off: the key of the document passes through untouched.
   const headerFooterOn = options.headerFooter !== false
   const headerFooterSettings = resolveHeaderFooterOptions(options.headerFooterOptions, (_message, issue) => optionIssues.push(prefixIssue('options.', issue)))
@@ -422,6 +423,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
    * The page is in print media only when a script switched it: the layout of the screen is gone then, and nothing is copied.
    */
   const beforePrint = (): void => {
+    // pages further down may still be waiting for their turn: print what the whole document looks like now
+    getPaginationController(tiptap.view)?.settle()
     const putNumber = markPrintNumbers()
     const pm = getPm()
     if (!pm) return
@@ -515,6 +518,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       widowControl: () => layout.widowControl !== false,
       tallLines: () => clipTallLines,
       repeatHeaders: () => repeatTableHeaders,
+      incremental: () => incrementalLayout,
       onRowCuts: (cuts) => {
         rowCuts.textContent = ''
         for (const cut of cuts) {
@@ -745,6 +749,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       if (issues.length > 0) reportInvalid(invalidDataReport('repaired', issues))
     },
     getPageCount: () => pageCount,
+    relayout() {
+      requestRelayout(tiptap.view)
+      getPaginationController(tiptap.view)?.flush()
+    },
     getShowPageNumbers: () => showPageNumbers,
     setShowPageNumbers(show) {
       const next = Boolean(show)

@@ -85,7 +85,11 @@ export interface PaginationResult {
   groups: { unitIndex: number; heights: number[] }[]
 }
 
-const EPS = 0.5
+/*
+ * A line may end half a pixel past the page and still fit. The extra hundredth is for the noise of the measured numbers: a line can
+ * end exactly half a pixel past the edge, and the same line measured with the window elsewhere comes out some 0.00002 px apart.
+ */
+const EPS = 0.51
 
 export function computePageBreaks(
   units: readonly LayoutUnit[],
