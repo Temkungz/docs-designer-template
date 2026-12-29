@@ -298,6 +298,10 @@ export default function App() {
 A fixed height needs `overflow: 'auto'` with it: the pages then scroll inside that box. With a height alone they run past the box and cover
 whatever comes after it. To let the whole web page scroll instead, leave both out.
 
+`style` and `className` go on the box that holds the pages; the toolbar and the top ruler stand above it. The ruler follows the box's width
+and place (since 0.33.3), the toolbar keeps the full width of the parent. To scale the component (CSS `zoom` or `transform`) or to pin it
+(`position: fixed`), put that on an element around the component, not in its `style`.
+
 What the component takes care of for you:
 
 - **StrictMode** (React 18/19 mounts twice in development) does not create two editors: the editor is created in an effect and destroyed in the cleanup.

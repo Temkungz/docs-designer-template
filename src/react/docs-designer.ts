@@ -112,36 +112,53 @@ export interface DocsDesignerProps {
 }
 
 /**
- * The top ruler stands above the component's own box, not in it. When that box scrolls itself (`style={{ height, overflow: 'auto' }}`),
- * a scrollbar that takes room narrows the pages but not the ruler, so the ruler keeps the same room free: a see-through border, which
- * still shows the ruler's background and leaves the padding (the room for the side ruler) alone. In the element the ruler is inside the box.
+ * The top ruler stands above the component's own box, not in it, so what `className` and `style` do to that box (width, max-width,
+ * margin, padding, border, its place in a flex column, a scrollbar of its own) does not reach the ruler by itself. The ruler therefore
+ * stands in an area of its own inside the ruler's host, and that area is laid over the box's content area, where the pages are centred.
+ * The host keeps the full width (the ruler's background) and, with `contain: inline-size`, what the area measures never holds the width
+ * of a parent. In the element the ruler is inside the box.
  */
-function keepRulerClearOfScrollbar(body: HTMLElement, ruler: HTMLElement): () => void {
+function keepRulerOverBox(body: HTMLElement, host: HTMLElement, area: HTMLElement): () => void {
   const view = body.ownerDocument.defaultView
   if (!view?.ResizeObserver) return () => {}
-  const room = (px: number): string => (px >= 1 ? `${px}px solid transparent` : '')
-  const update = (): void => {
-    const css = view.getComputedStyle(body)
-    const borderLeft = Math.round(parseFloat(css.borderLeftWidth) || 0)
-    const borderRight = Math.round(parseFloat(css.borderRightWidth) || 0)
-    // The scrollbar is on the left in a right-to-left box.
-    const left = body.clientLeft - borderLeft
-    ruler.style.borderLeft = room(left)
-    ruler.style.borderRight = room(body.offsetWidth - body.clientWidth - borderLeft - borderRight - left)
+  const reset = (): void => {
+    area.style.marginLeft = ''
+    area.style.width = '100%'
+    area.style.direction = ''
   }
-  // The observer hears of a scrollbar that comes or goes: it changes the room inside the box.
-  const observer = new view.ResizeObserver(update)
-  observer.observe(body)
+  const update = (): void => {
+    // Only while the ruler stands above the box: in a parent that puts them side by side there is nothing to line up with.
+    if (body.offsetParent !== host.offsetParent || host.offsetTop + host.offsetHeight > body.offsetTop + 1) return reset()
+    const css = view.getComputedStyle(body)
+    const paddingLeft = parseFloat(css.paddingLeft) || 0
+    const paddingRight = parseFloat(css.paddingRight) || 0
+    // `clientLeft` and `clientWidth` leave out the border and a scrollbar, on whichever side it is.
+    area.style.marginLeft = `${body.offsetLeft + body.clientLeft + paddingLeft - host.offsetLeft}px`
+    area.style.width = `${Math.max(0, body.clientWidth - paddingLeft - paddingRight)}px`
+    // A paper wider than its room sticks out where the pages do: at the other end in a right-to-left box.
+    area.style.direction = css.direction
+  }
+  // Sizes: the box, the room inside it (padding, a scrollbar that comes or goes) and the parent's width.
+  const sizes = new view.ResizeObserver(update)
+  sizes.observe(body, { box: 'border-box' })
+  const pages = body.querySelector('.ddt-root')
+  if (pages) sizes.observe(pages)
+  if (body.parentElement) sizes.observe(body.parentElement)
+  // A box that only moves (a margin, the parent's alignment) changes no size: its style or class does, or the window.
+  const styles = new view.MutationObserver(update)
+  for (const element of [body, body.parentElement]) if (element) styles.observe(element, { attributes: true, attributeFilter: ['style', 'class'] })
+  view.addEventListener('resize', update)
   update()
   return () => {
-    observer.disconnect()
-    ruler.style.borderLeft = ''
-    ruler.style.borderRight = ''
+    sizes.disconnect()
+    styles.disconnect()
+    view.removeEventListener('resize', update)
+    reset()
   }
 }
 
 /** The element adds the same with the style of its own host (src/element). */
-const RAIL_STYLE = sideRulerCss('[data-ddt-react-ruler]:has(+ [data-ddt-react] .ddt-element-vrail)')
+const RAIL_STYLE = sideRulerCss('[data-ddt-react-ruler]:has(+ [data-ddt-react] .ddt-element-vrail)>[data-ddt-react-ruler-area]')
 
 function ensureRailStyle(doc: Document): void {
   if (doc.head.querySelector('style[data-ddt-react-rail]')) return
@@ -168,6 +185,7 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   const containerRef = useRef<HTMLDivElement | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const rulerHostRef = useRef<HTMLDivElement | null>(null)
+  const rulerAreaRef = useRef<HTMLDivElement | null>(null)
   const rulerRef = useRef<{ setLayout(layout: PageLayout): void; destroy(): void } | null>(null)
   const sideRulerRef = useRef<SideRuler | null>(null)
   // The rulers belong to edit mode. The toolbar's view / edit switch changes the mode without touching the `editable` prop, so it is state.
@@ -409,15 +427,15 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
   useEffect(() => {
     const editor = editorRef.current
     const host = rulerHostRef.current
+    const area = rulerAreaRef.current
     const body = containerRef.current
-    if (!wantRuler || !editor || !host || !body) return undefined
+    if (!wantRuler || !editor || !host || !area || !body) return undefined
     const onMarginsChange = (marginsMm: PageLayout['marginsMm'], final: boolean): void => editor.setLayout({ marginsMm }, final ? { undoable: true } : { preview: true })
     const { labels, indentLabels, indentGuide, indentValueInput } = JSON.parse(rulerTexts) as RulerTextOptions
-    let releaseRoom: (() => void) | null = null
+    let releaseArea: (() => void) | null = null
     if (parts !== 'side') {
-      releaseRoom = keepRulerClearOfScrollbar(body, host)
       rulerRef.current = createIndentRuler(editor, createRuler, {
-        element: host,
+        element: area,
         orientation: 'horizontal',
         unit,
         indent: indentMarkers,
@@ -431,15 +449,17 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
         onMarginsChange,
       })
       // Centred like the paper; a paper wider than the room starts at the left edge, as the pages do.
-      const ruler = host.lastElementChild as HTMLElement | null
+      const ruler = area.lastElementChild as HTMLElement | null
       if (ruler) Object.assign(ruler.style, { flex: 'none', margin: '0 auto' })
+      // After the ruler is in: its height says where the box starts.
+      releaseArea = keepRulerOverBox(body, host, area)
     }
     if (parts !== 'top') {
       ensureRailStyle(body.ownerDocument)
       sideRulerRef.current = createSideRuler({ editor, body, factory: createRuler, unit, labels, onMarginsChange })
     }
     return () => {
-      releaseRoom?.()
+      releaseArea?.()
       sideRulerRef.current?.destroy()
       sideRulerRef.current = null
       rulerRef.current?.destroy()
@@ -452,11 +472,16 @@ export const DocsDesigner: ForwardRefExoticComponent<DocsDesignerProps & RefAttr
     null,
     wantToolbar ? createElement('div', { ref: toolbarRef, 'data-ddt-react-toolbar': '' }) : null,
     props.ruler
-      ? createElement('div', {
-          ref: rulerHostRef,
-          'data-ddt-react-ruler': '',
-          style: { display: wantRuler && parts !== 'side' ? 'flex' : 'none', background: '#f3f6fb' },
-        })
+      ? createElement(
+          'div',
+          {
+            ref: rulerHostRef,
+            'data-ddt-react-ruler': '',
+            // Left to right: the area is placed by its left margin.
+            style: { display: wantRuler && parts !== 'side' ? 'flex' : 'none', width: '100%', contain: 'inline-size', direction: 'ltr', background: '#f3f6fb' },
+          },
+          createElement('div', { ref: rulerAreaRef, 'data-ddt-react-ruler-area': '', style: { display: 'flex', flex: 'none', width: '100%', boxSizing: 'border-box' } }),
+        )
       : null,
     createElement('div', { ref: containerRef, className, style, 'data-ddt-react': '' }),
   )

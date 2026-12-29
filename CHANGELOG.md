@@ -11,7 +11,21 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
-## 0.33.2 - 2026-12-28
+## 0.33.3 - 2026-12-29
+
+React: the top ruler stays over the pages when the component has a style of its own (patch, bug fix).
+
+### Fixed
+
+- React: with `ruler` on, a `style` or `className` that changes the width or the place of the component's box (`width`, `maxWidth`, padding, margin, border, its place in a flex column) moved the pages but not the top ruler (for example 129 px off with `width: 800` in a page 1100 px wide). The ruler is now laid over the box's content area, where the pages are centred, and follows it when the style or the room changes. The Web Component and Vue were not affected. A CSS `zoom`, a `transform` or `position: fixed` set on the component's own box is still not followed: put it on an element around the component.
+
+### Changed
+
+- React: inside `[data-ddt-react-ruler]` the ruler now stands in an element of its own (`data-ddt-react-ruler-area`), which takes over the see-through border that kept the room of a scrollbar free.
+- Tests: the React browser test checks the top ruler against the pages under twelve box styles, a style from a class, a right-to-left page and a neighbour that grows in a flex row, and a centred box that scrolls.
+- Docs: `docs/USAGE.md` says which styles belong on an element around the React component.
+
+## 0.33.2 - 2026-12-29
 
 A row of a table inside a table cell that is taller than a page is now split over the pages (patch, bug fix). Until now such a row ran through the bottom margin, the gap between the pages and the top margin of the next page, and the line at the page end was cut in half on screen and in print.
 

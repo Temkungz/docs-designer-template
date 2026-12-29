@@ -255,10 +255,112 @@ await check('a component box that scrolls itself: its scrollbar does not push th
     const free = await read()
     assert.equal(free.bar, 0)
     assert.ok(Math.abs(free.off) <= 1, `without scrollbar: ${free.off}px`)
-    assert.equal(await page.evaluate(() => document.querySelector('[data-ddt-react-ruler]').style.borderRightWidth), '')
+    const widths = await page.evaluate(() => [document.querySelector('[data-ddt-react-ruler-area]').offsetWidth, document.querySelector('.designer').offsetWidth])
+    assert.equal(widths[0], widths[1], 'no room is left free once the scrollbar is gone')
+    // A box of its own width that also scrolls: the scrollbar and the width both count.
+    await page.evaluate(() => Object.assign(document.querySelector('.designer').style, { height: '400px', overflow: 'auto', maxWidth: '900px', margin: '0 auto' }))
+    await settled()
+    const both = await read()
+    assert.ok(both.bar > 0 && Math.abs(both.off) <= 1, `centred and scrolling: ruler is ${both.off}px from the paper, scrollbar ${both.bar}px`)
   } finally {
     await withBars.close()
   }
+})
+
+await check('the top ruler stays over the pages whatever style the component box gets (width, max-width, padding, margin, border, place)', async () => {
+  await page.evaluate(() => {
+    window.__setRuler(true)
+    window.__setEditable(true)
+    const style = document.createElement('style')
+    style.textContent = '.moved-right{margin-left:70px;width:850px}'
+    document.head.appendChild(style)
+  })
+  const cases = [
+    ['no style', {}],
+    ['width', { width: '800px' }],
+    ['max-width, centred', { maxWidth: '800px', margin: '0 auto' }],
+    ['padding left', { paddingLeft: '80px' }],
+    ['padding right', { paddingRight: '120px' }],
+    ['margin left', { marginLeft: '60px' }],
+    ['padding and border', { padding: '20px', border: '10px solid #ccc' }],
+    ['border-box width with padding', { width: '900px', boxSizing: 'border-box', paddingLeft: '100px' }],
+    ['narrower than the paper', { maxWidth: '600px' }],
+    ['centred by a flex column', { width: '900px' }, { display: 'flex', flexDirection: 'column', alignItems: 'center' }],
+    ['at the end of a flex column', { width: '850px' }, { display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }],
+    ['right-to-left page, paper wider than its room', { width: '800px' }, { direction: 'rtl' }],
+    // Only the place changes, not a size.
+    ['moved without a new size', { width: '850px', marginLeft: '0px' }],
+    ['moved without a new size, second step', { width: '850px', marginLeft: '90px' }],
+  ]
+  const offset = () => page.evaluate(() => {
+    const left = (s) => document.querySelector(s).getBoundingClientRect().left
+    return left('.ddt-ruler--horizontal') - left('.ddt-paper')
+  })
+  const apply = (box, wrap) => page.evaluate(([box, wrap]) => {
+    const designer = document.querySelector('.designer')
+    designer.setAttribute('style', 'min-height: 300px')
+    designer.parentElement.removeAttribute('style')
+    Object.assign(designer.style, box)
+    Object.assign(designer.parentElement.style, wrap)
+  }, [box, wrap])
+  const expectOver = async (name) => {
+    await settle()
+    const off = await offset()
+    assert.ok(Math.abs(off) <= 1, `${name}: ruler is ${off}px from the paper`)
+  }
+  for (const parts of ['both', 'top']) {
+    await page.evaluate((p) => window.__setRulerParts(p), parts)
+    for (const [name, box, wrap = {}] of cases) {
+      await apply(box, wrap)
+      await expectOver(`${parts}, ${name}`)
+      if (await page.evaluate(() => {
+        const pages = document.querySelector('.ddt-root')
+        if (pages.scrollWidth <= pages.clientWidth) return false
+        pages.scrollLeft = 150
+        return true
+      })) {
+        await expectOver(`${parts}, ${name}, scrolled sideways`)
+        await page.evaluate(() => (document.querySelector('.ddt-root').scrollLeft = 0))
+      }
+    }
+    await apply({}, {})
+    await page.evaluate(() => document.querySelector('.designer').classList.add('moved-right'))
+    await expectOver(`${parts}, styled by a class`)
+    await page.evaluate(() => document.querySelector('.designer').classList.remove('moved-right'))
+    await expectOver(`${parts}, class taken away`)
+  }
+  await apply({}, {})
+})
+
+await check('the top ruler never holds a flex parent wider than the pages need: the component shrinks when its neighbour grows', async () => {
+  await page.evaluate(() => {
+    const app = document.getElementById('app')
+    app.style.display = 'flex'
+    app.firstElementChild.style.flex = '1'
+    const side = document.createElement('div')
+    side.id = 'side'
+    app.appendChild(side)
+    document.querySelector('.designer').style.maxWidth = '1000px'
+    document.querySelector('.designer').style.margin = '0 auto'
+  })
+  await settle()
+  await page.evaluate(() => (document.getElementById('side').style.cssText = 'flex:none;width:250px'))
+  await settle()
+  await settle()
+  const state = await page.evaluate(() => {
+    const left = (s) => document.querySelector(s).getBoundingClientRect().left
+    return { box: document.querySelector('.designer').offsetWidth, off: left('.ddt-ruler--horizontal') - left('.ddt-paper') }
+  })
+  assert.equal(state.box, 850)
+  assert.ok(Math.abs(state.off) <= 1, `ruler is ${state.off}px from the paper`)
+  await page.evaluate(() => {
+    document.getElementById('side').remove()
+    const app = document.getElementById('app')
+    app.removeAttribute('style')
+    app.firstElementChild.removeAttribute('style')
+    document.querySelector('.designer').setAttribute('style', 'min-height: 300px')
+  })
+  await settle()
 })
 
 await check('unmount removes the editor DOM and the <style data-ddt-print> from <head>', async () => {
