@@ -11,6 +11,66 @@ Package version (semver) is separate from the document JSON `version` (`doc@1`).
 
 Nothing yet.
 
+## 0.33.7 - 2026-12-31
+
+The two things 0.33.6 left open (patch, bug fixes). No new option; nothing looks different until the page has to move.
+
+### Fixed
+
+- Typing, the arrow keys, Enter, Backspace and undo no longer leave the caret under the toolbar and the ruler of `<docs-designer-template>` (and of the Vue component, which is built on it), which stay at the top while the pages scroll: the page moves down by what was hidden, in the text and in an open header or footer. A block that is selected as a whole (a picture from an extension of yours) is brought out as far as there is room, and so is the table cell that a selection of cells made with the keys has reached: all of a low cell, the lower 150 px of a tall one, so that the page does not jump to the start of a long cell (a tall cell that ends close under the toolbar still moves the page by up to about that much). This works inside a scroll box of your page too. A caret that is in view does not move the page, a click or a selection made with the mouse never does, and a toolbar that does not stay at the top of the screen is left alone. On a touch screen the page is moved once it has come to rest, about 0.3 seconds after a key, and not after a finger has been put on it. With the React component or `createToolbar()`, a bar of your own that stays on screen is your page's to allow for.
+- "Page number in footer" of the toolbar menu goes to a footer that is already open and had been scrolled away, and puts the number where the caret was in it.
+
+### Changed
+
+- Tests: `tests/browser/caret-under-toolbar.spec.mjs` (new). Two tests that failed on a Mac were at fault themselves, not the library: the printed page number is now measured from the pixels of its digits (the word box of the Mac's system font is about 2.5 mm too tall), and the React scrollbar check gives the box a scrollbar of its own where macOS hides them.
+
+### Known limits (documented, not changed)
+
+- A toolbar taller than the part of the screen that is visible (a small phone with its keyboard open) leaves the pages where they are: there is no room below it for the line.
+- The key End on a wrapped line that is under the toolbar brings out the next line, not the one with the caret.
+- On a phone, a double tap on a header or footer just below the toolbar can open it without the keyboard focus, because the toolbar grows a row over the point that was tapped. Seen in Chrome's phone emulation only, and the same in 0.33.6.
+
+## 0.33.6 - 2026-12-30
+
+Two defects found on an iPhone simulator (patch, bug fixes).
+
+### Fixed
+
+- "Edit header" and "Edit footer" of the toolbar menu, and `editHeaderFooter()`, scroll to the header or footer they open: to the middle of the window, or to the bottom of it where the toolbar reaches past the middle (a short window, as on a small phone). Before, the page did not move: what was typed could be off the screen or under the sticky toolbar. A double click or double tap on a header or footer does not scroll, as before. A page that calls `editHeaderFooter()` by itself, for example right after loading, is scrolled too.
+- On a phone, the box for typing an exact indent (ruler) lost the value: the number keyboard of an iPhone has no Enter, and its ✓ closed the box without a change. In a box opened by a finger or a pen, putting the keyboard away now applies what was typed. Leaving the box in any other way still cancels it: a click or tap elsewhere (also in a frame or in the page around one), Tab, Escape, another window, the editor being taken away. A box opened with the mouse or the keyboard behaves as before.
+
+### Changed
+
+- Tests: `tests/browser/header-footer-reveal.spec.mjs` (new) and the ruler's unit and browser tests cover both. A test or page that calls `blur()` on an indent box opened by a finger or a pen now applies the value: use Escape to cancel.
+
+## 0.33.5 - 2026-12-30
+
+Screen readers: a header or footer was read once for every page (patch, bug fix). Found in the accessibility tree of Chromium; nothing looks different on screen.
+
+### Fixed
+
+- The header and the footer drawn on the pages are given to screen readers once, not once for every page before the text begins. With a different first page, the first page's and the other pages' are each given once. While they are open for editing they are read from their editors only. A page number or page count field in that one copy says the number of the page it stands on.
+
+### Changed
+
+- Tests: `tests/browser/qa/screen-reader.spec.mjs` also checks the header and the footer.
+
+## 0.33.4 - 2026-12-30
+
+Screen readers: five things that would have been read wrongly (patch, bug fix). Found in the accessibility tree of Chromium (what a browser hands to a screen reader); nothing looks different on screen.
+
+### Fixed
+
+- The numbers on the ruler are no longer read as loose text. The ruler's handles still say their name and value.
+- While the editor cannot be edited (`editable: false`, `mode="view"`, `setEditable(false)`) the text area has `aria-readonly`, so it is not announced as a box to type in.
+- A page break inside a table is no longer counted as one more row of the table.
+- Menu entries that run a command ("Insert table...", "Add row below", "Delete table", "Edit header", "Remove footer" and the like) are announced as commands (`role="menuitem"`), no longer as one choice of a set. "Repeat header row on every page" is announced as an on / off entry. Entries that choose a value are as before. A page or a test that looks these entries up by `role="menuitemradio"` has to use `menuitem`.
+- The page numbers drawn on the pages (`showPageNumbers`) are no longer read as one block after the end of the text.
+
+### Changed
+
+- Tests: `tests/browser/qa/screen-reader.spec.mjs` checks the five points (the accessibility tree itself in Chromium).
+
 ## 0.33.3 - 2026-12-29
 
 React: the top ruler stays over the pages when the component has a style of its own (patch, bug fix).

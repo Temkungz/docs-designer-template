@@ -495,6 +495,7 @@ await check('Esc in either side, and a double click in the text, close both', as
   assert.equal(await gone(), 0, 'Esc in the header closes both')
   await open()
   await q.settle()
+  await page.evaluate(() => window.scrollTo(0, 0)) // the method scrolled to the footer; the reader scrolls back to the text
   const at = await sheetPoint(1, 120)
   await page.mouse.dblclick(at.x, at.y)
   await q.settle()

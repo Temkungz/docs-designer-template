@@ -1,7 +1,7 @@
-import { Editor, getSchema } from '@tiptap/core'
+import { Editor, Extension, getSchema } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PMNode } from '@tiptap/pm/model'
-import { TextSelection } from '@tiptap/pm/state'
+import { Plugin, TextSelection } from '@tiptap/pm/state'
 import {
   PAGE_GAP_PX,
   clampParagraphIndent,
@@ -69,6 +69,18 @@ function editorAttributes(label: string, spellcheck: boolean): Record<string, st
     ...(spellcheck ? { spellcheck: 'true' } : { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
   }
 }
+
+/**
+ * `aria-readonly` while the text cannot be edited, so a screen reader does not announce it as a text box to type in. A plugin, because
+ * it is asked on every update and so also follows `tiptap.setEditable`, which a host may call by itself.
+ */
+const ReadOnlyState = Extension.create({
+  name: 'readOnlyState',
+  addProseMirrorPlugins() {
+    const { editor } = this
+    return [new Plugin({ props: { attributes: (): Record<string, string> => (editor.options.editable ? {} : { 'aria-readonly': 'true' }) } })]
+  },
+})
 
 /** The editors of each web page as far as printing is concerned, because each must know about the others (see `pageSheetMargins`). */
 const printEditors = new WeakMap<Document, Set<PrintPeer>>()
@@ -342,6 +354,8 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
     for (let p = 0; p < pageCount; p++) {
       const n = doc.createElement('div')
       n.className = 'ddt-pagenum'
+      // These stand after the whole text, so a screen reader would read them all in one block at the end.
+      n.setAttribute('aria-hidden', 'true')
       n.textContent = pageNumberFormat(p + 1, pageCount)
       n.style.top = `${p * m.pitch + m.pageHeight - mmToPx(numberBottomMm) - PAGE_NUMBER_LINE_PX}px`
       n.style.right = `${m.marginRight}px`
@@ -508,6 +522,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): DocumentEd
       keepUnknownMarks: options.keepUnknownMarks !== false,
       shrinkIndent,
     }),
+    ReadOnlyState,
     Pagination.configure({
       getMetrics: metrics,
       onPages: (count) => {

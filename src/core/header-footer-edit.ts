@@ -344,12 +344,29 @@ export function createHeaderFooterEditor(host: HeaderFooterEditHost): HeaderFoot
     }
   }
 
+  /**
+   * Scrolls to the side that was asked for without pointing at it (the menu, `editHeaderFooter()`): it can be off the screen, or under a
+   * toolbar that stays at the top, where typing does not bring it out. The middle of the window is clear of that and of an on-screen keyboard;
+   * where the toolbar reaches past the middle (a short window), the box goes to the bottom instead.
+   */
+  const reveal = (kind: HeaderFooterKind): void => {
+    const box = sideOf(kind)?.box
+    if (!box?.scrollIntoView) return
+    // At once, whatever the page's `scroll-behavior`: where the box landed is looked at right after.
+    box.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' })
+    const { left, right, top } = box.getBoundingClientRect()
+    const x = (Math.max(left, 0) + Math.min(right, box.ownerDocument.documentElement.clientWidth)) / 2
+    const over = (box.getRootNode() as Document | ShadowRoot).elementFromPoint?.(x, top + 1)
+    if (over && !box.contains(over)) box.scrollIntoView({ behavior: 'instant', block: 'end', inline: 'nearest' })
+  }
+
   function open(kind: HeaderFooterKind, pageIndex: number, at?: { x: number; y: number }): boolean {
     if (!host.canEdit()) return false
     const count = host.getPageCount()
     const target = Math.min(Math.max(0, Math.floor(Number.isFinite(pageIndex) ? pageIndex : 0)), count - 1)
     if (page === target && header && footer) {
       activate(kind, at)
+      if (!at) reveal(kind)
       return true
     }
     const wasOpen = page !== null
@@ -379,6 +396,8 @@ export function createHeaderFooterEditor(host: HeaderFooterEditHost): HeaderFoot
     setNumbers()
     focusAt(sideOf(kind), at)
     host.activeChanged()
+    // Last: the toolbar has its buttons of this mode now, and may be taller than before.
+    if (!at) reveal(kind)
     return true
   }
 

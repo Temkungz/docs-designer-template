@@ -30,6 +30,7 @@ function pointer(target: EventTarget, type: string, x: number, init: Record<stri
   const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 5, button: 0, ...init })
   Object.defineProperty(e, 'pointerId', { value: 1 })
   Object.defineProperty(e, 'isPrimary', { value: true })
+  Object.defineProperty(e, 'pointerType', { value: init.pointerType ?? 'mouse' })
   target.dispatchEvent(e)
 }
 
@@ -385,11 +386,121 @@ describe('typing an exact distance', () => {
     text.remove()
   })
 
-  it('clicking elsewhere (the box loses focus) closes it without a change', () => {
+  const press = (): void => void document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  const later = (ms = 0): Promise<unknown> => new Promise((resolve) => setTimeout(resolve, ms))
+  /** A tap of a finger (or a pen) on a marker opens its box; only then may a keyboard without Enter be what is typing. */
+  const tapOpen = (name: string, pointerType = 'touch'): void => {
+    pointer(marker(name), 'pointerdown', 10, { pointerType })
+    pointer(window, 'pointerup', 10, { pointerType })
+    expect(box().hidden).toBe(false)
+  }
+  /** What the ✓ of a phone's number keyboard does to the page: the box loses the focus, with no key and no press. */
+  const putKeyboardAway = async (): Promise<void> => {
+    input().blur()
+    await later()
+  }
+
+  it('the keyboard being put away (the focus just goes) applies what was typed, and does not take the focus back', async () => {
+    for (const pointerType of ['touch', 'pen']) {
+      const calls = setup({ leftMm: 10, firstLineMm: 0 })
+      tapOpen('left', pointerType)
+      type('5')
+      await putKeyboardAway()
+      expect(box().hidden).toBe(true)
+      expect(calls).toEqual([[{ leftMm: 50, firstLineMm: 0 }, true]])
+      expect(document.activeElement).toBe(document.body)
+      ruler!.destroy()
+    }
+  })
+
+  it('a box opened by the mouse or the keyboard is cancelled by losing the focus, as before', async () => {
     const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    tapOpen('left', 'mouse')
+    type('5')
+    await putKeyboardAway()
     key(marker('left'), 'Enter')
+    type('6')
+    await putKeyboardAway()
+    expect(box().hidden).toBe(true)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('a press elsewhere closes it without a change: a click, and a finger held down', async () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    tapOpen('left')
+    type('5')
+    press()
+    await putKeyboardAway()
+    tapOpen('left')
+    type('6')
+    pointer(document.body, 'pointerdown', 0, { pointerType: 'touch' })
+    await later(600) // a long press: the focus goes while the finger is still down
+    await putKeyboardAway()
+    expect(box().hidden).toBe(true)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('a press that did not take the focus does not count for a blur that comes well after it', async () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    tapOpen('left')
+    type('5')
+    pointer(document.body, 'pointerdown', 0, { pointerType: 'touch' })
+    pointer(document.body, 'pointerup', 0, { pointerType: 'touch' })
+    await later(600)
+    await putKeyboardAway()
+    expect(calls).toEqual([[{ leftMm: 50, firstLineMm: 0 }, true]])
+  })
+
+  it('moving the focus to something else closes it without a change: a control, a frame', async () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    const other = document.createElement('button')
+    const frame = document.createElement('iframe')
+    document.body.append(other, frame)
+    tapOpen('left')
+    type('5')
+    other.focus()
+    await later()
+    tapOpen('left')
+    type('6')
+    input().blur()
+    frame.focus()
+    await later()
+    expect(box().hidden).toBe(true)
+    expect(calls).toHaveLength(0)
+    other.remove()
+    frame.remove()
+  })
+
+  it('an editor taken away or hidden with the box open changes nothing', async () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    tapOpen('left')
     type('5')
     input().blur()
+    host.remove() // a frame-work takes its elements away first and tells the ruler afterwards
+    await later()
+    document.body.append(host)
+    expect(box().hidden).toBe(true)
+    tapOpen('left')
+    type('6')
+    input().blur()
+    ruler!.destroy()
+    await later()
+    expect(calls).toHaveLength(0)
+  })
+
+  it('put away with the shown value untouched: nothing changes, even where the unit rounds it', async () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 }, { unit: 'in' })
+    tapOpen('left')
+    await putKeyboardAway()
+    expect(box().hidden).toBe(true)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('put away with something that is not a distance: the box closes without a change', async () => {
+    const calls = setup({ leftMm: 10, firstLineMm: 0 })
+    tapOpen('left')
+    type('abc')
+    await putKeyboardAway()
     expect(box().hidden).toBe(true)
     expect(calls).toHaveLength(0)
   })

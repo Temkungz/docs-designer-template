@@ -2,6 +2,7 @@ import {
   HEADER_FOOTER_FIELD_TYPES,
   headerFooterReserveMm,
   headerFooterSetForPage,
+  headerFooterSlotForPage,
   isHeaderFooterSetEmpty,
   mmToPx,
   pageMetricsPx,
@@ -200,6 +201,10 @@ export function createHeaderFooterView(options: { doc: Document; layer: HTMLElem
       if (!reserve || !headerFooter) return
       const header = headerFooter.header
       const footer = headerFooter.footer
+      // The other pages repeat a header or footer, so a screen reader is given one copy of each. The pair that is open is read from its editors.
+      const read = new Set<string>()
+      const keyOf = (kind: 'header' | 'footer', page: number): string => `${kind}:${headerFooterSlotForPage(page, layout)}`
+      if (skip) read.add(keyOf('header', skip.page)).add(keyOf('footer', skip.page))
       for (let page = 0; page < pageCount; page++) {
         const fields = { page: page + 1, pages: pageCount }
         const top = page * metrics.pitch
@@ -210,6 +215,8 @@ export function createHeaderFooterView(options: { doc: Document; layer: HTMLElem
           box.className = `ddt-hf-box ddt-${kind}`
           box.setAttribute('data-ddt-hf', kind)
           box.setAttribute('data-ddt-page', String(page + 1))
+          if (read.has(keyOf(kind, page))) box.setAttribute('aria-hidden', 'true')
+          read.add(keyOf(kind, page))
           box.style.cssText = `position:absolute;left:${metrics.marginLeft}px;top:${y}px;width:${metrics.contentWidth}px;height:${mmToPx(heightMmValue)}px`
           for (const p of renderHeaderFooterSet(doc, set, fields)) box.appendChild(p)
           layer.appendChild(box)

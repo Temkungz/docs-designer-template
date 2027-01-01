@@ -291,6 +291,94 @@ await check('a typed value that is not a number keeps the box open and marked; a
   assert.equal((await block(0)).indentLeftMm ?? null, null)
 })
 
+// A screen touched by a finger: only a box opened that way can have a keyboard without an Enter key.
+const phone = await browser.newContext({ viewport: { width: 1200, height: 900 }, hasTouch: true })
+const touched = await phone.newPage()
+await touched.setContent('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><docs-designer-template id="e" toolbar ruler></docs-designer-template><iframe style="width:200px;height:60px"></iframe></body></html>')
+await touched.addScriptTag({ content: code })
+await touched.waitForFunction(() => document.getElementById('e')?.editor)
+const later = () => touched.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))))
+const valueBox = touched.locator('.ddt-ruler__edit-input')
+const typedIndent = () => touched.evaluate(() => document.getElementById('e').getValue().content.content[0].attrs?.indentLeftMm ?? null)
+const tapAndType = async (value) => {
+  await touched.evaluate((texts) => {
+    document.getElementById('e').value = {
+      version: 'doc@1',
+      layout: { size: 'A4', marginsMm: { top: 20, right: 20, bottom: 20, left: 20 }, lineHeight: 1.3 },
+      content: { type: 'doc', content: texts.map((t) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })) },
+    }
+  }, [text(1), text(2)])
+  await later()
+  await touched.locator(para(1)).tap()
+  await touched.locator('.ddt-ruler--horizontal [data-marker="left"]').tap()
+  await touched.keyboard.type(value)
+}
+// What the ✓ of a phone's number keyboard does to the page: the box loses the focus, with no key and no press.
+const putKeyboardAway = () => valueBox.evaluate((input) => input.blur())
+
+await check('the keyboard of a phone put away (the box loses the focus by itself) applies the typed value, as one undo step', async () => {
+  await tapAndType('2.5')
+  await touched.waitForTimeout(600)
+  await putKeyboardAway()
+  await later()
+  assert.equal(await valueBox.isVisible(), false)
+  near(await typedIndent(), 25, 0.01, 'indentLeftMm')
+  assert.equal(await touched.evaluate(() => document.activeElement === document.body), true, 'the focus is not taken back, so the keyboard stays away')
+  await touched.evaluate(() => document.getElementById('e').editor.tiptap.commands.undo())
+  await later()
+  assert.equal(await typedIndent(), null)
+})
+
+await check('leaving that box in every other way cancels: a touch on blank paper, on the grey around it, on a toolbar button, on a margin handle, in a frame, a long press, the editor taken away', async () => {
+  const tapAt = async (locator, dx, dy) => {
+    const box = await locator.boundingBox()
+    await touched.touchscreen.tap(box.x + (dx ?? box.width / 2), box.y + (dy ?? box.height / 2))
+  }
+  const ways = {
+    'the margin of the paper': () => tapAt(touched.locator('.ddt-host .ProseMirror'), 10, 200),
+    'the grey beside the paper': () => touched.touchscreen.tap(5, 400),
+    'a toolbar button': () => touched.locator('.ddt-toolbar button[aria-label^="Bold"]').tap(),
+    'a margin handle': () => tapAt(touched.locator('.ddt-ruler--horizontal [data-edge="right"]')),
+    'a frame of the page': () => tapAt(touched.locator('iframe')),
+    'a long press': async () => {
+      const cdp = await phone.newCDPSession(touched)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 5, y: 400 }] })
+      await touched.waitForTimeout(1000)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await cdp.detach()
+    },
+  }
+  for (const [name, leave] of Object.entries(ways)) {
+    await tapAndType('2.5')
+    await touched.waitForTimeout(600)
+    await leave()
+    await later()
+    assert.equal(await typedIndent(), null, name)
+    if (await valueBox.isVisible()) await valueBox.press('Escape')
+  }
+  await tapAndType('2.5')
+  await touched.waitForTimeout(600)
+  const value = await touched.evaluate(() => {
+    const element = document.getElementById('e')
+    const { tiptap } = element.editor // its state is still readable after the editor is destroyed
+    element.remove()
+    return new Promise((r) => setTimeout(() => r(tiptap.state.doc.firstChild.attrs.indentLeftMm ?? null), 50))
+  })
+  assert.equal(value, null, 'the editor taken away')
+})
+
+await check('a box opened with the mouse is cancelled by losing the focus, however it loses it', async () => {
+  await load()
+  await page.click(para(1))
+  const at = await centre(marker('left'))
+  await page.mouse.click(at.x, at.y)
+  await page.keyboard.type('2.5')
+  await page.waitForTimeout(600)
+  await page.locator('.ddt-ruler__edit-input').evaluate((input) => input.blur())
+  await settle()
+  assert.equal((await block(0)).indentLeftMm ?? null, null)
+})
+
 await check('the dashed line and the value box can each be switched off with rulerOptions', async () => {
   await page.evaluate(() => { document.getElementById('e').rulerOptions = { indentGuide: false, indentValueInput: false } })
   await settle()

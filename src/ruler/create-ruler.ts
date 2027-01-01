@@ -52,6 +52,8 @@ const DEFAULT_INDENT_LABELS: Record<IndentMarker, string> = {
 
 /** The unit written after the number in the value box. */
 const UNIT_SUFFIX: Record<RulerUnit, string> = { cm: 'cm', mm: 'mm', in: 'in', pt: 'pt' }
+/** A blur this soon after a press in the page belongs to that press. */
+const PRESS_MS = 500
 
 const EDGES: Record<RulerAxis, readonly [MarginEdge, MarginEdge]> = {
   horizontal: ['left', 'right'],
@@ -133,6 +135,18 @@ export function createRuler(options: RulerOptions): Ruler {
   /** The marker whose value box is open (null = closed) and where the keyboard focus was before it opened. */
   let editing: IndentMarker | null = null
   let editReturnFocus: HTMLElement | null = null
+  /** What the value box held when it opened. */
+  let editShown = ''
+  /** The box was opened by a finger or a pen, so the keyboard may be one on the screen, without an Enter key. */
+  let editByTouch = false
+  // Presses in the page while the box is open. A blur during one, or just after it, is a press elsewhere and not that keyboard being put away.
+  let pointerDown = false
+  let pressedAt = 0
+  const onPressWhileEditing = (event: Event): void => {
+    pointerDown = event.type === 'pointerdown'
+    pressedAt = win.performance.now()
+  }
+  const PRESS_EVENTS = ['pointerdown', 'pointerup', 'pointercancel', 'mousedown']
 
   const releaseStyles = options.injectStyles === false ? null : mountRulerStyles(doc)
 
@@ -148,6 +162,8 @@ export function createRuler(options: RulerOptions): Ruler {
     const rootEl = el(doc, `ddt-ruler ddt-ruler--${axis}`)
     rootEl.dataset.axis = axis
     const ticks = el(doc, 'ddt-ruler__ticks')
+    // The scale is a picture: the handles say their own values, so a screen reader must not read the numbers as text.
+    ticks.setAttribute('aria-hidden', 'true')
     const zoneStart = el(doc, 'ddt-ruler__zone ddt-ruler__zone--start')
     const zoneEnd = el(doc, 'ddt-ruler__zone ddt-ruler__zone--end')
     rootEl.append(zoneStart, zoneEnd, ticks)
@@ -338,7 +354,22 @@ export function createRuler(options: RulerOptions): Ruler {
       }
     })
     input.addEventListener('input', () => input.removeAttribute('aria-invalid'))
-    input.addEventListener('blur', () => closeEdit(false))
+    // A phone keyboard for numbers has no Enter: its ✓ only takes the focus away. So a box opened by a finger or a pen applies its value when
+    // the focus just goes (no press, no other control). Every other way of leaving the box cancels.
+    input.addEventListener('blur', (event) => {
+      const marker = editing
+      if (marker === null) return
+      const pressing = pointerDown || win.performance.now() - pressedAt < PRESS_MS
+      if (!editByTouch || pressing || event.relatedTarget !== null) return closeEdit(false)
+      // Decided a moment later: by then it shows whether a frame or the page around this one took the focus, or the editor was taken away.
+      win.setTimeout(() => {
+        const at = doc.activeElement
+        if (editing !== marker || (at === input && doc.hasFocus())) return
+        const shown = input.isConnected && horizontalView()?.root.checkVisibility?.() !== false
+        if (shown && doc.hasFocus() && at !== input && at?.tagName !== 'IFRAME') commitEdit(true)
+        closeEdit(false)
+      })
+    })
     return { box, input, name, unit: unitText }
   }
 
@@ -349,7 +380,7 @@ export function createRuler(options: RulerOptions): Ruler {
   }
 
   /** Opens the value box of `marker`, filled with where it stands now. Does nothing without a paragraph or with the option off. */
-  function openEdit(marker: IndentMarker): void {
+  function openEdit(marker: IndentMarker, byTouch = false): void {
     const view = horizontalView()
     const edit = view?.edit
     if (!view || !edit || indent === null || destroyed || drag || indentDrag) return
@@ -361,6 +392,11 @@ export function createRuler(options: RulerOptions): Ruler {
     edit.name.textContent = indentLabels[marker]
     edit.unit.textContent = UNIT_SUFFIX[unit]
     edit.input.value = formatIndentValue(at, unit).replace(/\s*(cm|mm|in|pt|")$/, '')
+    editShown = edit.input.value
+    editByTouch = byTouch
+    pointerDown = false
+    pressedAt = -PRESS_MS
+    for (const type of PRESS_EVENTS) doc.addEventListener(type, onPressWhileEditing, true)
     edit.input.setAttribute('aria-label', indentLabels[marker])
     edit.input.removeAttribute('aria-invalid')
     edit.box.hidden = false
@@ -379,6 +415,7 @@ export function createRuler(options: RulerOptions): Ruler {
     const returnTo = editReturnFocus
     editing = null
     editReturnFocus = null
+    for (const type of PRESS_EVENTS) doc.removeEventListener(type, onPressWhileEditing, true)
     if (view) {
       delete view.root.dataset.editing
       if (view.edit) view.edit.box.hidden = true
@@ -386,14 +423,17 @@ export function createRuler(options: RulerOptions): Ruler {
     if (giveFocusBack && returnTo && returnTo.isConnected) returnTo.focus({ preventScroll: true })
   }
 
-  function commitEdit(): void {
+  /** `leaving`: the box has lost the focus already, so it cannot stay open for a correction and the focus is not moved. */
+  function commitEdit(leaving = false): void {
     const view = horizontalView()
     const edit = view?.edit
     const marker = editing
     if (!edit || marker === null || indent === null) return
+    // The value shown is rounded to the unit: writing it back untouched could move the paragraph.
+    if (leaving && edit.input.value === editShown) return
     const wanted = parseIndentValue(edit.input.value, unit)
     if (wanted === null) {
-      edit.input.setAttribute('aria-invalid', 'true')
+      if (!leaving) edit.input.setAttribute('aria-invalid', 'true')
       return
     }
     const next = resolveIndentMove({
@@ -403,7 +443,7 @@ export function createRuler(options: RulerOptions): Ruler {
       contentWidthMm: contentWidthMm(),
       stepMm: 0,
     })
-    closeEdit(true)
+    closeEdit(!leaving)
     if (paragraphIndentEqual(next, indent)) return
     showIndent(next)
     reportIndent(next, true)
@@ -664,7 +704,7 @@ export function createRuler(options: RulerOptions): Ruler {
     if (!d || event.pointerId !== d.pointerId) return
     endIndentDrag(true)
     // A click that moved nothing opens the box to type the distance.
-    if (!d.moved && options.indentValueInput !== false) openEdit(d.marker)
+    if (!d.moved && options.indentValueInput !== false) openEdit(d.marker, event.pointerType === 'touch' || event.pointerType === 'pen')
   }
 
   function onIndentPointerCancel(event: PointerEvent): void {

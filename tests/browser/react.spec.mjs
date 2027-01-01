@@ -223,12 +223,14 @@ await check('paper wider than the window: the top ruler follows sideways scrolli
   await page.setViewportSize({ width: 1100, height: 900 })
 })
 
-// Headless Chromium draws no scrollbars, so this check has its own browser that does (they take room, as on Windows).
+// Headless Chromium hides scrollbars, so this check has its own browser that shows them. They take room on Windows and Linux. macOS
+// may draw overlay ones that take none (system setting, pointing device), so there the box gets a styled scrollbar, which takes room.
 await check('a component box that scrolls itself: its scrollbar does not push the pages out from under the top ruler', async () => {
   if (browserName !== 'chromium') return console.log(`   (needs Chromium, running ${browserName}: not checked)`)
   const withBars = await chromium.launch({ executablePath: chromiumPath(), args: ['--no-sandbox'], ignoreDefaultArgs: ['--hide-scrollbars'] })
   try {
     const { page } = await openBlankPage(withBars)
+    if (process.platform === 'darwin') await page.addStyleTag({ content: '.designer::-webkit-scrollbar { width: 15px; height: 15px }' })
     await page.addScriptTag({ content: await bundleReactApp(appSource) })
     await page.evaluate((d) => window.__mount(d), initial)
     const settled = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 40)))))

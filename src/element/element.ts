@@ -2,6 +2,7 @@ import type { AnyExtension } from '@tiptap/core'
 import { createDocumentEditor, warnInvalidData, type DocumentEditor, type HeaderFooterEditing, type SetHeaderFooterOptions, type SetLayoutOptions, type TabKeyMode, type ThaiInputCheckOptions } from '../core/index.js'
 import { invalidDataIssue, invalidDataReport } from '../spec/invalid-data.js'
 import { DOCUMENT_VERSION, mergeLayoutPatch, normalizeLayout, type HeaderFooterJson, type HeaderFooterOptions, normalizeRulerParts, normalizeRulerUnit, type DocumentJson, type InvalidDataReport, type PageLayout, type ParagraphIndentMm, type RulerParts, type RulerUnit, type ThaiInputMode } from '../spec/index.js'
+import { keepCaretClear } from './caret-clear.js'
 import { deepEqual } from './deep-equal.js'
 import { createSideRuler, sideRulerCss, type SideRuler } from './side-ruler.js'
 import { createIndentRuler } from './indent-ruler.js'
@@ -903,6 +904,7 @@ export class DocsDesignerTemplateElement extends BaseElement {
       },
     })
     this._editor = editor
+    keepCaretClear(editor, chrome)
     this._pendingLayout = undefined
     this._syncRuler()
     this._syncToolbar()

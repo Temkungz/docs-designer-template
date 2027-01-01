@@ -53,9 +53,10 @@ function mountToolbarStyles(doc: Document): () => void {
 
 type Entry =
   | { kind: 'heading'; label: string }
-  | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string; disabled?: boolean; swatch?: string; toggle?: boolean }
+  /** `toggle`: an on / off setting. `action`: a command, not a value that can be chosen (`checked` then only marks it as the current one). */
+  | { kind: 'item'; value: string; label: string; checked: boolean; fontFamily?: string; disabled?: boolean; swatch?: string; toggle?: boolean; action?: boolean }
   /** A menu entry that, when chosen, fills the panel with fields of its own (`fill`) instead of closing it. */
-  | { kind: 'form'; label: string; checked: boolean; disabled?: boolean; fill: (panel: HTMLElement, close: () => void) => void }
+  | { kind: 'form'; label: string; checked: boolean; disabled?: boolean; action?: boolean; fill: (panel: HTMLElement, close: () => void) => void }
   /** The grid of the table menu: `choose` gets the rows and columns of the cells the pointer let go on. */
   | ({ kind: 'picker' } & PickerSpec)
 
@@ -266,9 +267,11 @@ function createDropdown(
       const item = doc.createElement('button')
       item.type = 'button'
       item.className = 'ddt-tb-item'
-      item.setAttribute('role', 'menuitemradio')
+      // A screen reader reads a command as a command, one of a set of values as a choice and an on / off setting as a check box.
+      item.setAttribute('role', entry.action ? 'menuitem' : entry.kind === 'item' && entry.toggle ? 'menuitemcheckbox' : 'menuitemradio')
+      if (!entry.action) item.setAttribute('aria-checked', String(entry.checked))
+      else if (entry.checked) item.setAttribute('aria-current', 'true')
       if (entry.kind === 'form') {
-        item.setAttribute('aria-checked', String(entry.checked))
         const formTick = doc.createElement('span')
         formTick.className = 'ddt-tb-tick'
         if (entry.checked) formTick.innerHTML = checkIcon
@@ -285,8 +288,6 @@ function createDropdown(
         panel.appendChild(item)
         continue
       }
-      if (entry.toggle) item.setAttribute('role', 'menuitemcheckbox')
-      item.setAttribute('aria-checked', String(entry.checked))
       if (entry.disabled) item.disabled = true
       const tick = doc.createElement('span')
       tick.className = 'ddt-tb-tick'
@@ -920,6 +921,7 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
               kind: 'form',
               label: insertLabel,
               checked: false,
+              action: true,
               disabled: !canInsert,
               fill: (panel, close) =>
                 fillTableForm(doc, panel, tableSize, tableMaxSize, { rows: labels.tableRows, cols: labels.tableColumns, insert: labels.tableInsert }, (rows, cols) => {
@@ -930,8 +932,9 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
             for (const action of TABLE_ACTIONS) {
               // the option `tableRepeatHeader: false` leaves "Repeat header row" out of the menu
               if (action.value === 'toggleRepeatHeader' && options.tableRepeatHeader === false) continue
-              const checked = action.value === 'toggleRepeatHeader' && repeatHeaderState(t.state) === true
-              out.push({ kind: 'item', value: action.value, label: labels[action.value], checked, disabled: !action.run(t.can().chain().focus()).run() })
+              const toggle = action.value === 'toggleRepeatHeader'
+              const checked = toggle && repeatHeaderState(t.state) === true
+              out.push({ kind: 'item', value: action.value, label: labels[action.value], checked, toggle, action: !toggle, disabled: !action.run(t.can().chain().focus()).run() })
             }
             return out
           },
@@ -1290,14 +1293,14 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
             // With a footer (or while one is being written) the number is a field in it; without one it is the page number of the old kind.
             const footerShown = editor.hasFooterContent() || editing?.kind === 'footer'
             return [
-              { kind: 'item', value: 'editHeader', label: labels.editHeader, checked: editing?.kind === 'header' },
-              { kind: 'item', value: 'editFooter', label: labels.editFooter, checked: editing?.kind === 'footer' },
+              { kind: 'item', value: 'editHeader', label: labels.editHeader, checked: editing?.kind === 'header', action: true },
+              { kind: 'item', value: 'editFooter', label: labels.editFooter, checked: editing?.kind === 'footer', action: true },
               footerShown
-                ? { kind: 'item', value: 'pageNumber', label: labels.pageNumberInFooter, checked: footerHasNumber(sets?.footer) }
+                ? { kind: 'item', value: 'pageNumber', label: labels.pageNumberInFooter, checked: footerHasNumber(sets?.footer), action: true }
                 : { kind: 'item', value: 'pageNumber', label: labels.pageNumbers, checked: editor.getShowPageNumbers(), toggle: true },
               { kind: 'item', value: 'differentFirstPage', label: labels.differentFirstPage, checked: editor.getLayout().differentFirstPage === true, toggle: true },
-              { kind: 'item', value: 'removeHeader', label: labels.removeHeader, checked: false, disabled: !sets?.header },
-              { kind: 'item', value: 'removeFooter', label: labels.removeFooter, checked: false, disabled: !sets?.footer },
+              { kind: 'item', value: 'removeHeader', label: labels.removeHeader, checked: false, action: true, disabled: !sets?.header },
+              { kind: 'item', value: 'removeFooter', label: labels.removeFooter, checked: false, action: true, disabled: !sets?.footer },
             ]
           },
           (value) => {
@@ -1314,6 +1317,12 @@ export function createToolbar(options: ToolbarOptions): Toolbar {
                 if (editing?.kind !== 'footer') editor.editHeaderFooter('footer', at)
                 const open = editor.getHeaderFooterEditing()
                 if (open && !footerSetHasNumber(editor.getHeaderFooter()?.footer?.[open.slot])) editor.insertHeaderFooterField('pageNumber')
+                if (open && editing?.kind === 'footer') {
+                  // The footer that was open already can be off the screen: go to the caret in it, which stays where it is.
+                  const footer = editor.getActiveEditor()
+                  footer.view.focus()
+                  footer.commands.scrollIntoView()
+                }
               }
             } else if (value === 'removeHeader' || value === 'removeFooter') {
               const next = { ...(editor.getHeaderFooter() ?? {}) }

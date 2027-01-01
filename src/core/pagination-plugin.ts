@@ -191,6 +191,8 @@ function widgetFor(b: ResolvedBreak, upstream: number | null, sideOverride?: num
         const tr = doc.createElement('tr')
         tr.className = 'ddt-pagebreak'
         tr.setAttribute('contenteditable', 'false')
+        // Only room for the page break: a screen reader must not count it as a row of the table.
+        tr.setAttribute('aria-hidden', 'true')
         mark(tr)
         const td = doc.createElement('td')
         td.colSpan = b.columns

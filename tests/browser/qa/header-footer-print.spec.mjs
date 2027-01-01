@@ -55,9 +55,24 @@ async function printed(value, opts = {}) {
   await printEvent('beforeprint')
   const pdf = await page.pdf({ preferCSSPageSize: true })
   await printEvent('afterprint')
-  return { pages, sheets: wordsOf(pdf) }
+  return { pages, sheets: wordsOf(pdf), pdf }
 }
 
+/**
+ * How far above the bottom edge of the sheet (mm) the digits of a printed page number stand: their lowest ink, so their baseline. Read from the pixels
+ * (`sheetsOf`), not from the word box of pdftotext: that box goes by the metrics of the font, and the number is in the system's own font. macOS `system-ui`
+ * goes into the PDF as Type 3, and its box ends about 2.5 mm below the baseline. Only the 25 mm at the foot is read, which the text of the page stays out of.
+ */
+function baselineMm(sheet, digits) {
+  const foot = Math.round(sheet.h - 25 * MM * K)
+  let lowest = -1
+  for (const d of digits)
+    for (let x = Math.ceil(d.x0 * K); x < Math.floor(d.x1 * K); x++)
+      for (let y = sheet.h - 1; y >= foot && y > lowest; y--) if (sheet.ink(x, y)) lowest = y
+  return lowest < 0 ? Infinity : (sheet.h - lowest - 1) / K / MM
+}
+/** The number's 16 px line ends 15 mm above the bottom edge, as on screen; the baseline of its 10 pt text is 3 to 4 px higher (by the font and by who draws it). */
+const NUMBER_BASELINE_MM = 15 + (3.5 * 25.4) / 96
 
 /** Where the paragraphs are on the screen: { i: { page, mm } } (mm from the top of their sheet, the first line), from the text range of "S<i>". */
 const screenOf = () =>
@@ -174,12 +189,13 @@ await chromiumCheck('the old page number is not printed next to a footer; withou
     ['no header or footer', doc(undefined)],
   ]) {
     const r = await printed(value, { showPageNumbers: true })
+    const pixels = sheetsOf(r.pdf)
     r.sheets.forEach((w, k) => {
       const slash = w.filter((x) => x.t === '/')
       assert.equal(slash.length, 1, `${name}, sheet ${k + 1}: one number`)
-      const n = w.filter((x) => Math.abs(x.y0 - slash[0].y0) < 1 && /^\d+$/.test(x.t)).map((x) => x.t)
-      assert.deepEqual(n, [String(k + 1), String(r.sheets.length)], `${name}, sheet ${k + 1}`)
-      near((297 - slash[0].y1 / MM), 15, 1.5, `${name}, sheet ${k + 1}: the number stands 15 mm above the bottom edge`)
+      const digits = w.filter((x) => Math.abs(x.y0 - slash[0].y0) < 1 && /^\d+$/.test(x.t))
+      assert.deepEqual(digits.map((x) => x.t), [String(k + 1), String(r.sheets.length)], `${name}, sheet ${k + 1}`)
+      near(baselineMm(pixels[k], digits), NUMBER_BASELINE_MM, 0.5, `${name}, sheet ${k + 1}: the number stands 15 mm above the bottom edge (its baseline)`)
     })
   }
 })
@@ -360,7 +376,7 @@ async function printedMany(values, setup) {
   await printEvent('beforeprint')
   const pdf = await page.pdf({ preferCSSPageSize: true })
   await printEvent('afterprint')
-  return { pages, sheets: wordsOf(pdf) }
+  return { pages, sheets: wordsOf(pdf), pdf }
 }
 const tableDoc = () => {
   const cell = (c) => ({ type: 'tableCell', content: c })
@@ -397,12 +413,14 @@ await chromiumCheck('without named pages (Safari), editors with and without a he
 await chromiumCheck('without named pages, the page number of an editor without a header or footer still stands once on every one of its sheets', many(async () => {
   const r = await printedMany([doc(undefined, {}, body(9)), doc(HEADER, {}, body(9))], { noNamedPages: true, options: [{ showPageNumbers: true }] })
   assert.equal(r.sheets.length, r.pages)
-  const numbered = r.sheets.filter((w) => !w.some((x) => x.t.startsWith('HEAD')))
+  const pixels = sheetsOf(r.pdf)
+  const numbered = r.sheets.map((w, i) => ({ w, sheet: pixels[i] })).filter(({ w }) => !w.some((x) => x.t.startsWith('HEAD')))
   assert.ok(numbered.length >= 2)
-  numbered.forEach((w, k) => {
+  numbered.forEach(({ w, sheet }, k) => {
     const slash = w.filter((x) => x.t === '/')
     assert.equal(slash.length, 1, `sheet ${k + 1}: one number`)
-    near(297 - slash[0].y1 / MM, 15, 1.5, `sheet ${k + 1}: 15 mm above the bottom edge`)
+    const digits = w.filter((x) => Math.abs(x.y0 - slash[0].y0) < 1 && /^\d+$/.test(x.t))
+    near(baselineMm(sheet, digits), NUMBER_BASELINE_MM, 0.5, `sheet ${k + 1}: 15 mm above the bottom edge (its baseline)`)
   })
 }))
 

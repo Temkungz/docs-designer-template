@@ -45,7 +45,7 @@ export interface RulerOptions {
   guideArea?: HTMLElement
   /**
    * Clicking an indent marker without dragging it (or pressing Enter on it) opens a small box to type the exact distance: Enter applies,
-   * Escape or a click elsewhere cancels. Default true. Needs `indent`.
+   * and so does putting away the keyboard of a phone (in a box opened by a finger or a pen); Escape or a click elsewhere cancels. Default true. Needs `indent`.
    */
   indentValueInput?: boolean
   /**
